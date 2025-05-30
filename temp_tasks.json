@@ -1,0 +1,104 @@
+{
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Thiết lập cấu trúc dự án và cơ sở dữ liệu",
+      "status": "pending",
+      "description": "Thiết lập cấu trúc dự án FastAPI và cấu hình PostgreSQL",
+      "details": "1. Thiết lập cấu trúc thư mục cho dự án FastAPI\n2. Cấu hình môi trường phát triển và các tệp cấu hình\n3. Thiết lập kết nối đến PostgreSQL\n4. Thiết kế và tạo các bảng dữ liệu:\n   - Người dùng (users)\n   - Tài khoản mạng xã hội (social_accounts)\n   - Bài đăng (posts)\n   - Lịch đăng bài (schedules)\n   - Media (hình ảnh/video)\n5. Triển khai các hàm truy vấn cơ bản đến cơ sở dữ liệu\n6. Viết script migration cho cơ sở dữ liệu",
+      "priority": "high",
+      "testStrategy": "1. Kiểm tra kết nối đến cơ sở dữ liệu\n2. Kiểm tra các truy vấn cơ bản đến các bảng\n3. Xác minh migration chạy đúng",
+      "dependencies": []
+    },
+    {
+      "id": 2,
+      "title": "Xây dựng hệ thống xác thực và quản lý người dùng",
+      "status": "pending",
+      "description": "Triển khai API đăng ký, đăng nhập và quản lý thông tin người dùng",
+      "details": "1. Triển khai endpoint đăng ký người dùng\n2. Triển khai endpoint đăng nhập và tạo token JWT\n3. Triển khai endpoint quản lý thông tin người dùng\n4. Triển khai middleware xác thực JWT\n5. Triển khai chức năng khôi phục mật khẩu\n6. Thiết lập logic quản lý phiên đăng nhập",
+      "priority": "high",
+      "testStrategy": "1. Kiểm tra quá trình đăng ký, đăng nhập\n2. Kiểm tra xác thực token\n3. Kiểm tra quản lý thông tin người dùng\n4. Kiểm tra khôi phục mật khẩu",
+      "dependencies": [1]
+    },
+    {
+      "id": 3,
+      "title": "Tích hợp xác thực với các nền tảng mạng xã hội",
+      "status": "pending",
+      "description": "Triển khai xác thực OAuth và lưu trữ token cho các nền tảng mạng xã hội",
+      "details": "1. Triển khai xác thực OAuth với Facebook\n2. Triển khai xác thực OAuth với Instagram (qua API Facebook)\n3. Triển khai xác thực OAuth với YouTube\n4. Thiết kế API để quản lý tài khoản mạng xã hội\n5. Thiết lập lưu trữ an toàn cho token\n6. Triển khai chức năng refresh token",
+      "priority": "high",
+      "testStrategy": "1. Kiểm tra quy trình xác thực OAuth\n2. Kiểm tra lưu trữ và truy xuất token\n3. Kiểm tra tính năng refresh token",
+      "dependencies": [2]
+    },
+    {
+      "id": 4,
+      "title": "Quản lý tải lên và lưu trữ media",
+      "status": "pending",
+      "description": "Triển khai API tải lên, lưu trữ và quản lý hình ảnh và video",
+      "details": "1. Tích hợp với Cloud Storage (AWS S3 hoặc Google Cloud Storage)\n2. Triển khai API tải lên hình ảnh\n3. Triển khai API tải lên video\n4. Triển khai xử lý hình ảnh (resize, tối ưu hóa)\n5. Triển khai xử lý video (chuyển đổi định dạng nếu cần)\n6. Triển khai API quản lý media đã tải lên\n7. Thiết lập logic lưu trữ và truy xuất thông tin media",
+      "priority": "high",
+      "testStrategy": "1. Kiểm tra tải lên hình ảnh/video\n2. Kiểm tra truy xuất media từ cloud storage\n3. Kiểm tra xử lý hình ảnh/video",
+      "dependencies": [1]
+    },
+    {
+      "id": 5,
+      "title": "Soạn thảo và quản lý nội dung bài đăng",
+      "status": "pending",
+      "description": "Triển khai API soạn thảo, lưu nháp và quản lý nội dung bài đăng",
+      "details": "1. Thiết kế mô hình dữ liệu cho bài đăng\n2. Triển khai API tạo và chỉnh sửa bài đăng\n3. Triển khai chức năng lưu nháp\n4. Triển khai API quản lý bài đăng (liệt kê, xem chi tiết, xóa)\n5. Triển khai chức năng xem trước bài đăng\n6. Thiết lập quan hệ giữa bài đăng và media",
+      "priority": "medium",
+      "testStrategy": "1. Kiểm tra tạo và chỉnh sửa bài đăng\n2. Kiểm tra chức năng lưu nháp\n3. Kiểm tra quản lý bài đăng",
+      "dependencies": [4]
+    },
+    {
+      "id": 6,
+      "title": "Lên lịch đăng bài",
+      "status": "pending",
+      "description": "Triển khai API và logic lên lịch đăng bài tự động",
+      "details": "1. Thiết kế mô hình dữ liệu cho lịch đăng bài\n2. Triển khai API tạo lịch đăng\n3. Triển khai API quản lý lịch đăng (liệt kê, chỉnh sửa, xóa)\n4. Triển khai lên lịch đăng định kỳ (hàng ngày, hàng tuần, hàng tháng)\n5. Thiết lập quan hệ giữa lịch đăng và bài đăng\n6. Triển khai logic xử lý múi giờ",
+      "priority": "medium",
+      "testStrategy": "1. Kiểm tra tạo và quản lý lịch đăng\n2. Kiểm tra lịch đăng định kỳ\n3. Kiểm tra xử lý múi giờ",
+      "dependencies": [5]
+    },
+    {
+      "id": 7,
+      "title": "Tích hợp API Facebook cho đăng bài",
+      "status": "pending",
+      "description": "Triển khai logic đăng bài lên Facebook, Instagram và Threads",
+      "details": "1. Triển khai API wrapper cho Facebook Graph API\n2. Triển khai chức năng đăng text lên Facebook\n3. Triển khai chức năng đăng ảnh lên Facebook\n4. Triển khai chức năng đăng video lên Facebook\n5. Triển khai chức năng đăng ảnh lên Instagram\n6. Triển khai chức năng đăng video lên Instagram\n7. Triển khai chức năng đăng text/ảnh lên Threads\n8. Xử lý lỗi và retry logic",
+      "priority": "high",
+      "testStrategy": "1. Kiểm tra đăng bài lên Facebook\n2. Kiểm tra đăng bài lên Instagram\n3. Kiểm tra đăng bài lên Threads\n4. Kiểm tra xử lý lỗi",
+      "dependencies": [3, 5]
+    },
+    {
+      "id": 8,
+      "title": "Tích hợp API YouTube cho đăng bài",
+      "status": "pending",
+      "description": "Triển khai logic đăng video lên YouTube",
+      "details": "1. Triển khai API wrapper cho YouTube Data API\n2. Triển khai chức năng tải lên video lên YouTube\n3. Triển khai chức năng thiết lập metadata cho video (tiêu đề, mô tả, tags)\n4. Triển khai chức năng thiết lập quyền riêng tư cho video\n5. Xử lý lỗi và retry logic",
+      "priority": "medium",
+      "testStrategy": "1. Kiểm tra tải lên video lên YouTube\n2. Kiểm tra thiết lập metadata\n3. Kiểm tra xử lý lỗi",
+      "dependencies": [3, 5]
+    },
+    {
+      "id": 9,
+      "title": "Triển khai hệ thống đăng bài tự động",
+      "status": "pending",
+      "description": "Xây dựng worker để xử lý đăng bài theo lịch đã đặt",
+      "details": "1. Thiết kế worker để kiểm tra và thực hiện đăng bài theo lịch\n2. Triển khai cơ chế queue để xử lý đăng bài\n3. Thiết lập cron job hoặc task scheduler\n4. Triển khai logic retry cho các bài đăng thất bại\n5. Triển khai ghi log cho quá trình đăng bài\n6. Triển khai thông báo trạng thái đăng bài",
+      "priority": "high",
+      "testStrategy": "1. Kiểm tra worker đăng bài tự động\n2. Kiểm tra cơ chế queue\n3. Kiểm tra retry logic\n4. Kiểm tra thông báo trạng thái",
+      "dependencies": [6, 7, 8]
+    },
+    {
+      "id": 10,
+      "title": "Theo dõi và báo cáo trạng thái đăng bài",
+      "status": "pending",
+      "description": "Triển khai API và logic theo dõi trạng thái đăng bài và báo cáo",
+      "details": "1. Thiết kế mô hình dữ liệu cho theo dõi trạng thái đăng bài\n2. Triển khai API xem trạng thái đăng bài\n3. Triển khai thông báo cho người dùng (email, push notification)\n4. Triển khai báo cáo thống kê đăng bài\n5. Triển khai API xem lịch sử đăng bài",
+      "priority": "medium",
+      "testStrategy": "1. Kiểm tra xem trạng thái đăng bài\n2. Kiểm tra thông báo\n3. Kiểm tra báo cáo thống kê",
+      "dependencies": [9]
+    }
+  ]
+}
