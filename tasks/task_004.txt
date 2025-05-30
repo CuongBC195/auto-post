@@ -1,0 +1,63 @@
+# Task ID: 4
+# Title: Quản lý tải lên và lưu trữ media
+# Status: pending
+# Dependencies: 1
+# Priority: high
+# Description: Triển khai API tải lên, lưu trữ và quản lý hình ảnh và video
+# Details:
+1. Tích hợp với Cloud Storage (AWS S3 hoặc Google Cloud Storage)
+2. Triển khai API tải lên hình ảnh
+3. Triển khai API tải lên video
+4. Triển khai xử lý hình ảnh (resize, tối ưu hóa)
+5. Triển khai xử lý video (chuyển đổi định dạng nếu cần)
+6. Triển khai API quản lý media đã tải lên
+7. Thiết lập logic lưu trữ và truy xuất thông tin media
+
+# Test Strategy:
+1. Kiểm tra tải lên hình ảnh/video
+2. Kiểm tra truy xuất media từ cloud storage
+3. Kiểm tra xử lý hình ảnh/video
+
+# Subtasks:
+## 1. Research Cloud Storage Options [pending]
+### Dependencies: None
+### Description: Identify and evaluate different cloud storage services suitable for media file storage and retrieval.
+### Details:
+Consider factors such as cost, scalability, ease of integration, and performance.
+
+## 2. Design Cloud Storage Integration [pending]
+### Dependencies: 4.1
+### Description: Create a design plan for integrating the chosen cloud storage service with the existing system.
+### Details:
+Outline the architecture, data flow, and necessary APIs for integration.
+
+## 3. Implement Cloud Storage Integration [pending]
+### Dependencies: 4.2
+### Description: Develop and implement the integration with the selected cloud storage service.
+### Details:
+Write code to connect to the cloud service, handle authentication, and manage data transfer.
+
+## 4. Develop Media Upload Functionality [pending]
+### Dependencies: 4.3
+### Description: Create a feature that allows users to upload media files to the cloud storage.
+### Details:
+Ensure the upload process is secure, efficient, and user-friendly.
+
+## 5. Implement Media Processing Pipeline [pending]
+### Dependencies: 4.4
+### Description: Set up a pipeline to process uploaded media files for optimization and format conversion.
+### Details:
+Include steps for resizing, compressing, and converting media files as needed.
+
+## 6. Develop Media Management Interface [pending]
+### Dependencies: 4.5
+### Description: Create an interface for managing uploaded media files, including viewing, editing, and deleting.
+### Details:
+Ensure the interface is intuitive and provides necessary functionalities for media management.
+
+## 7. Test and Optimize System [pending]
+### Dependencies: 4.6
+### Description: Conduct thorough testing of the entire system and optimize for performance and reliability.
+### Details:
+Perform load testing, identify bottlenecks, and make necessary improvements.
+

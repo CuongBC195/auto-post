@@ -1,0 +1,49 @@
+# Task ID: 10
+# Title: Theo dõi và báo cáo trạng thái đăng bài
+# Status: pending
+# Dependencies: 9
+# Priority: medium
+# Description: Triển khai API và logic theo dõi trạng thái đăng bài và báo cáo
+# Details:
+1. Thiết kế mô hình dữ liệu cho theo dõi trạng thái đăng bài
+2. Triển khai API xem trạng thái đăng bài
+3. Triển khai thông báo cho người dùng (email, push notification)
+4. Triển khai báo cáo thống kê đăng bài
+5. Triển khai API xem lịch sử đăng bài
+
+# Test Strategy:
+1. Kiểm tra xem trạng thái đăng bài
+2. Kiểm tra thông báo
+3. Kiểm tra báo cáo thống kê
+
+# Subtasks:
+## 1. Design Data Model [pending]
+### Dependencies: None
+### Description: Create a comprehensive data model to manage post status and user information.
+### Details:
+Identify entities, relationships, and attributes necessary for tracking post status and user data. Ensure scalability and flexibility for future enhancements.
+
+## 2. Implement API [pending]
+### Dependencies: 10.1
+### Description: Develop an API to interact with the data model for post status updates and retrieval.
+### Details:
+Design and implement RESTful endpoints for creating, updating, and retrieving post status. Ensure secure and efficient data handling.
+
+## 3. Set Up Notification System [pending]
+### Dependencies: 10.2
+### Description: Establish a notification system to alert users of post status changes.
+### Details:
+Integrate a notification service that triggers alerts based on specific post status changes. Consider email and push notifications.
+
+## 4. Generate Reports [pending]
+### Dependencies: 10.1, 10.2
+### Description: Create a reporting mechanism to track and analyze post status changes over time.
+### Details:
+Develop a system to generate periodic reports on post status metrics. Include data visualization for better insights.
+
+## 5. Complexity Analysis [pending]
+### Dependencies: 10.1, 10.2, 10.3, 10.4
+### Description: Conduct a complexity analysis of the implemented systems.
+### Details:
+Evaluate the complexity of the data model, API, notification system, and reporting mechanism. Identify potential bottlenecks and areas for optimization.
+

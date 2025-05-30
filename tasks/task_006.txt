@@ -1,0 +1,56 @@
+# Task ID: 6
+# Title: Lên lịch đăng bài
+# Status: pending
+# Dependencies: 5
+# Priority: medium
+# Description: Triển khai API và logic lên lịch đăng bài tự động
+# Details:
+1. Thiết kế mô hình dữ liệu cho lịch đăng bài
+2. Triển khai API tạo lịch đăng
+3. Triển khai API quản lý lịch đăng (liệt kê, chỉnh sửa, xóa)
+4. Triển khai lên lịch đăng định kỳ (hàng ngày, hàng tuần, hàng tháng)
+5. Thiết lập quan hệ giữa lịch đăng và bài đăng
+6. Triển khai logic xử lý múi giờ
+
+# Test Strategy:
+1. Kiểm tra tạo và quản lý lịch đăng
+2. Kiểm tra lịch đăng định kỳ
+3. Kiểm tra xử lý múi giờ
+
+# Subtasks:
+## 1. Design Data Model [pending]
+### Dependencies: None
+### Description: Create a comprehensive data model to support scheduling posts, including time zones and recurring schedules.
+### Details:
+Identify entities, relationships, and attributes necessary for managing scheduled posts. Consider how to store time zone information and recurring schedule patterns.
+
+## 2. Implement API Endpoints [pending]
+### Dependencies: 6.1
+### Description: Develop API endpoints to interact with the scheduling system.
+### Details:
+Create endpoints for creating, updating, deleting, and retrieving scheduled posts. Ensure endpoints handle time zone data correctly.
+
+## 3. Handle Time Zones [pending]
+### Dependencies: 6.1
+### Description: Implement logic to manage time zones in the scheduling system.
+### Details:
+Ensure the system can convert and store time zone information accurately. Consider edge cases such as daylight saving time.
+
+## 4. Implement Recurring Schedule Logic [pending]
+### Dependencies: 6.1
+### Description: Develop the logic to handle recurring schedules for posts.
+### Details:
+Create algorithms to manage recurring events, ensuring they are scheduled correctly according to user specifications.
+
+## 5. Complexity Analysis of Scheduling Logic [pending]
+### Dependencies: 6.3, 6.4
+### Description: Analyze the complexity of the scheduling logic, focusing on time management and recurring events.
+### Details:
+Evaluate the computational complexity and potential performance bottlenecks in the scheduling logic.
+
+## 6. Testing and Validation [pending]
+### Dependencies: 6.2, 6.3, 6.4
+### Description: Test the entire scheduling system to ensure it works as expected.
+### Details:
+Conduct unit and integration tests, focusing on time zone conversions and recurring schedule accuracy.
+
