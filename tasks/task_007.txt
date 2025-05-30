@@ -1,0 +1,71 @@
+# Task ID: 7
+# Title: Tích hợp API Facebook cho đăng bài
+# Status: pending
+# Dependencies: 3, 5
+# Priority: high
+# Description: Triển khai logic đăng bài lên Facebook, Instagram và Threads
+# Details:
+1. Triển khai API wrapper cho Facebook Graph API
+2. Triển khai chức năng đăng text lên Facebook
+3. Triển khai chức năng đăng ảnh lên Facebook
+4. Triển khai chức năng đăng video lên Facebook
+5. Triển khai chức năng đăng ảnh lên Instagram
+6. Triển khai chức năng đăng video lên Instagram
+7. Triển khai chức năng đăng text/ảnh lên Threads
+8. Xử lý lỗi và retry logic
+
+# Test Strategy:
+1. Kiểm tra đăng bài lên Facebook
+2. Kiểm tra đăng bài lên Instagram
+3. Kiểm tra đăng bài lên Threads
+4. Kiểm tra xử lý lỗi
+
+# Subtasks:
+## 1. Research Facebook Content Posting Requirements [pending]
+### Dependencies: None
+### Description: Gather information on the types of content that can be posted on Facebook and any specific requirements or limitations.
+### Details:
+Include text, images, videos, and links. Note any size or format restrictions.
+
+## 2. Research Instagram Content Posting Requirements [pending]
+### Dependencies: None
+### Description: Gather information on the types of content that can be posted on Instagram and any specific requirements or limitations.
+### Details:
+Include posts, stories, reels, and IGTV. Note any size or format restrictions.
+
+## 3. Research Threads Content Posting Requirements [pending]
+### Dependencies: None
+### Description: Gather information on the types of content that can be posted on Threads and any specific requirements or limitations.
+### Details:
+Include text and media posts. Note any size or format restrictions.
+
+## 4. Develop Facebook Content Posting Functionality [pending]
+### Dependencies: 7.1
+### Description: Create the functionality to post different types of content on Facebook.
+### Details:
+Implement API calls for posting text, images, videos, and links.
+
+## 5. Develop Instagram Content Posting Functionality [pending]
+### Dependencies: 7.2
+### Description: Create the functionality to post different types of content on Instagram.
+### Details:
+Implement API calls for posting images, stories, reels, and IGTV.
+
+## 6. Develop Threads Content Posting Functionality [pending]
+### Dependencies: 7.3
+### Description: Create the functionality to post different types of content on Threads.
+### Details:
+Implement API calls for posting text and media.
+
+## 7. Implement Error Handling for Facebook Posting [pending]
+### Dependencies: 7.4
+### Description: Develop error handling mechanisms for content posting on Facebook.
+### Details:
+Handle errors such as invalid content, network issues, and API errors.
+
+## 8. Implement Error Handling for Instagram and Threads Posting [pending]
+### Dependencies: 7.5, 7.6
+### Description: Develop error handling mechanisms for content posting on Instagram and Threads.
+### Details:
+Handle errors such as invalid content, network issues, and API errors for both platforms.
+

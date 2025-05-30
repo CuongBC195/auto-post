@@ -1,0 +1,56 @@
+# Task ID: 5
+# Title: Soạn thảo và quản lý nội dung bài đăng
+# Status: pending
+# Dependencies: 4
+# Priority: medium
+# Description: Triển khai API soạn thảo, lưu nháp và quản lý nội dung bài đăng
+# Details:
+1. Thiết kế mô hình dữ liệu cho bài đăng
+2. Triển khai API tạo và chỉnh sửa bài đăng
+3. Triển khai chức năng lưu nháp
+4. Triển khai API quản lý bài đăng (liệt kê, xem chi tiết, xóa)
+5. Triển khai chức năng xem trước bài đăng
+6. Thiết lập quan hệ giữa bài đăng và media
+
+# Test Strategy:
+1. Kiểm tra tạo và chỉnh sửa bài đăng
+2. Kiểm tra chức năng lưu nháp
+3. Kiểm tra quản lý bài đăng
+
+# Subtasks:
+## 1. Design Data Models for Posts [pending]
+### Dependencies: None
+### Description: Create data models to represent posts, including fields for title, content, author, and timestamps.
+### Details:
+The data model should be flexible enough to accommodate future changes and should include necessary fields for basic post information.
+
+## 2. Design Data Models for Media [pending]
+### Dependencies: None
+### Description: Create data models to represent media, including fields for file type, size, URL, and associated metadata.
+### Details:
+Ensure the media model can handle various media types and includes necessary metadata for each media file.
+
+## 3. Implement Draft Management System [pending]
+### Dependencies: 5.1
+### Description: Develop a system to manage draft posts, allowing users to save, edit, and delete drafts.
+### Details:
+The draft management system should integrate with the post data model and provide a user-friendly interface for managing drafts.
+
+## 4. Implement Post Management System [pending]
+### Dependencies: 5.1
+### Description: Develop a system to manage published posts, including creating, editing, and deleting posts.
+### Details:
+Ensure the post management system is robust and integrates seamlessly with the data model for posts.
+
+## 5. Link Posts with Media [pending]
+### Dependencies: 5.1, 5.2
+### Description: Develop functionality to associate media files with posts, allowing media to be embedded within post content.
+### Details:
+This task involves creating relationships between post and media data models and ensuring media can be displayed within posts.
+
+## 6. Test Integration of Posts and Media [pending]
+### Dependencies: 5.3, 5.4, 5.5
+### Description: Conduct testing to ensure that posts and media are correctly integrated and function as expected.
+### Details:
+Perform thorough testing to verify that all functionalities work seamlessly and address any issues that arise.
+

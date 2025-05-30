@@ -1,0 +1,61 @@
+# Task ID: 1
+# Title: Thiết lập cấu trúc dự án và cơ sở dữ liệu
+# Status: pending
+# Dependencies: None
+# Priority: high
+# Description: Thiết lập cấu trúc dự án FastAPI và cấu hình PostgreSQL
+# Details:
+1. Thiết lập cấu trúc thư mục cho dự án FastAPI
+2. Cấu hình môi trường phát triển và các tệp cấu hình
+3. Thiết lập kết nối đến PostgreSQL
+4. Thiết kế và tạo các bảng dữ liệu:
+   - Người dùng (users)
+   - Tài khoản mạng xã hội (social_accounts)
+   - Bài đăng (posts)
+   - Lịch đăng bài (schedules)
+   - Media (hình ảnh/video)
+5. Triển khai các hàm truy vấn cơ bản đến cơ sở dữ liệu
+6. Viết script migration cho cơ sở dữ liệu
+
+# Test Strategy:
+1. Kiểm tra kết nối đến cơ sở dữ liệu
+2. Kiểm tra các truy vấn cơ bản đến các bảng
+3. Xác minh migration chạy đúng
+
+# Subtasks:
+## 1. Create Project Directory Structure [pending]
+### Dependencies: None
+### Description: Set up the initial directory structure for the project.
+### Details:
+Create directories for source code, tests, configuration files, and assets.
+
+## 2. Initialize Environment Configuration [pending]
+### Dependencies: 1.1
+### Description: Set up environment configuration files for different environments.
+### Details:
+Create .env files for development, testing, and production environments and define necessary environment variables.
+
+## 3. Install and Configure Database [pending]
+### Dependencies: 1.1
+### Description: Install the database software and configure it for the project.
+### Details:
+Choose a database system (e.g., PostgreSQL, MySQL), install it, and configure connection settings.
+
+## 4. Design Database Schema [pending]
+### Dependencies: 1.3
+### Description: Design the database schema based on project requirements.
+### Details:
+Create an ER diagram or similar to outline tables, fields, and relationships.
+
+## 5. Write Database Migration Scripts [pending]
+### Dependencies: 1.4
+### Description: Create migration scripts to set up the database tables.
+### Details:
+Write scripts to create tables, indexes, and constraints as per the designed schema.
+
+## 6. Run Initial Database Migrations [pending]
+### Dependencies: 1.5
+### Description: Execute the migration scripts to set up the database.
+### Details:
+Run the migration scripts using a migration tool to create the database structure.
+
