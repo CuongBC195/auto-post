@@ -54,9 +54,9 @@
             3
           ],
           "details": "Định nghĩa SQLAlchemy models cho `User` và `MediaAsset` trong thư mục `app/models/`. Bao gồm các trường cơ bản, kiểu dữ liệu, ràng buộc, và quan hệ (nếu có ở giai đoạn này).",
-          "status": "pending",
+          "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": ["app/models/user.py", "app/models/media_asset.py", "app/models/init.py"]
+          "affected_files": ["app/models/user.py", "app/models/media_asset.py", "app/models/init.py","app/models/platform_post.py","app/models/post.py","app/models/post_media.py","app/models/social_account.py","app/models/youtube_metadata.py"]
         },
         {
           "id": 5,
@@ -66,9 +66,9 @@
             4
           ],
           "details": "Chạy `alembic init alembic`. Cấu hình `env.py` để Alembic nhận diện được các models SQLAlchemy. Tạo revision đầu tiên với `alembic revision -m \"create_initial_tables\"` và định nghĩa việc tạo bảng `users`, `media_assets` trong script migration.",
-          "status": "pending",
+          "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
+          "affected_files": ["social_accounts","posts","post_media","platform_posts","youtube_metadata","Và cập nhật bảng media_assets"]
         },
         {
           "id": 6,
@@ -78,14 +78,14 @@
             5
           ],
           "details": "Chạy lệnh `alembic upgrade head` để áp dụng migration vào cơ sở dữ liệu. Kiểm tra trong DB xem các bảng đã được tạo đúng cấu trúc chưa.",
-          "status": "pending",
+          "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
+          "affected_files": ["các bảng đã được tạo đúng cấu trúc"]
         }
       ]
     },
     {
-      "id": 2, //tạm thời bỏ qua task này
+      "id": 2,
       "title": "Xây dựng hệ thống xác thực và quản lý người dùng",
       "status": "pending",
       "description": "Triển khai API cho phép người dùng đăng ký, đăng nhập, và quản lý thông tin tài khoản cá nhân. Sử dụng JWT để xác thực. //tạm thời bỏ qua task này",
@@ -104,7 +104,7 @@
           "description": "Xây dựng API endpoint cho phép người dùng mới tạo tài khoản.",
           "dependencies": [],
           "details": "Tạo Pydantic schema cho request (UserCreate) và response (UserRead). Viết API route trong `app/api/v1/endpoints/users.py`. Sử dụng hàm CRUD đã tạo để lưu người dùng mới sau khi hash mật khẩu bằng `passlib`.",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -116,7 +116,7 @@
             "2.1" 
           ],
           "details": "Tạo Pydantic schema cho request (LoginRequest). Viết API route trong `app/api/v1/endpoints/auth.py`. Logic bao gồm xác thực email và mật khẩu (đã hash), sau đó tạo JWT access token và refresh token (sử dụng `python-jose`).",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -128,7 +128,7 @@
             "2.2" 
           ],
           "details": "Viết các hàm trong `app/core/security.py` để tạo access token, refresh token, và verify token. Tạo dependency `get_current_active_user` sử dụng OAuth2PasswordBearer để trích xuất và xác thực token từ header, trả về model User.",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -155,7 +155,7 @@
             "2.4"
           ],
           "details": "Rà soát lại các API endpoints, đảm bảo việc đọc/ghi dữ liệu người dùng, token được thực hiện chính xác qua SQLAlchemy models và CRUD functions. Xử lý các trường hợp lỗi (user không tồn tại, sai mật khẩu, token không hợp lệ).",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -168,7 +168,7 @@
             "2.5"
           ],
           "details": "Đảm bảo `SECRET_KEY` đủ mạnh và được quản lý an toàn. Cấu hình CORS nếu frontend và backend ở khác domain. Xem xét thêm các security headers cơ bản. Đảm bảo các API endpoint yêu cầu xác thực đều sử dụng dependency `get_current_active_user`.",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         }
@@ -186,7 +186,7 @@
         2
       ],
       "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-      "affected_files": [],
+      "affected_files": ["app/utils/crypto.py", "app/dto/social_account_dto.py", "app/services/social_account_service.py", "app/controllers/social_account_controller.py"],
       "subtasks": [
         {
           "id": 1,
@@ -196,7 +196,7 @@
           "details": "Tạo API endpoint (ví dụ: POST `/api/v1/social-accounts/facebook`). Request body chứa `access_token`, `page_id`. Backend xác thực token bằng cách gọi API Facebook (ví dụ: `/{page_id}?fields=name&access_token={token}`). Nếu thành công, mã hóa token và lưu thông tin vào bảng `social_accounts`.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
+          "affected_files": ["app/utils/crypto.py", "app/dto/social_account_dto.py", "app/services/social_account_service.py", "app/controllers/social_account_controller.py"]
         },
         {
           "id": 2,
