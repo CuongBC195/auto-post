@@ -20,7 +20,25 @@
           "details": "Tạo các thư mục chính như `app` (chứa mã nguồn ứng dụng), `app/api/v1` (cho các API endpoints phiên bản 1), `app/core` (cấu hình, middleware), `app/db` (thiết lập DB, session), `app/models` (SQLAlchemy models), `app/schemas` (Pydantic schemas), `app/services` (logic nghiệp vụ), `app/crud` (hàm truy vấn DB), `tests` (unit, integration tests), `alembic` (cho migrations).",
           "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": ["app/", "app/configs/", "app/constants/", "app/controllers/", "app/database/", "app/dto/", "app/entities/", "app/exceptions/", "app/middlewares/", "app/models/", "app/repositories/", "app/services/", "app/utils/", "tests/", "scripts/", "tasks/", "alembic/"]
+          "affected_files": [
+            "app/",
+            "app/configs/",
+            "app/constants/",
+            "app/controllers/",
+            "app/database/",
+            "app/dto/",
+            "app/entities/",
+            "app/exceptions/",
+            "app/middlewares/",
+            "app/models/",
+            "app/repositories/",
+            "app/services/",
+            "app/utils/",
+            "tests/",
+            "scripts/",
+            "tasks/",
+            "alembic/"
+          ]
         },
         {
           "id": 2,
@@ -32,7 +50,10 @@
           "details": "Tạo tệp `.env.example` với các biến cần thiết (DB_HOST, DB_USER, DB_PASS, DB_NAME, SECRET_KEY, OPENAI_API_KEY). Tạo lớp `Settings` trong `app/core/config.py` sử dụng Pydantic để load các biến này từ môi trường. Đảm bảo `.env` được thêm vào `.gitignore`.",
           "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": [".env",  "app/configs/settings.py"]
+          "affected_files": [
+            ".env",
+            "app/configs/settings.py"
+          ]
         },
         {
           "id": 3,
@@ -44,7 +65,9 @@
           "details": "Đảm bảo PostgreSQL server đang chạy. Cài đặt `asyncpg` và `SQLAlchemy`. Viết mã trong `app/db/session.py` để tạo `engine` và `SessionLocal` cho SQLAlchemy. Cung cấp hàm dependency `get_db` để sử dụng trong API routes.",
           "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": ["app/database/database.py"]
+          "affected_files": [
+            "app/database/database.py"
+          ]
         },
         {
           "id": 4,
@@ -54,9 +77,18 @@
             3
           ],
           "details": "Định nghĩa SQLAlchemy models cho `User` và `MediaAsset` trong thư mục `app/models/`. Bao gồm các trường cơ bản, kiểu dữ liệu, ràng buộc, và quan hệ (nếu có ở giai đoạn này).",
-          "status": "pending",
+          "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": ["app/models/user.py", "app/models/media_asset.py", "app/models/init.py"]
+          "affected_files": [
+            "app/models/user.py",
+            "app/models/media_asset.py",
+            "app/models/init.py",
+            "app/models/platform_post.py",
+            "app/models/post.py",
+            "app/models/post_media.py",
+            "app/models/social_account.py",
+            "app/models/youtube_metadata.py"
+          ]
         },
         {
           "id": 5,
@@ -66,9 +98,16 @@
             4
           ],
           "details": "Chạy `alembic init alembic`. Cấu hình `env.py` để Alembic nhận diện được các models SQLAlchemy. Tạo revision đầu tiên với `alembic revision -m \"create_initial_tables\"` và định nghĩa việc tạo bảng `users`, `media_assets` trong script migration.",
-          "status": "pending",
+          "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
+          "affected_files": [
+            "social_accounts",
+            "posts",
+            "post_media",
+            "platform_posts",
+            "youtube_metadata",
+            "Và cập nhật bảng media_assets"
+          ]
         },
         {
           "id": 6,
@@ -78,14 +117,16 @@
             5
           ],
           "details": "Chạy lệnh `alembic upgrade head` để áp dụng migration vào cơ sở dữ liệu. Kiểm tra trong DB xem các bảng đã được tạo đúng cấu trúc chưa.",
-          "status": "pending",
+          "status": "done",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
+          "affected_files": [
+            "các bảng đã được tạo đúng cấu trúc"
+          ]
         }
       ]
     },
     {
-      "id": 2, //tạm thời bỏ qua task này
+      "id": 2,
       "title": "Xây dựng hệ thống xác thực và quản lý người dùng",
       "status": "pending",
       "description": "Triển khai API cho phép người dùng đăng ký, đăng nhập, và quản lý thông tin tài khoản cá nhân. Sử dụng JWT để xác thực. //tạm thời bỏ qua task này",
@@ -104,7 +145,7 @@
           "description": "Xây dựng API endpoint cho phép người dùng mới tạo tài khoản.",
           "dependencies": [],
           "details": "Tạo Pydantic schema cho request (UserCreate) và response (UserRead). Viết API route trong `app/api/v1/endpoints/users.py`. Sử dụng hàm CRUD đã tạo để lưu người dùng mới sau khi hash mật khẩu bằng `passlib`.",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -113,10 +154,10 @@
           "title": "Triển khai API đăng nhập người dùng",
           "description": "Xây dựng API endpoint cho phép người dùng đăng nhập và nhận JWT.",
           "dependencies": [
-            "2.1" 
+            "2.1"
           ],
           "details": "Tạo Pydantic schema cho request (LoginRequest). Viết API route trong `app/api/v1/endpoints/auth.py`. Logic bao gồm xác thực email và mật khẩu (đã hash), sau đó tạo JWT access token và refresh token (sử dụng `python-jose`).",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -125,10 +166,10 @@
           "title": "Triển khai xử lý và xác thực JWT",
           "description": "Phát triển các hàm tiện ích để tạo, giải mã và xác thực JWT, cùng với dependency để bảo vệ routes.",
           "dependencies": [
-            "2.2" 
+            "2.2"
           ],
           "details": "Viết các hàm trong `app/core/security.py` để tạo access token, refresh token, và verify token. Tạo dependency `get_current_active_user` sử dụng OAuth2PasswordBearer để trích xuất và xác thực token từ header, trả về model User.",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -155,7 +196,7 @@
             "2.4"
           ],
           "details": "Rà soát lại các API endpoints, đảm bảo việc đọc/ghi dữ liệu người dùng, token được thực hiện chính xác qua SQLAlchemy models và CRUD functions. Xử lý các trường hợp lỗi (user không tồn tại, sai mật khẩu, token không hợp lệ).",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         },
@@ -168,7 +209,7 @@
             "2.5"
           ],
           "details": "Đảm bảo `SECRET_KEY` đủ mạnh và được quản lý an toàn. Cấu hình CORS nếu frontend và backend ở khác domain. Xem xét thêm các security headers cơ bản. Đảm bảo các API endpoint yêu cầu xác thực đều sử dụng dependency `get_current_active_user`.",
-          "status": "done",
+          "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây. (Task này đang tạm thời bỏ qua)",
           "affected_files": []
         }
@@ -186,7 +227,12 @@
         2
       ],
       "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-      "affected_files": [],
+      "affected_files": [
+        "app/utils/crypto.py",
+        "app/dto/social_account_dto.py",
+        "app/services/social_account_service.py",
+        "app/controllers/social_account_controller.py"
+      ],
       "subtasks": [
         {
           "id": 1,
@@ -196,7 +242,12 @@
           "details": "Tạo API endpoint (ví dụ: POST `/api/v1/social-accounts/facebook`). Request body chứa `access_token`, `page_id`. Backend xác thực token bằng cách gọi API Facebook (ví dụ: `/{page_id}?fields=name&access_token={token}`). Nếu thành công, mã hóa token và lưu thông tin vào bảng `social_accounts`.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
+          "affected_files": [
+            "app/utils/crypto.py",
+            "app/dto/social_account_dto.py",
+            "app/services/social_account_service.py",
+            "app/controllers/social_account_controller.py"
+          ]
         },
         {
           "id": 2,
@@ -222,7 +273,11 @@
           "id": 4,
           "title": "Hoàn thiện model `SocialAccount` và triển khai mã hóa/giải mã token",
           "description": "Định nghĩa SQLAlchemy model cho `social_accounts` với đầy đủ các trường. Triển khai các hàm tiện ích để mã hóa và giải mã token.",
-          "dependencies": ["3.1", "3.2", "3.3"],
+          "dependencies": [
+            "3.1",
+            "3.2",
+            "3.3"
+          ],
           "details": "Tạo model `SocialAccount` trong `app/models/`. Viết các hàm trong `app/core/security.py` sử dụng `cryptography.fernet` để mã hóa token trước khi lưu và giải mã khi cần sử dụng. Đảm bảo key mã hóa được lấy từ biến môi trường.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -232,7 +287,9 @@
           "id": 5,
           "title": "Triển khai API quản lý (CRUD) cho các tài khoản mạng xã hội đã kết nối",
           "description": "Xây dựng các API endpoints cho phép người dùng xem, liệt kê, cập nhật (token mới) và xóa các tài khoản MXH đã liên kết.",
-          "dependencies": ["3.4"],
+          "dependencies": [
+            "3.4"
+          ],
           "details": "Tạo các API routes trong `app/api/v1/endpoints/social_accounts.py`: GET `/` (list), GET `/{account_id}` (retrieve), PUT `/{account_id}` (update token), DELETE `/{account_id}` (delete). Các thao tác này sử dụng CRUD functions tương ứng.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -242,7 +299,11 @@
           "id": 6,
           "title": "Triển khai logic kiểm tra tính hợp lệ ban đầu của token và xử lý lỗi",
           "description": "Trong quá trình thêm mới/cập nhật token, thực hiện gọi API cơ bản để xác thực. Xử lý các lỗi có thể xảy ra.",
-          "dependencies": ["3.1", "3.2", "3.3"],
+          "dependencies": [
+            "3.1",
+            "3.2",
+            "3.3"
+          ],
           "details": "Trong logic của các subtask 3.1, 3.2, 3.3, nếu API call đến nền tảng MXH thất bại (token sai, không đủ quyền, hết hạn), trả về lỗi HTTP thích hợp cho client (ví dụ: 400 Bad Request với message lỗi rõ ràng).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -278,7 +339,9 @@
           "id": 2,
           "title": "Thiết kế tích hợp Cloud Storage",
           "description": "Lên kế hoạch chi tiết cách backend sẽ tương tác với cloud storage API.",
-          "dependencies": ["4.1"],
+          "dependencies": [
+            "4.1"
+          ],
           "details": "Xác định các hàm cần thiết (upload, download, delete, generate presigned URL nếu cần). Cấu hình bucket, permissions. Lưu trữ access keys an toàn.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -288,7 +351,9 @@
           "id": 3,
           "title": "Triển khai API Backend tích hợp Cloud Storage",
           "description": "Viết code Python sử dụng SDK của cloud provider để thực hiện các thao tác tải lên, xóa file.",
-          "dependencies": ["4.2"],
+          "dependencies": [
+            "4.2"
+          ],
           "details": "Tạo một service module (ví dụ `app/services/cloud_storage.py`) chứa logic tương tác với cloud. Cài đặt SDK (ví dụ `boto3` cho S3).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -298,7 +363,9 @@
           "id": 4,
           "title": "Phát triển API Backend cho chức năng tải lên media (hình ảnh, video)",
           "description": "Tạo các API endpoints cho phép người dùng tải file lên, sau đó backend sẽ lưu vào cloud storage.",
-          "dependencies": ["4.3"],
+          "dependencies": [
+            "4.3"
+          ],
           "details": "Sử dụng `UploadFile` của FastAPI. Tạo endpoints `/api/v1/media/upload/image` và `/api/v1/media/upload/video`. Validate file type, size. Gọi service ở 4.3 để upload. Lưu thông tin vào bảng `media_assets` (tham chiếu đến `id` của media này sẽ được dùng trong Task 5).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -308,7 +375,10 @@
           "id": 5,
           "title": "Triển khai API Backend quản lý media (liệt kê, xóa)",
           "description": "Tạo các API endpoints cho phép người dùng xem danh sách media của họ và xóa media.",
-          "dependencies": ["4.3", "4.4"],
+          "dependencies": [
+            "4.3",
+            "4.4"
+          ],
           "details": "Endpoint GET `/api/v1/media/` để liệt kê media của user hiện tại. Endpoint DELETE `/api/v1/media/{media_id}` để xóa media (xóa file trên cloud và record trong DB).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -318,7 +388,9 @@
           "id": 6,
           "title": "Kiểm thử và tối ưu hóa hệ thống tải lên và quản lý media",
           "description": "Thực hiện kiểm thử kỹ lưỡng và tối ưu hóa nếu cần.",
-          "dependencies": ["4.5"],
+          "dependencies": [
+            "4.5"
+          ],
           "details": "Test với các loại file, kích thước khác nhau. Kiểm tra xử lý lỗi. Đảm bảo an toàn và hiệu suất.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -335,7 +407,8 @@
       "priority": "medium",
       "testStrategy": "1.  Kiểm tra các API CRUD cho bảng `posts_management` (tạo, đọc, cập nhật, xóa kế hoạch đăng bài).\n2.  Kiểm tra API gọi OpenAI: gửi prompt, nhận nội dung được tạo, xử lý lỗi từ OpenAI (API key sai, hết quota).\n3.  Kiểm tra việc lưu trữ và cập nhật các trường dữ liệu trong `posts_management` chính xác.\n4.  Xác minh cấu trúc bảng trong DB khớp với thiết kế và các mối quan hệ FK với `users`, `media_assets` hoạt động đúng.",
       "dependencies": [
-        1, 4
+        1,
+        4
       ],
       "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
       "affected_files": [],
@@ -354,7 +427,9 @@
           "id": 2,
           "title": "Triển khai API Backend (CRUD) để quản lý các bản ghi `PostsManagement`",
           "description": "Xây dựng các API endpoints cho phép tạo, đọc, cập nhật, xóa các kế hoạch đăng bài.",
-          "dependencies": ["5.1"],
+          "dependencies": [
+            "5.1"
+          ],
           "details": "Tạo Pydantic schemas cho request (Create, Update) và response (Read). Viết API routes trong `app/api/v1/endpoints/posts_management.py`. Sử dụng CRUD functions tương ứng. Đảm bảo chỉ user sở hữu mới thao tác được với bản ghi của mình.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -374,7 +449,10 @@
           "id": 4,
           "title": "Triển khai logic cập nhật `final_content` từ `generated_content`",
           "description": "Sau khi người dùng nhận được nội dung từ OpenAI, họ có thể quyết định sử dụng nó. API cập nhật kế hoạch đăng bài cần hỗ trợ việc này.",
-          "dependencies": ["5.2", "5.3"],
+          "dependencies": [
+            "5.2",
+            "5.3"
+          ],
           "details": "Trong API `PUT /api/v1/posts-management/{post_id}`, cho phép client gửi `generated_content` (hoặc một flag `use_generated_content: true`) để backend cập nhật `final_content` bằng `generated_content` đã lưu trước đó (hoặc client gửi thẳng `final_content` đã chỉnh sửa).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -384,7 +462,11 @@
           "id": 5,
           "title": "Viết unit test và integration test",
           "description": "Đảm bảo các API quản lý bài đăng và tích hợp OpenAI hoạt động đúng và ổn định.",
-          "dependencies": ["5.2", "5.3", "5.4"],
+          "dependencies": [
+            "5.2",
+            "5.3",
+            "5.4"
+          ],
           "details": "Sử dụng `pytest`. Viết test cho các trường hợp thành công, lỗi của API CRUD `PostsManagement`. Mock API call đến OpenAI để test endpoint tạo nội dung mà không tốn chi phí thật.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -420,7 +502,9 @@
           "id": 2,
           "title": "Triển khai API Backend để tạo và quản lý lịch đăng",
           "description": "Xây dựng các API endpoints để người dùng đặt lịch, xem, sửa, hủy lịch cho các bài đăng trong `PostsManagement`.",
-          "dependencies": ["6.1"],
+          "dependencies": [
+            "6.1"
+          ],
           "details": "Ví dụ: `POST /api/v1/posts-management/{post_id}/schedule` (body: `scheduled_time`), `PUT /api/v1/posts-management/{post_id}/schedule` (cập nhật `scheduled_time`), `DELETE /api/v1/posts-management/{post_id}/schedule` (xóa lịch, đặt `scheduled_time` = NULL, `schedule_status` = 'draft').",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -430,7 +514,9 @@
           "id": 3,
           "title": "Xử lý logic múi giờ trong API",
           "description": "Đảm bảo API nhận đầu vào thời gian có thông tin múi giờ, và lưu trữ trong DB dưới dạng UTC.",
-          "dependencies": ["6.2"],
+          "dependencies": [
+            "6.2"
+          ],
           "details": "Sử dụng Pydantic để validate datetime string có timezone. Chuyển đổi sang UTC trước khi lưu. Khi trả về, có thể giữ UTC hoặc chuyển đổi lại nếu có thông tin timezone của user.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -440,7 +526,10 @@
           "id": 4,
           "title": "Kiểm thử chức năng lên lịch",
           "description": "Test các trường hợp tạo lịch, sửa lịch, hủy lịch, và các ràng buộc về thời gian.",
-          "dependencies": ["6.2", "6.3"],
+          "dependencies": [
+            "6.2",
+            "6.3"
+          ],
           "details": "Kiểm tra không cho đặt lịch trong quá khứ (trừ khi có lý do). Đảm bảo trạng thái `schedule_status` được cập nhật đúng.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -457,7 +546,8 @@
       "priority": "high",
       "testStrategy": "1.  Kiểm tra đăng thành công bài text, ảnh, video lên Facebook Page.\n2.  Kiểm tra đăng thành công bài ảnh, video (reels) lên Instagram.\n3.  Kiểm tra đăng thành công bài text/ảnh lên Threads (nếu có).\n4.  Kiểm tra xử lý lỗi (token sai, không đủ quyền, media không hợp lệ) và cập nhật trạng thái bài đăng chính xác.",
       "dependencies": [
-        3, 5
+        3,
+        5
       ],
       "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
       "affected_files": [],
@@ -496,7 +586,9 @@
           "id": 4,
           "title": "Phát triển các hàm Backend để đăng bài lên Facebook Page",
           "description": "Viết code trong `facebook_service.py` để thực hiện đăng các loại nội dung (text, ảnh, video) lên Facebook Page sử dụng Graph API.",
-          "dependencies": ["7.1"],
+          "dependencies": [
+            "7.1"
+          ],
           "details": "Các hàm nhận đầu vào là `page_access_token`, `page_id`, `message` (text), `image_url/video_url` (đã được upload lên cloud storage ở Task 4, hoặc URL công khai). Xử lý response từ API.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -506,7 +598,9 @@
           "id": 5,
           "title": "Phát triển các hàm Backend để đăng bài lên Instagram",
           "description": "Viết code trong `facebook_service.py` để thực hiện đăng ảnh, video (Reels) lên Instagram.",
-          "dependencies": ["7.2"],
+          "dependencies": [
+            "7.2"
+          ],
           "details": "Các hàm nhận `ig_user_access_token`, `ig_user_id`, `media_url`, `caption`, `media_type`. Thực hiện quy trình upload container và publish. Xử lý response.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -516,7 +610,9 @@
           "id": 6,
           "title": "Phát triển các hàm Backend để đăng bài lên Threads (nếu API khả dụng)",
           "description": "Viết code tương tự nếu Threads API được mở.",
-          "dependencies": ["7.3"],
+          "dependencies": [
+            "7.3"
+          ],
           "details": "Nếu có API, triển khai các hàm đăng bài tương tự cho Threads.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -526,7 +622,11 @@
           "id": 7,
           "title": "Triển khai logic xử lý lỗi và cập nhật trạng thái bài đăng Facebook/Instagram/Threads",
           "description": "Trong các hàm đăng bài, bắt lỗi từ API, log lỗi, và cập nhật trạng thái (thành công/thất bại, link bài đăng nếu có) vào bảng `posts_management`.",
-          "dependencies": ["7.4", "7.5", "7.6"],
+          "dependencies": [
+            "7.4",
+            "7.5",
+            "7.6"
+          ],
           "details": "Ví dụ, thêm các trường `status_facebook` (ENUM: 'pending', 'success', 'failed'), `post_id_facebook`, `error_facebook` vào `PostsManagement`. Cập nhật các trường này sau mỗi lần thử đăng.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -543,7 +643,8 @@
       "priority": "medium",
       "testStrategy": "1.  Kiểm tra đăng video thành công lên YouTube với đầy đủ metadata (tiêu đề, mô tả, tags, thumbnail).\n2.  Kiểm tra xử lý refresh token cho YouTube (nếu access token ban đầu hết hạn).\n3.  Kiểm tra xử lý lỗi (quota, video không hợp lệ, token sai) và cập nhật trạng thái bài đăng chính xác.",
       "dependencies": [
-        3, 5
+        3,
+        5
       ],
       "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
       "affected_files": [],
@@ -562,7 +663,9 @@
           "id": 2,
           "title": "Phát triển các hàm Backend để đăng video lên YouTube",
           "description": "Viết code trong `youtube_service.py` sử dụng `google-api-python-client` để tải video, metadata và thumbnail.",
-          "dependencies": ["8.1"],
+          "dependencies": [
+            "8.1"
+          ],
           "details": "Hàm nhận `access_token`, `video_file_path` (hoặc stream), `title`, `description`, `tags`, `privacy_status`, `thumbnail_file_path`. Thực hiện resumable upload. Xử lý response.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -572,7 +675,9 @@
           "id": 3,
           "title": "Triển khai logic làm mới YouTube Access Token",
           "description": "Nếu YouTube `access_token` hết hạn, sử dụng `refresh_token` (nếu có) để lấy `access_token` mới từ Google OAuth 2.0 token endpoint.",
-          "dependencies": ["8.2"],
+          "dependencies": [
+            "8.2"
+          ],
           "details": "Trước khi gọi API YouTube, kiểm tra thời gian hết hạn của token (nếu có thông tin). Nếu sắp hết hạn hoặc API call trả về lỗi token hết hạn, dùng `refresh_token` để gọi `https://oauth2.googleapis.com/token` lấy token mới và cập nhật lại trong DB.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -582,7 +687,10 @@
           "id": 4,
           "title": "Triển khai logic xử lý lỗi và cập nhật trạng thái bài đăng YouTube",
           "description": "Bắt lỗi từ API YouTube, log lỗi, và cập nhật trạng thái vào bảng `posts_management`.",
-          "dependencies": ["8.2", "8.3"],
+          "dependencies": [
+            "8.2",
+            "8.3"
+          ],
           "details": "Ví dụ, thêm các trường `status_youtube` (ENUM), `video_id_youtube`, `error_youtube` vào `PostsManagement`. Cập nhật các trường này sau mỗi lần thử đăng.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -599,7 +707,9 @@
       "priority": "high",
       "testStrategy": "1.  Kiểm tra worker lấy đúng các bài đã lên lịch khi đến giờ.\n2.  Kiểm tra worker thực hiện đăng bài lên các nền tảng thành công.\n3.  Kiểm tra worker cập nhật trạng thái bài đăng (tổng thể và chi tiết từng nền tảng) chính xác sau khi đăng.\n4.  Kiểm tra xử lý lỗi của worker (ví dụ: một nền tảng đăng lỗi, các nền tảng khác vẫn tiếp tục).\n5.  Kiểm tra log của worker đầy đủ và rõ ràng.",
       "dependencies": [
-        6, 7, 8
+        6,
+        7,
+        8
       ],
       "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
       "affected_files": [],
@@ -618,7 +728,9 @@
           "id": 2,
           "title": "Triển khai logic Worker quét lịch đăng bài",
           "description": "Viết code cho worker để truy vấn DB lấy các bài cần đăng.",
-          "dependencies": ["9.1"],
+          "dependencies": [
+            "9.1"
+          ],
           "details": "Worker query bảng `posts_management` tìm các bản ghi có `scheduled_time` <= NOW() AND `schedule_status` == 'scheduled'. Sắp xếp theo `scheduled_time`.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -628,7 +740,9 @@
           "id": 3,
           "title": "Tích hợp Worker với các service đăng bài (Facebook, YouTube)",
           "description": "Worker gọi các service đã tạo ở Task 7, 8 để thực hiện đăng bài.",
-          "dependencies": ["9.2"],
+          "dependencies": [
+            "9.2"
+          ],
           "details": "Với mỗi bài, worker sẽ lặp qua `target_social_account_ids`. Nếu là Facebook/Instagram/Threads, gọi `facebook_service`. Nếu là YouTube, gọi `youtube_service`. Truyền đúng token và nội dung.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -638,7 +752,9 @@
           "id": 4,
           "title": "Triển khai cập nhật trạng thái bài đăng từ Worker",
           "description": "Worker cập nhật trạng thái (`schedule_status`, `status_facebook`, `link_facebook`, etc.) trong `posts_management` sau mỗi lần thử đăng.",
-          "dependencies": ["9.3"],
+          "dependencies": [
+            "9.3"
+          ],
           "details": "Cập nhật trạng thái tổng thể của `schedule_status` (ví dụ: 'posted_all', 'failed_partial') và trạng thái chi tiết cho từng nền tảng.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -648,7 +764,9 @@
           "id": 5,
           "title": "Thiết lập và cấu hình Worker (Celery beat, cron job)",
           "description": "Cấu hình để worker chạy định kỳ.",
-          "dependencies": ["9.1"],
+          "dependencies": [
+            "9.1"
+          ],
           "details": "Nếu dùng Celery, cấu hình Celery Beat để gửi task quét lịch định kỳ. Nếu cron, viết cron expression. Nếu FastAPI BackgroundTasks, cần một endpoint để kích hoạt (ví dụ: gọi từ một cron job bên ngoài).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -658,7 +776,9 @@
           "id": 6,
           "title": "Triển khai ghi log và xử lý lỗi cho Worker",
           "description": "Thiết lập logging chi tiết cho worker và cơ chế xử lý lỗi cơ bản (ví dụ: đánh dấu bài là 'failed' nếu lỗi không thể retry).",
-          "dependencies": ["9.4"],
+          "dependencies": [
+            "9.4"
+          ],
           "details": "Sử dụng thư viện `logging` của Python. Log các bước thực hiện, lỗi API, thông tin bài đăng. Xử lý exceptions một cách an toàn để worker không bị crash.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -694,7 +814,9 @@
           "id": 2,
           "title": "Triển khai API Backend xem danh sách và chi tiết trạng thái đăng bài",
           "description": "Xây dựng các API endpoints cho phép người dùng truy vấn trạng thái các bài đăng.",
-          "dependencies": ["10.1"],
+          "dependencies": [
+            "10.1"
+          ],
           "details": "GET `/api/v1/posts-management/` (đã có ở Task 5, mở rộng để trả về thêm các trường trạng thái). GET `/api/v1/posts-management/{post_id}` (mở rộng tương tự). Thêm các query parameters để lọc theo `schedule_status`, `brand_name`, `date_range`.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -704,7 +826,9 @@
           "id": 3,
           "title": "Triển khai API Backend cho báo cáo thống kê cơ bản",
           "description": "Xây dựng API endpoint trả về các số liệu thống kê về việc đăng bài.",
-          "dependencies": ["10.1"],
+          "dependencies": [
+            "10.1"
+          ],
           "details": "Endpoint `GET /api/v1/posts-management/reports/summary`. Query vào bảng `posts_management` để tổng hợp số lượng bài theo trạng thái (ví dụ: thành công, thất bại) cho từng nền tảng trong một khoảng thời gian (ví dụ: tháng này, tuần này).",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
@@ -714,7 +838,10 @@
           "id": 4,
           "title": "Kiểm thử các API theo dõi và báo cáo",
           "description": "Đảm bảo các API trả về dữ liệu chính xác, các bộ lọc hoạt động đúng.",
-          "dependencies": ["10.2", "10.3"],
+          "dependencies": [
+            "10.2",
+            "10.3"
+          ],
           "details": "Tạo dữ liệu giả lập với các trạng thái khác nhau để kiểm thử. Xác minh logic query DB cho thống kê là chính xác.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",

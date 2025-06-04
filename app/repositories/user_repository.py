@@ -1,0 +1,139 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from typing import Optional, List
+import uuid
+
+from app.models.user import User
+from app.dto.user_dto import UserCreate, UserUpdate
+from app.utils.security import hash_password
+
+
+class UserRepository:
+    """
+    Repository xử lý các thao tác CRUD cho đối tượng User.
+    """
+    
+    @staticmethod
+    async def create(db: AsyncSession, data: UserCreate) -> User:
+        """
+        Tạo một người dùng mới.
+        
+        Args:
+            db: Database session
+            data: Dữ liệu tạo người dùng
+            
+        Returns:
+            Đối tượng User đã tạo
+        """
+        # Hash mật khẩu trước khi lưu
+        hashed_password = hash_password(data.password)
+        
+        # Tạo đối tượng User
+        db_user = User(
+            email=data.email,
+            hashed_password=hashed_password,
+            full_name=data.full_name
+        )
+        
+        # Lưu vào database
+        db.add(db_user)
+        await db.commit()
+        await db.refresh(db_user)
+        
+        return db_user
+    
+    @staticmethod
+    async def get_by_id(db: AsyncSession, user_id: uuid.UUID) -> Optional[User]:
+        """
+        Lấy thông tin người dùng bằng ID.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            
+        Returns:
+            Đối tượng User hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(select(User).where(User.id == user_id))
+        return result.scalars().first()
+    
+    @staticmethod
+    async def get_by_email(db: AsyncSession, email: str) -> Optional[User]:
+        """
+        Lấy thông tin người dùng bằng email.
+        
+        Args:
+            db: Database session
+            email: Email của người dùng
+            
+        Returns:
+            Đối tượng User hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(select(User).where(User.email == email))
+        return result.scalars().first()
+    
+    @staticmethod
+    async def update(db: AsyncSession, user_id: uuid.UUID, data: UserUpdate) -> Optional[User]:
+        """
+        Cập nhật thông tin người dùng.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            data: Dữ liệu cập nhật
+            
+        Returns:
+            Đối tượng User đã cập nhật hoặc None nếu không tìm thấy
+        """
+        db_user = await UserRepository.get_by_id(db, user_id)
+        
+        if not db_user:
+            return None
+        
+        # Cập nhật các trường
+        if data.full_name is not None:
+            db_user.full_name = data.full_name
+        
+        # Lưu thay đổi
+        await db.commit()
+        await db.refresh(db_user)
+        
+        return db_user
+    
+    @staticmethod
+    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[User]:
+        """
+        Lấy danh sách người dùng với phân trang.
+        
+        Args:
+            db: Database session
+            skip: Số lượng bản ghi bỏ qua
+            limit: Số lượng bản ghi tối đa
+            
+        Returns:
+            Danh sách các đối tượng User
+        """
+        result = await db.execute(select(User).offset(skip).limit(limit))
+        return result.scalars().all()
+    
+    @staticmethod
+    async def delete(db: AsyncSession, user_id: uuid.UUID) -> bool:
+        """
+        Xóa người dùng.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            
+        Returns:
+            True nếu xóa thành công, False nếu không tìm thấy
+        """
+        db_user = await UserRepository.get_by_id(db, user_id)
+        
+        if not db_user:
+            return False
+        
+        await db.delete(db_user)
+        await db.commit()
+        
+        return True

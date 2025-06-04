@@ -1,63 +1,58 @@
 # Task ID: 4
-# Title: Quản lý tải lên và lưu trữ media
+# Title: Quản lý tải lên và lưu trữ media (Backend)
 # Status: pending
 # Dependencies: 1
 # Priority: high
-# Description: Triển khai API tải lên, lưu trữ và quản lý hình ảnh và video
+# Description: Triển khai API backend cho phép tải lên hình ảnh và video, lưu trữ chúng trên cloud storage (ví dụ: AWS S3, Google Cloud Storage) và quản lý thông tin media trong cơ sở dữ liệu.
 # Details:
-1. Tích hợp với Cloud Storage (AWS S3 hoặc Google Cloud Storage)
-2. Triển khai API tải lên hình ảnh
-3. Triển khai API tải lên video
-4. Triển khai xử lý hình ảnh (resize, tối ưu hóa)
-5. Triển khai xử lý video (chuyển đổi định dạng nếu cần)
-6. Triển khai API quản lý media đã tải lên
-7. Thiết lập logic lưu trữ và truy xuất thông tin media
+1.  **Tích hợp với Cloud Storage**: Lựa chọn một nhà cung cấp cloud storage. Cài đặt SDK tương ứng (ví dụ: `boto3` cho AWS S3). Cấu hình credentials an toàn qua biến môi trường.
+2.  **Triển khai API tải lên hình ảnh**: Endpoint `/api/v1/media/upload/image` nhận file hình ảnh. Validate file (kích thước, loại). Tải file lên cloud storage. Lưu thông tin metadata (tên file, URL trên cloud, user_id, loại file) vào bảng `media_assets`.
+3.  **Triển khai API tải lên video**: Endpoint `/api/v1/media/upload/video` nhận file video. Validate file. Tải file lên cloud storage. Lưu metadata vào bảng `media_assets`.
+4.  **Triển khai xử lý hình ảnh cơ bản (nếu cần ở backend)**: Có thể xem xét tích hợp thư viện như Pillow để resize, tối ưu hóa hình ảnh trước khi tải lên, hoặc thực hiện việc này ở phía client/một service riêng.
+5.  **Triển khai xử lý video cơ bản (nếu cần ở backend)**: Chuyển đổi định dạng, nén video có thể phức tạp và nên được xử lý bằng dịch vụ chuyên biệt (ví dụ: AWS MediaConvert) hoặc một worker riêng. API này có thể chỉ nhận file và lưu trữ.
+6.  **Triển khai API quản lý media đã tải lên**: Endpoints để liệt kê media của người dùng, lấy chi tiết, xóa media (xóa file trên cloud storage và record trong DB).
+7.  **Thiết lập logic lưu trữ và truy xuất thông tin media**: Đảm bảo thông tin media trong bảng `media_assets` được liên kết đúng với người dùng và có thể được truy xuất dễ dàng.
 
 # Test Strategy:
-1. Kiểm tra tải lên hình ảnh/video
-2. Kiểm tra truy xuất media từ cloud storage
-3. Kiểm tra xử lý hình ảnh/video
+1.  Kiểm tra API tải lên hình ảnh và video thành công, file được lưu trên cloud storage và thông tin được ghi vào DB.
+2.  Kiểm tra API truy xuất danh sách media và chi tiết media.
+3.  Kiểm tra API xóa media (file trên cloud và record DB đều bị xóa).
+4.  Kiểm tra xử lý lỗi (file quá lớn, sai định dạng).
 
 # Subtasks:
-## 1. Research Cloud Storage Options [pending]
+## 1. Nghiên cứu và chọn lựa Cloud Storage Provider [pending]
 ### Dependencies: None
-### Description: Identify and evaluate different cloud storage services suitable for media file storage and retrieval.
+### Description: Đánh giá các lựa chọn như AWS S3, Google Cloud Storage, Azure Blob Storage về chi phí, tính năng, dễ tích hợp.
 ### Details:
-Consider factors such as cost, scalability, ease of integration, and performance.
+So sánh SDK, tài liệu, giới hạn miễn phí (nếu có), và các tính năng bảo mật. Quyết định một nhà cung cấp.
 
-## 2. Design Cloud Storage Integration [pending]
+## 2. Thiết kế tích hợp Cloud Storage [pending]
 ### Dependencies: 4.1
-### Description: Create a design plan for integrating the chosen cloud storage service with the existing system.
+### Description: Lên kế hoạch chi tiết cách backend sẽ tương tác với cloud storage API.
 ### Details:
-Outline the architecture, data flow, and necessary APIs for integration.
+Xác định các hàm cần thiết (upload, download, delete, generate presigned URL nếu cần). Cấu hình bucket, permissions. Lưu trữ access keys an toàn.
 
-## 3. Implement Cloud Storage Integration [pending]
+## 3. Triển khai API Backend tích hợp Cloud Storage [pending]
 ### Dependencies: 4.2
-### Description: Develop and implement the integration with the selected cloud storage service.
+### Description: Viết code Python sử dụng SDK của cloud provider để thực hiện các thao tác tải lên, xóa file.
 ### Details:
-Write code to connect to the cloud service, handle authentication, and manage data transfer.
+Tạo một service module (ví dụ `app/services/cloud_storage.py`) chứa logic tương tác với cloud. Cài đặt SDK (ví dụ `boto3` cho S3).
 
-## 4. Develop Media Upload Functionality [pending]
+## 4. Phát triển API Backend cho chức năng tải lên media (hình ảnh, video) [pending]
 ### Dependencies: 4.3
-### Description: Create a feature that allows users to upload media files to the cloud storage.
+### Description: Tạo các API endpoints cho phép người dùng tải file lên, sau đó backend sẽ lưu vào cloud storage.
 ### Details:
-Ensure the upload process is secure, efficient, and user-friendly.
+Sử dụng `UploadFile` của FastAPI. Tạo endpoints `/api/v1/media/upload/image` và `/api/v1/media/upload/video`. Validate file type, size. Gọi service ở 4.3 để upload. Lưu thông tin vào bảng `media_assets` (tham chiếu đến `id` của media này sẽ được dùng trong Task 5).
 
-## 5. Implement Media Processing Pipeline [pending]
-### Dependencies: 4.4
-### Description: Set up a pipeline to process uploaded media files for optimization and format conversion.
+## 5. Triển khai API Backend quản lý media (liệt kê, xóa) [pending]
+### Dependencies: 4.3, 4.4
+### Description: Tạo các API endpoints cho phép người dùng xem danh sách media của họ và xóa media.
 ### Details:
-Include steps for resizing, compressing, and converting media files as needed.
+Endpoint GET `/api/v1/media/` để liệt kê media của user hiện tại. Endpoint DELETE `/api/v1/media/{media_id}` để xóa media (xóa file trên cloud và record trong DB).
 
-## 6. Develop Media Management Interface [pending]
+## 6. Kiểm thử và tối ưu hóa hệ thống tải lên và quản lý media [pending]
 ### Dependencies: 4.5
-### Description: Create an interface for managing uploaded media files, including viewing, editing, and deleting.
+### Description: Thực hiện kiểm thử kỹ lưỡng và tối ưu hóa nếu cần.
 ### Details:
-Ensure the interface is intuitive and provides necessary functionalities for media management.
-
-## 7. Test and Optimize System [pending]
-### Dependencies: 4.6
-### Description: Conduct thorough testing of the entire system and optimize for performance and reliability.
-### Details:
-Perform load testing, identify bottlenecks, and make necessary improvements.
+Test với các loại file, kích thước khác nhau. Kiểm tra xử lý lỗi. Đảm bảo an toàn và hiệu suất.
 

@@ -23,3 +23,13 @@ node_modules/
 
 # OS specific
 .DS_Store
+
+.cursor
+.roo
+.venv
+.vscode
+.roomodes
+.taskmasterconfig
+.windsurfrules
+__pycache__
+*.pyc

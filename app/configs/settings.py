@@ -18,13 +18,13 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     
     # Database settings
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql+asyncpg://postgres:20032003@localhost:5432/dangbaitudong")
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql+asyncpg://postgres:root@localhost:5432/dangbaitudong")
     
     # CORS settings
     CORS_ORIGINS: List[str] = ["*"]
     
     # Social media API settings
-    FACEBOOK_API_VERSION: str = "v18.0"
+    FACEBOOK_API_VERSION: str = "v22.0"
     FACEBOOK_API_BASE_URL: str = f"https://graph.facebook.com/{FACEBOOK_API_VERSION}"
     
     YOUTUBE_API_VERSION: str = "v3"
