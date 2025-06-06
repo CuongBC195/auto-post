@@ -1,3 +1,10 @@
+import sys
+import os
+
+# Thêm thư mục gốc của dự án (nơi chứa thư mục 'app') vào sys.path
+# Điều này cho phép Alembic tìm thấy các module trong 'app'
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
