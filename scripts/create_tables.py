@@ -18,7 +18,8 @@ from app.models import (
     Post, 
     PostMedia, 
     PlatformPost, 
-    YouTubeMetadata
+    YouTubeMetadata,
+    ScheduledVideo
 )
 
 async def create_tables():

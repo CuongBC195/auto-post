@@ -1,14 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
 import httpx
 import uuid
-import traceback
-from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
 from typing import List
 from app.database.database import get_db
-from app.dto.social_account_dto import FacebookTokenRequest, SocialAccountResponse
-from app.services.social_account_service import SocialAccountService
+from app.dto.social_account_dto import SocialAccountResponse
+from app.dto.facebook_dto import FacebookTokenRequest
+from app.services.Service_Impl.facebook_acc_service import FacebookService
 from app.middlewares.auth_middleware import get_current_user
-
+from sqlalchemy.ext.asyncio import AsyncSession
 router = APIRouter()
 
 # Lưu tạm thông tin đăng nhập Facebook qua state
@@ -102,9 +102,9 @@ async def add_facebook_account(
     current_user = Depends(get_current_user)
 ):
     try:
-        social_account_orm = await SocialAccountService.add_facebook_account(
-            db=db,
-            user_id=current_user.id,
+        social_account_orm = await FacebookService.add_facebook_account(
+            db=db, 
+            user_id=current_user.id, 
             data=data
         )
         response_data = SocialAccountResponse.from_orm(social_account_orm)
@@ -124,8 +124,8 @@ async def get_social_accounts(
     current_user = Depends(get_current_user)
 ):
     try:
-        accounts = await SocialAccountService.get_user_social_accounts(
-            db=db,
+        accounts = await FacebookService.get_user_social_accounts(
+            db=db, 
             user_id=current_user.id
         )
         return accounts
@@ -141,9 +141,12 @@ async def get_social_account(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    account = await SocialAccountService.get_social_account(
-        db=db,
-        account_id=account_id,
+    """
+    Lấy thông tin một tài khoản mạng xã hội cụ thể.
+    """
+    account = await FacebookService.get_social_account(
+        db=db, 
+        account_id=account_id, 
         user_id=current_user.id
     )
     if not account:
@@ -159,7 +162,10 @@ async def delete_social_account(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    deleted = await SocialAccountService.delete_social_account(
+    """
+    Xóa một tài khoản mạng xã hội.
+    """
+    deleted = await FacebookService.delete_social_account(
         db=db,
         account_id=account_id,
         user_id=current_user.id

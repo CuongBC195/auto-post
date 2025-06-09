@@ -3,18 +3,19 @@ import asyncpg
 import asyncio
 import os
 import sys
+from dotenv import load_dotenv
+load_dotenv()
 
 # Thêm thư mục gốc của dự án vào sys.path để import các module
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from app.configs.settings import settings
 
 async def create_database():
     # Lấy thông tin kết nối từ DATABASE_URL
     # Chuyển đổi từ postgresql+asyncpg://user:pass@host:port/dbname sang postgresql://user:pass@host:port
-    db_url = settings.DATABASE_URL
+    db_url = os.getenv("DATABASE_URL", settings.DATABASE_URL)
     
-    # Xử lý các thành phần của URL
+    # # Xử lý các thành phần của URL
     if db_url.startswith('postgresql+asyncpg://'):
         db_url = db_url.replace('postgresql+asyncpg://', 'postgresql://')
     

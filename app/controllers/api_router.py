@@ -1,19 +1,14 @@
 from fastapi import APIRouter
-
 from app.configs.settings import settings
 from app.controllers import (
-    auth_controller,
-    user_controller,
-    social_account_controller
-    # media_controller,
-    # post_controller,
-    # schedule_controller
+  auth_controller, 
+  facebook_controller, 
+  user_controller, 
+  youtube_controller,
+  scheduled_video_controller
 )
-
 # Tạo API router chính
 api_router = APIRouter()
-
-# Đăng ký các router con
 
 api_router.include_router(
     auth_controller.router,
@@ -28,9 +23,21 @@ api_router.include_router(
 )
 
 api_router.include_router(
-    social_account_controller.router,
-    prefix=f"{settings.API_V1_PREFIX}/social-accounts",
-    tags=["Social Accounts"]
+    facebook_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/facebook",
+    tags=["Facebook"]
+)
+
+api_router.include_router(
+    youtube_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/youtube",
+    tags=["YouTube"]
+)
+
+api_router.include_router(
+    scheduled_video_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/scheduled-videos",
+    tags=["Scheduled Videos"]
 )
 
 # api_router.include_router(

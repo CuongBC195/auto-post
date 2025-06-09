@@ -31,5 +31,12 @@ node_modules/
 .roomodes
 .taskmasterconfig
 .windsurfrules
+.env
 __pycache__
+*.py[cod]
 *.pyc
+*.pyo 
+# Build directories
+dist/ 
+build/
+.pytest_cache/

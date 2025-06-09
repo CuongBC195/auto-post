@@ -16,8 +16,6 @@ class MediaAsset(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    file_name = Column(String, nullable=False)
-    file_type = Column(String, nullable=False)  # 'image/jpeg', 'video/mp4', etc.
     storage_path = Column(String, nullable=False)  # đường dẫn trên cloud storage
     url = Column(String, nullable=True)  # URL công khai để truy cập tài nguyên
     duration = Column(Integer, nullable=True)  # Thời lượng video (giây)

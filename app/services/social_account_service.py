@@ -1,24 +1,23 @@
 import uuid
-import requests
-import httpx  # Thêm thư viện httpx
-from datetime import datetime, timedelta
-from sqlalchemy.orm import Session
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, Dict, Any
-
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
 from app.dto.social_account_dto import FacebookTokenRequest, PlatformEnum
 from app.exceptions.api_exceptions import BadRequestException, UnauthorizedException
+from app.dto.facebook_dto import FacebookTokenRequest
 
+from abc import ABC, abstractmethod
+from typing import List, Optional, Dict, Any
+import uuid
+from sqlalchemy.ext.asyncio import AsyncSession
 
-class SocialAccountService:
+class ISocialAccountService(ABC):
     """
-    Service xử lý các thao tác liên quan đến tài khoản mạng xã hội.
+    Interface cho các thao tác liên quan đến tài khoản mạng xã hội.
     """
-    
-    @staticmethod
+
+    @abstractmethod
     async def add_facebook_account(
         db: AsyncSession,
         user_id: uuid.UUID,
@@ -44,10 +43,7 @@ class SocialAccountService:
             BadRequestException: Nếu thông tin không hợp lệ, không tìm thấy tài khoản (Page/Instagram), hoặc token không hợp lệ.
             UnauthorizedException: Nếu token không có quyền truy cập cần thiết.
         """
-        fb_user_id_from_token = None
-        page_id_to_add = None
-        page_name_to_add = None
-        page_access_token_to_add = None
+        pass
 
         try:
             async with httpx.AsyncClient() as client:
@@ -191,103 +187,26 @@ class SocialAccountService:
     def _verify_facebook_token(access_token: str, page_id: str) -> Dict[str, Any]:
         """
         Xác thực Facebook Page Access Token bằng cách gọi API Facebook.
-        
-        Args:
-            access_token: Facebook Page Access Token
-            page_id: ID của Facebook Page
-            
-        Returns:
-            Thông tin của Facebook Page
-            
-        Raises:
-            BadRequestException: Nếu token không hợp lệ
-            UnauthorizedException: Nếu không có quyền truy cập
         """
-        try:
-            # Gọi API Facebook để lấy thông tin Page
-            url = f"https://graph.facebook.com/v23.0/{page_id}"
-            params = {
-                "fields": "name,id",
-                "access_token": access_token
-            }
-            
-            response = requests.get(url, params=params)
-            data = response.json()
-            
-            # Kiểm tra lỗi từ Facebook API
-            if "error" in data:
-                error_message = data["error"].get("message", "Invalid Facebook token")
-                error_code = data["error"].get("code", 400)
-                
-                if error_code in [190, 102, 104]:
-                    # Mã lỗi liên quan đến token không hợp lệ hoặc hết hạn
-                    raise UnauthorizedException(error_message)
-                else:
-                    raise BadRequestException(error_message)
-            
-            return data
-        except requests.RequestException as e:
-            raise BadRequestException(f"Không thể kết nối đến Facebook API: {str(e)}")
-    
-    @staticmethod
-    async def get_user_social_accounts(db: AsyncSession, user_id: uuid.UUID) -> list[SocialAccount]:
+        pass
+
+    @abstractmethod
+    async def get_user_social_accounts(self, db: AsyncSession, user_id: uuid.UUID) -> List[SocialAccount]:
         """
         Lấy danh sách tài khoản mạng xã hội của người dùng.
-        
-        Args:
-            db: Database session (AsyncSession)
-            user_id: ID của người dùng
-            
-        Returns:
-            Danh sách các tài khoản mạng xã hội
         """
-        stmt = select(SocialAccount).filter(SocialAccount.user_id == user_id)
-        result = await db.execute(stmt)
-        accounts = result.scalars().all()
-        
-        return accounts
-    
-    @staticmethod
-    async def get_social_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> Optional[SocialAccount]:
+        pass
+
+    @abstractmethod
+    async def get_social_account(self, db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> Optional[SocialAccount]:
         """
         Lấy thông tin một tài khoản mạng xã hội cụ thể.
-        
-        Args:
-            db: Database session (AsyncSession)
-            account_id: ID của tài khoản mạng xã hội
-            user_id: ID của người dùng
-            
-        Returns:
-            Đối tượng SocialAccount hoặc None nếu không tìm thấy
         """
-        stmt = select(SocialAccount).filter(
-            SocialAccount.id == account_id,
-            SocialAccount.user_id == user_id
-        )
-        result = await db.execute(stmt)
-        account = result.scalars().first()
-        
-        return account
-    
-    @staticmethod
-    async def delete_social_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        pass
+
+    @abstractmethod
+    async def delete_social_account(self, db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """
         Xóa một tài khoản mạng xã hội.
-        
-        Args:
-            db: Database session (AsyncSession)
-            account_id: ID của tài khoản mạng xã hội
-            user_id: ID của người dùng
-            
-        Returns:
-            True nếu xóa thành công, False nếu không tìm thấy
         """
-        account = await SocialAccountService.get_social_account(db, account_id, user_id)
-        
-        if not account:
-            return False
-        
-        db.delete(account)
-        await db.commit()
-        
-        return True
+        pass
