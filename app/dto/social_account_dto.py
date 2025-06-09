@@ -2,14 +2,20 @@ from typing import Optional
 import uuid  # Added import
 from datetime import datetime  # Added import
 from pydantic import BaseModel, Field
+from enum import Enum
 
+
+class PlatformEnum(str, Enum):
+    FACEBOOK = "facebook"
+    INSTAGRAM = "instagram"
 
 class FacebookTokenRequest(BaseModel):
     """
-    DTO cho request thêm tài khoản Facebook Page chỉ dựa trên User Token.
-    Hệ thống sẽ tự động lấy User ID và Page ID đầu tiên.
+    DTO cho request thêm tài khoản mạng xã hội (Facebook Page hoặc Instagram Account)
+    dựa trên User Access Token.
     """
-    user_access_token: str = Field(..., description="Facebook User Access Token của người dùng")
+    user_access_token: str = Field(..., description="User Access Token của người dùng (có thể dùng cho Facebook hoặc Instagram)")
+    platform: PlatformEnum = Field(..., description="Nền tảng sử dụng token (facebook hoặc instagram)")
     
 
 class SocialAccountResponse(BaseModel):
