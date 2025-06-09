@@ -22,7 +22,6 @@ app.add_middleware(
 
 # Middleware xử lý lỗi
 app.add_middleware(ErrorHandlerMiddleware)
-
 # Đăng ký router API
 app.include_router(api_router, prefix="/api")
 
@@ -35,6 +34,6 @@ def root():
         "documentation": "/docs",
     }
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+# uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+# netstat -ano | findstr :8000
+# taskkill /PID 1234 /F

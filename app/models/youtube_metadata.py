@@ -17,7 +17,6 @@ class YouTubeMetadata(Base):
     title = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     tags = Column(ARRAY(String), nullable=True)
-    category_id = Column(String, nullable=True)
     privacy_status = Column(String, default="public")  # 'public', 'private', 'unlisted'
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

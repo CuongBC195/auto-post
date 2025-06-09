@@ -1,7 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 import uuid
-
 from app.dto.user_dto import UserCreate, UserUpdate
 from app.models.user import User
 from app.repositories.user_repository import UserRepository

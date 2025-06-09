@@ -13,7 +13,8 @@ router = APIRouter()
 
 @router.post("/login")
 async def login(
-    form_data: OAuth2PasswordRequestForm = Depends(),
+    username: str,
+    password: str,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -25,8 +26,8 @@ async def login(
     # Xác thực người dùng với email/password
     user = await UserService.authenticate_user(
         db=db,
-        email=form_data.username,
-        password=form_data.password
+        email=username,
+        password=password
     )
     
     if not user:

@@ -1,5 +1,5 @@
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timedelta
@@ -10,10 +10,9 @@ from app.database.database import get_db
 from app.models.user import User
 from app.configs.settings import settings
 from app.repositories.user_repository import UserRepository
+from fastapi.security import HTTPBearer
 
-# Tạo OAuth2 scheme cho token
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
-
+security = HTTPBearer()
 
 async def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """
@@ -38,18 +37,15 @@ async def create_access_token(data: dict, expires_delta: Optional[timedelta] = N
     
     return encoded_jwt
 
-
-async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_db)) -> User:
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security), 
+                           db: AsyncSession = Depends(get_db)) -> User:
     """
     Xác thực và lấy thông tin người dùng hiện tại từ token.
-    
     Args:
         token: JWT token
         db: Database session
-        
     Returns:
         Đối tượng User đã xác thực
-        
     Raises:
         HTTPException: Nếu token không hợp lệ hoặc người dùng không tồn tại
     """
@@ -58,6 +54,14 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         detail="Không thể xác thực thông tin đăng nhập",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    if not credentials or not credentials.credentials:
+        raise HTTPException(
+            status_code=401, 
+            detail="Missing authentication token",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+        
+    token = credentials.credentials
     
     try:
         # Giải mã token
@@ -81,7 +85,6 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tài khoản đã bị vô hiệu hóa",
         )
-    
     return user
 
 

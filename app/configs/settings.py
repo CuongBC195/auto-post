@@ -12,13 +12,13 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/v1"
     
     # Security settings
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "your-secret-key-for-development-only")
-    ENCRYPTION_KEY: str = os.getenv("ENCRYPTION_KEY", "your-encryption-key-for-development-only") 
+    SECRET_KEY: str = os.getenv("SECRET_KEY")
+    ENCRYPTION_KEY: str = os.getenv("ENCRYPTION_KEY") 
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     
     # Database settings
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql+asyncpg://postgres:root@localhost:5432/dangbaitudong")
+    DATABASE_URL: str = os.getenv("DATABASE_URL")
     
     # CORS settings
     CORS_ORIGINS: List[str] = ["*"]
@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     
     YOUTUBE_API_VERSION: str = "v3"
     YOUTUBE_API_BASE_URL: str = "https://www.googleapis.com/youtube/v3"
+    YOUTUBE_CLIENT_ID: str = os.getenv("YOUTUBE_CLIENT_ID")
+    YOUTUBE_CLIENT_SECRET: str = os.getenv("YOUTUBE_CLIENT_SECRET")
+
     
     # OpenAI settings
     OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
@@ -45,7 +48,9 @@ class Settings(BaseSettings):
     # Local file storage settings (for development)
     LOCAL_STORAGE_PATH: str = os.getenv("LOCAL_STORAGE_PATH", "./uploads")
     
+    SUPABASE_URL: str = ""
+    SUPABASE_KEY: str = ""
+    
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 
-# Initialize settings
 settings = Settings()
