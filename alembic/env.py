@@ -1,15 +1,16 @@
 import sys
 import os
-
+import asyncio # Thêm import asyncio
+from sqlalchemy.ext.asyncio import create_async_engine
 # Thêm thư mục gốc của dự án (nơi chứa thư mục 'app') vào sys.path
 # Điều này cho phép Alembic tìm thấy các module trong 'app'
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
+from sqlalchemy import engine_from_config # Not strictly needed for async, but often present
 from sqlalchemy import pool
-from sqlalchemy.ext.asyncio import AsyncEngine
+# Không cần import AsyncEngine một cách tường minh ở đây nếu dùng create_async_engine
 
 from alembic import context
 
@@ -50,48 +51,54 @@ def run_migrations_offline() -> None:
     script output.
 
     """
+    # Sử dụng DATABASE_URL từ settings cho offline mode.
     url = settings.DATABASE_URL
     context.configure(
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        # compare_type=True, # Có thể thêm nếu cần cho offline generation
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
+
+# Hàm này chứa logic đồng bộ mà Alembic cần để chạy migrations
+def do_run_migrations(connection):
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True, # Giúp autogenerate phát hiện thay đổi kiểu dữ liệu tốt hơn
+        # include_object=include_object, # Tùy chọn: để lọc những gì được autogenerate
+        # process_revision_directives=process_revision_directives, # Tùy chọn: xử lý tùy chỉnh revision
     )
 
     with context.begin_transaction():
         context.run_migrations()
 
 
-def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
-
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
-
-    """
-    configuration = config.get_section(config.config_ini_section)
-    configuration["sqlalchemy.url"] = settings.DATABASE_URL
-    connectable = engine_from_config(
-        configuration,
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-        future=True,
+async def run_migrations_online_async() -> None:
+    """Run migrations in 'online' mode using an async engine."""
+    
+    # Tạo AsyncEngine trực tiếp từ settings.DATABASE_URL
+    connectable = create_async_engine(
+        settings.DATABASE_URL,
+        poolclass=pool.NullPool, # NullPool được khuyến nghị cho Alembic
+        future=True, # Cho SQLAlchemy 2.0 style
     )
 
-    # Sử dụng AsyncEngine trong một hàm đồng bộ
-    # Alembic hiện tại không hỗ trợ trực tiếp async
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection, 
-            target_metadata=target_metadata,
-            compare_type=True,
-        )
+    # Kết nối bất đồng bộ và chạy migrations
+    async with connectable.connect() as connection:
+        # Chạy logic migration đồng bộ bên trong connection.run_sync
+        await connection.run_sync(do_run_migrations)
 
-        with context.begin_transaction():
-            context.run_migrations()
+    # Giải phóng engine
+    await connectable.dispose()
 
 
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    run_migrations_online()
+    # Chạy hàm migration online bất đồng bộ
+    asyncio.run(run_migrations_online_async())
