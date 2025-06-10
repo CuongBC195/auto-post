@@ -1,6 +1,6 @@
 import uuid
 import requests
-import httpx  
+import httpx  # Thêm thư viện httpx
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -9,37 +9,39 @@ from typing import Optional, Dict, Any
 
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
-from app.dto.facebook_dto import FacebookTokenRequest
+from app.dto.facebook_dto import FacebookTokenRequest, PlatformEnum
 from app.exceptions.api_exceptions import BadRequestException, UnauthorizedException
-from app.services.social_account_service import ISocialAccountService
 
-class FacebookService(ISocialAccountService):
+
+class FacebookService:
     """
-    Service xử lý các thao tác liên quan đến tài khoản mạng xã hội Facebook.
+    Service xử lý các thao tác liên quan đến tài khoản mạng xã hội.
     """
     
     @staticmethod
     async def add_facebook_account(
         db: AsyncSession,
         user_id: uuid.UUID,
-        data: FacebookTokenRequest  # DTO giờ chỉ còn user_access_token
+        data: FacebookTokenRequest  # DTO giờ chứa user_access_token và platform
     ) -> SocialAccount:
         """
-        Thêm tài khoản Facebook Page vào hệ thống chỉ sử dụng User Token.
+        Thêm tài khoản Facebook Page hoặc Instagram Business Account vào hệ thống.
         1. Lấy User ID từ API /me.
         2. Lấy danh sách Page từ API /accounts.
-        3. Tự động chọn Page đầu tiên và lưu thông tin.
+        3. Chọn Facebook Page đầu tiên.
+        4. Nếu platform là 'instagram', lấy Instagram Business Account liên kết với Page đó.
+        5. Lưu thông tin tài khoản (Facebook Page hoặc Instagram Account).
         
         Args:
             db: Database session (AsyncSession)
             user_id: ID của người dùng (trong hệ thống của chúng ta, không phải Facebook User ID)
-            data: Dữ liệu chứa User Access Token
+            data: Dữ liệu chứa User Access Token và platform (facebook/instagram)
             
         Returns:
             Đối tượng SocialAccount đã được tạo hoặc cập nhật
             
         Raises:
-            BadRequestException: Nếu thông tin không hợp lệ, không tìm thấy Page, hoặc token không hợp lệ.
+            BadRequestException: Nếu thông tin không hợp lệ, không tìm thấy tài khoản (Page/Instagram), hoặc token không hợp lệ.
             UnauthorizedException: Nếu token không có quyền truy cập cần thiết.
         """
         fb_user_id_from_token = None
@@ -92,7 +94,45 @@ class FacebookService(ISocialAccountService):
                     # Trường hợp này ít khi xảy ra nếu API trả về dữ liệu page hợp lệ
                     raise BadRequestException(f"Không thể lấy đủ thông tin (ID, tên, page access token) từ Page đầu tiên (Facebook Page ID: {page_id_to_add}) được Facebook trả về. Dữ liệu API có thể không đầy đủ.")
                 
-                print(f"Đã chọn Page đầu tiên: ID={page_id_to_add}, Name='{page_name_to_add}' để thêm vào hệ thống.")
+                print(f"Đã chọn Facebook Page đầu tiên: ID='{page_id_to_add}', Name='{page_name_to_add}'. Sẽ xử lý dựa trên platform: {data.platform.value}")
+
+                # Bước 3: Xử lý dựa trên platform
+                if data.platform == PlatformEnum.INSTAGRAM:
+                    if not page_access_token_to_add: # Cần Page Access Token để lấy IG account
+                        raise BadRequestException(f"Không có Page Access Token cho Facebook Page ID: {first_page_info.get('id')}, không thể lấy thông tin Instagram Account.")
+
+                    print(f"Platform là Instagram. Đang lấy Instagram Business Account liên kết với Facebook Page ID: {first_page_info.get('id')}")
+                    ig_account_url = f"https://graph.facebook.com/{fb_api_version}/{first_page_info.get('id')}"
+                    # Yêu cầu trường instagram_business_account và các sub-fields của nó
+                    ig_account_params = {
+                        "access_token": page_access_token_to_add, # Sử dụng Page Access Token
+                        "fields": "instagram_business_account{id,username,name,profile_picture_url}" 
+                    }
+                    
+                    print(f"Đang gọi API Facebook: GET {ig_account_url} với Page token để lấy IG account")
+                    ig_response = await client.get(ig_account_url, params=ig_account_params)
+                    ig_response.raise_for_status() # Ném lỗi nếu HTTP status là 4xx hoặc 5xx
+                    ig_data = ig_response.json()
+
+                    if "instagram_business_account" not in ig_data or not ig_data["instagram_business_account"]:
+                        raise BadRequestException(f"Facebook Page (ID: {first_page_info.get('id')}, Tên: '{first_page_info.get('name')}') không có Instagram Business Account nào được liên kết, hoặc token thiếu quyền (cần instagram_basic, pages_show_list). Hãy đảm bảo tài khoản Instagram là tài khoản doanh nghiệp và đã kết nối đúng với Trang Facebook.")
+                    
+                    ig_business_account = ig_data["instagram_business_account"]
+                    ig_account_id_val = ig_business_account.get("id")
+                    ig_username_val = ig_business_account.get("username") # Ưu tiên username
+                    ig_name_val = ig_business_account.get("name") # Tên hiển thị, có thể dùng nếu username không có
+
+                    if not ig_account_id_val:
+                        raise BadRequestException(f"Không thể lấy được ID của Instagram Business Account từ Page (ID: {first_page_info.get('id')}). Dữ liệu API có thể không đầy đủ.")
+                    
+                    # Cập nhật thông tin để lưu là của Instagram
+                    page_id_to_add = ig_account_id_val       # Đây sẽ là Instagram Business Account ID
+                    page_name_to_add = ig_username_val if ig_username_val else ig_name_val # Ưu tiên username
+                    # page_access_token_to_add vẫn là của Facebook Page, vì nó dùng để quản lý IG
+
+                    print(f"Đã lấy thông tin Instagram Account: ID={page_id_to_add}, Username/Name='{page_name_to_add}'")
+                else: # Platform là Facebook
+                    print(f"Platform là Facebook. Sử dụng thông tin Facebook Page: ID={page_id_to_add}, Name='{page_name_to_add}'")
 
         except httpx.HTTPStatusError as e:
             error_detail = "Unknown error"
@@ -114,7 +154,7 @@ class FacebookService(ISocialAccountService):
         # Kiểm tra xem tài khoản đã tồn tại trong hệ thống của bạn chưa
         stmt = select(SocialAccount).filter(
             SocialAccount.user_id == user_id,
-            SocialAccount.platform == "facebook",
+            SocialAccount.platform == data.platform.value,
             SocialAccount.account_id == page_id_to_add
         )
         result = await db.execute(stmt)
@@ -136,7 +176,7 @@ class FacebookService(ISocialAccountService):
             # Tạo mới tài khoản nếu chưa tồn tại
             social_account = SocialAccount(
                 user_id=user_id,
-                platform="facebook",
+                platform=data.platform.value,
                 account_name=page_name_to_add,
                 account_id=page_id_to_add,
                 access_token=encrypted_page_token,
@@ -148,8 +188,7 @@ class FacebookService(ISocialAccountService):
             return social_account
     
     @staticmethod
-    def _verify_facebook_token(access_token: str, 
-                               page_id: str) -> Dict[str, Any]:
+    def _verify_facebook_token(access_token: str, page_id: str) -> Dict[str, Any]:
         """
         Xác thực Facebook Page Access Token bằng cách gọi API Facebook.
         
@@ -231,7 +270,7 @@ class FacebookService(ISocialAccountService):
         return account
     
     @staticmethod
-    async def delete_social_account(self, db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    async def delete_social_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """
         Xóa một tài khoản mạng xã hội.
         
@@ -243,11 +282,12 @@ class FacebookService(ISocialAccountService):
         Returns:
             True nếu xóa thành công, False nếu không tìm thấy
         """
-        account = await self.get_social_account(db, account_id, user_id)
+        account = await SocialAccountService.get_social_account(db, account_id, user_id)
         
         if not account:
             return False
         
         db.delete(account)
         await db.commit()
-          
+        
+        return True

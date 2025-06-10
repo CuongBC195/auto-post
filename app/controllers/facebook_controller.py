@@ -4,12 +4,12 @@ import uuid
 import httpx
 from typing import List
 from app.database.database import get_db
-from app.dto.social_account_dto import SocialAccountResponse
-from app.dto.facebook_dto import FacebookTokenRequest
+from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
 from app.services.Service_Impl.facebook_acc_service import FacebookService
 from app.middlewares.auth_middleware import get_current_user
 from sqlalchemy.ext.asyncio import AsyncSession
 router = APIRouter()
+import traceback
 
 # Lưu tạm thông tin đăng nhập Facebook qua state
 facebook_oauth_temp_store = {}
@@ -51,7 +51,7 @@ async def facebook_callback(
     app_data = facebook_oauth_temp_store.pop(state)
     app_id = app_data["app_id"]
     app_secret = app_data["app_secret"]
-    redirect_uri = "https://57e1-171-224-177-194.ngrok-free.app/api/v1/social-accounts/auth/facebook/callback"
+    redirect_uri = "https://b437-171-224-177-194.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
 
     token_url = "https://graph.facebook.com/v23.0/oauth/access_token"
     params_user_token = {
@@ -95,7 +95,7 @@ async def facebook_callback(
             detail=f"Lỗi không xác định: {str(e)}"
         )
 
-@router.post("/facebook", response_model=SocialAccountResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/facebook", response_model=FacebookResponse, status_code=status.HTTP_201_CREATED)
 async def add_facebook_account(
     data: FacebookTokenRequest,
     db: AsyncSession = Depends(get_db),
@@ -107,7 +107,7 @@ async def add_facebook_account(
             user_id=current_user.id, 
             data=data
         )
-        response_data = SocialAccountResponse.from_orm(social_account_orm)
+        response_data = FacebookResponse.from_orm(social_account_orm)
         return response_data
     except HTTPException as e:
         raise e
@@ -118,7 +118,7 @@ async def add_facebook_account(
             detail=f"Đã xảy ra lỗi khi xử lý yêu cầu: {str(e)}"
         )
 
-@router.get("/accounts", response_model=List[SocialAccountResponse])
+@router.get("/accounts", response_model=List[FacebookResponse])
 async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user)
@@ -135,7 +135,7 @@ async def get_social_accounts(
             detail=f"Đã xảy ra lỗi khi lấy danh sách tài khoản: {str(e)}"
         )
 
-@router.get("/{account_id}", response_model=SocialAccountResponse)
+@router.get("/{account_id}", response_model=FacebookResponse)
 async def get_social_account(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

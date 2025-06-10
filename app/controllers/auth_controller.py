@@ -7,14 +7,14 @@ from app.database.database import get_db
 from app.services.user_service import UserService
 from app.middlewares.auth_middleware import create_access_token, get_current_user
 from app.configs.settings import settings
-
+from fastapi import Form
 router = APIRouter()
 
 
 @router.post("/login")
 async def login(
-    username: str,
-    password: str,
+    username:str= Form(...),
+    password:str= Form(...),
     db: AsyncSession = Depends(get_db)
 ):
     """
