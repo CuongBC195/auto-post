@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.models.scheduled_video import ScheduledVideo
 from app.exceptions.api_exceptions import BadRequestException
-from supabase import create_client
+from supabase import create_client, Client
 from loguru import logger
 
 class ScheduledVideoService:

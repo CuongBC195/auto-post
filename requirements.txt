@@ -22,3 +22,4 @@ google-api-python-client
 openai
 supabase
 pydantic[email]
+aiofiles

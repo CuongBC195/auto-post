@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Body, Path
 import httpx
 import uuid
 import httpx
@@ -14,21 +14,21 @@ import traceback
 # Lưu tạm thông tin đăng nhập Facebook qua state
 facebook_oauth_temp_store = {}
 
-@router.post("/prepare-facebook-login")
-async def prepare_facebook_login(
-    app_id: str = Query(...),
-    app_secret: str = Query(...)
-):
-    """
-    API để lưu tạm thông tin app_id và app_secret trước khi bắt đầu Facebook login.
-    Trả về state UUID cho frontend dùng để redirect đến Facebook.
-    """
-    state = str(uuid.uuid4())
-    facebook_oauth_temp_store[state] = {
-        "app_id": app_id,
-        "app_secret": app_secret
-    }
-    return {"state": state}
+# @router.post("/prepare-facebook-login")
+# async def prepare_facebook_login(
+#     app_id: str = Query(...),
+#     app_secret: str = Query(...)
+# ):
+#     """
+#     API để lưu tạm thông tin app_id và app_secret trước khi bắt đầu Facebook login.
+#     Trả về state UUID cho frontend dùng để redirect đến Facebook.
+#     """
+#     state = str(uuid.uuid4())
+#     facebook_oauth_temp_store[state] = {
+#         "app_id": app_id,
+#         "app_secret": app_secret
+#     }
+#     return {"state": state}
 
 @router.get("/auth/facebook/callback")
 async def facebook_callback(
@@ -41,17 +41,17 @@ async def facebook_callback(
     2. Dùng state để tra lại app_id và app_secret từ backend.
     3. Đổi 'code' lấy user_access_token.
     4. Trả về user_access_token cho client.
-    """
-    if state not in facebook_oauth_temp_store:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="State không hợp lệ hoặc đã hết hạn."
-        )
+    # """
+    # if state not in facebook_oauth_temp_store:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_400_BAD_REQUEST,
+    #         detail="State không hợp lệ hoặc đã hết hạn."
+    #     )
 
-    app_data = facebook_oauth_temp_store.pop(state)
-    app_id = app_data["app_id"]
-    app_secret = app_data["app_secret"]
-    redirect_uri = "https://b437-171-224-177-194.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+    # app_data = facebook_oauth_temp_store.pop(state)
+    app_id = "3963514487236563"
+    app_secret = "f1a23f26f42ea49cb35d996b0177adac"
+    redirect_uri = "https://e230-171-224-177-194.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
 
     token_url = "https://graph.facebook.com/v23.0/oauth/access_token"
     params_user_token = {
@@ -176,3 +176,35 @@ async def delete_social_account(
             detail="Không tìm thấy tài khoản mạng xã hội"
         )
     return None
+
+@router.post("/publish", status_code=200)
+async def publish_platform_post(
+    platform_post_id: uuid.UUID = Body(..., embed=True, description="ID của bản ghi platform_posts muốn đăng"),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """
+    Đăng bài lên nền tảng dựa trên bản ghi platform_posts.
+    Chỉ cho phép user sở hữu platform_post này.
+    """
+    try:
+        from app.models.platform_post import PlatformPost
+        from app.models.post import Post
+        # Lấy platform_post và kiểm tra quyền
+        platform_post = await db.get(PlatformPost, platform_post_id)
+        if not platform_post:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi platform_post.")
+        post = await db.get(Post, platform_post.post_id)
+        if not post or post.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Bạn không có quyền đăng bài này.")
+        # Gọi service đăng bài
+        result = await FacebookService.publish_platform_post(
+            db=db,
+            platform_post_id=platform_post_id
+        )
+        return {"success": True, "data": result}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Lỗi khi đăng bài lên nền tảng: {str(e)}")
