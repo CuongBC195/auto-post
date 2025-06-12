@@ -5,6 +5,7 @@ from app.controllers import (
   facebook_controller, 
   user_controller, 
   youtube_controller,
+  instagram_controller,
   scheduled_video_controller
 )
 # Tạo API router chính
@@ -26,6 +27,12 @@ api_router.include_router(
     facebook_controller.router,
     prefix=f"{settings.API_V1_PREFIX}/facebook",
     tags=["Facebook"]
+)
+
+api_router.include_router(
+    instagram_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/instagram",
+    tags=["Instagram"]
 )
 
 api_router.include_router(

@@ -37,10 +37,9 @@ async def facebook_callback(
 ):
     """
     Facebook OAuth callback:
-    1. Nhận 'code' và 'state'.
-    2. Dùng state để tra lại app_id và app_secret từ backend.
-    3. Đổi 'code' lấy user_access_token.
-    4. Trả về user_access_token cho client.
+    1. Đổi 'code' lấy user_access_token.
+    2. Trả về user_access_token cho client.
+    3. sau khi có user_access_token, truyền user access token vào add_facebook_account để lưu vào database
     # """
     # if state not in facebook_oauth_temp_store:
     #     raise HTTPException(
@@ -101,6 +100,10 @@ async def add_facebook_account(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
+    """
+        "user_access_token": lấy từ callback facebook
+        "Platform": "người dùng chọn kết nối với facebook hay instagram"
+    """
     try:
         social_account_orm = await FacebookService.add_facebook_account(
             db=db, 
@@ -123,6 +126,9 @@ async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
+    """
+    Lấy danh sách tất cả tài khoản mạng xã hội của user
+    """
     try:
         accounts = await FacebookService.get_user_social_accounts(
             db=db, 
