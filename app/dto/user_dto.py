@@ -1,7 +1,6 @@
 from pydantic import BaseModel, EmailStr, Field, validator
 from typing import Optional
 from datetime import datetime
-from pydantic import EmailStr
 import uuid
 
 
