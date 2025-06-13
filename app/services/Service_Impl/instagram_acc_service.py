@@ -17,6 +17,29 @@ INSTAGRAM_GRAPH_API_URL = "https://graph.facebook.com/v23.0"
 
 class InstagramService:
     @staticmethod
+    def _extract_urls(url_field):
+        """
+        Trả về danh sách URL từ trường url của MediaAsset.
+        - Nếu đã là list, trả về nguyên vẹn.
+        - Nếu là chuỗi JSON của list, parse rồi trả về.
+        - Ngược lại, trả về list chứa chính chuỗi đó.
+        """
+        if url_field is None:
+            return []
+        # Nếu đã là list (được ORM cast thành list) -> trả về ngay
+        if isinstance(url_field, list):
+            return url_field
+        # Thử parse JSON list
+        try:
+            parsed = json.loads(url_field)
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            pass
+        # Mặc định coi là một URL đơn
+        return [url_field]
+
+    @staticmethod
     async def publish_platform_post(
         db: AsyncSession,
         platform_post_id: uuid.UUID
@@ -49,13 +72,17 @@ class InstagramService:
         image_urls = []
         video_urls = []
         for pm, media in media_list:
+            urls = InstagramService._extract_urls(media.url)
             if pm.media_type == "image":
-                image_urls.append(media.url)
+                image_urls.extend(urls)
             if pm.media_type == "video":
-                video_urls.append(media.url)
+                video_urls.extend(urls)
         # 6. Lấy định dạng post đặc thù từ platform_specific_data
         platform_specific_data = platform_post.platform_specific_data or {}
-        media_type = platform_specific_data.get("instagram_media_type", "IMAGE")  # IMAGE, VIDEO, REELS, CAROUSEL
+        media_type = platform_specific_data.get("instagram_media_type", "PHOTO")  # IMAGE, VIDEO, REELS, CAROUSEL
+        # Nếu chưa chọn CAROUSEL nhưng có nhiều media, tự động chuyển
+        if media_type != "CAROUSEL" and (len(image_urls) + len(video_urls) > 1):
+            media_type = "CAROUSEL"
         caption = post.content or ""
         # 7. Đăng bài lên Instagram
         timeout_config = httpx.Timeout(60.0, connect=10.0, read=50.0, write=50.0)
@@ -75,7 +102,7 @@ class InstagramService:
                             create_media_payload["media_type"] = "VIDEO"
                             create_media_payload["video_url"] = url
                         else:
-                            create_media_payload["media_type"] = "IMAGE"
+                            create_media_payload["media_type"] = "PHOTO"
                             create_media_payload["image_url"] = url
                         resp = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=create_media_payload)
                         resp.raise_for_status()
@@ -96,9 +123,9 @@ class InstagramService:
                         "access_token": access_token,
                         "caption": caption
                     }
-                    if media_type == "IMAGE":
+                    if media_type == "PHOTO":
                         create_media_payload["image_url"] = image_urls[0]
-                        create_media_payload["media_type"] = "IMAGE"
+                        create_media_payload["media_type"] = "PHOTO"
                     elif media_type == "VIDEO":
                         # Instagram không còn hỗ trợ VIDEO, tự động chuyển sang REELS
                         create_media_payload["video_url"] = video_urls[0]

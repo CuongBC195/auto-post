@@ -22,6 +22,12 @@ from app.models import (
     ScheduledVideo
 )
 
+# ensure JSONB type works with SQLite fallback
+try:
+    from sqlalchemy.dialects.postgresql import JSONB  # noqa: F401
+except ImportError:
+    pass
+
 async def create_tables():
     print(f"Kết nối đến database: {settings.DATABASE_URL}")
     

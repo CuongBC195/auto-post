@@ -20,9 +20,12 @@ from app.services.facebook_service import (
     post_photo_to_facebook_page,
     post_video_to_facebook_page,
     post_reel_to_facebook_page,
-    poll_facebook_video_status
+    poll_facebook_video_status,
+    post_multiple_photos_to_facebook_page
 )
 from sqlalchemy.exc import NoResultFound
+# Sử dụng hàm _extract_urls đã khai báo trong InstagramService để tái sử dụng logic tách URL JSON/list
+from app.services.Service_Impl.instagram_acc_service import InstagramService
 
 
 class FacebookService:
@@ -336,13 +339,14 @@ class FacebookService:
         stmt_media = select(PostMedia, MediaAsset).join(MediaAsset, PostMedia.media_id == MediaAsset.id).where(PostMedia.post_id == post_id)
         result_media = await db.execute(stmt_media)
         media_list = result_media.all()
-        image_url = None
+        image_urls = []
         video_url = None
         for pm, media in media_list:
-            if pm.media_type == "image" and not image_url:
-                image_url = media.url
+            urls = InstagramService._extract_urls(media.url) if hasattr(InstagramService, "_extract_urls") else ([media.url] if media.url else [])
+            if pm.media_type == "image":
+                image_urls.extend(urls)
             if pm.media_type == "video" and not video_url:
-                video_url = media.url
+                video_url = urls[0] if urls else None
 
         # 5. Đăng bài lên Facebook
         fb_response = None
@@ -352,20 +356,23 @@ class FacebookService:
             facebook_post_format = None
             if hasattr(post, 'facebook_post_format'):
                 facebook_post_format = getattr(post, 'facebook_post_format', None)
-            if video_url and (facebook_post_format == 'reel'):
+            if video_url and (facebook_post_format == 'REELS'):
                 fb_response = await post_reel_to_facebook_page(
                     page_id, access_token, video_url, description=post.content
                 )
-                fb_post_type = "reel"
+                fb_post_type = "REELS"
             elif video_url:
                 fb_response = await post_video_to_facebook_page(page_id, access_token, video_url, description=post.content)
-                fb_post_type = "video"
-            elif image_url:
-                fb_response = await post_photo_to_facebook_page(page_id, access_token, image_url, caption=post.content)
-                fb_post_type = "photo"
+                fb_post_type = "VIDEO"
+            elif image_urls:
+                if len(image_urls) == 1:
+                    fb_response = await post_photo_to_facebook_page(page_id, access_token, image_urls[0], caption=post.content)
+                else:
+                    fb_response = await post_multiple_photos_to_facebook_page(page_id, access_token, image_urls, caption=post.content)
+                fb_post_type = "PHOTO"
             elif post.content:
                 fb_response = await post_text_to_facebook_page(page_id, access_token, post.content)
-                fb_post_type = "text"
+                fb_post_type = "TEXT"
             else:
                 raise BadRequestException("Bài đăng không có nội dung hoặc media để đăng lên Facebook.")
         except Exception as e:
@@ -390,7 +397,7 @@ class FacebookService:
         # 6. Lưu trạng thái thành công vào PlatformPost
         platform_post_id = None
         post_url = None
-        if fb_post_type == "reel":
+        if fb_post_type == "REELS":
             # Lấy id từ publish_data nếu có
             publish_data = fb_response.get("publish_data", {})
             platform_post_id = publish_data.get("id") or fb_response.get("video_id")
@@ -453,13 +460,14 @@ class FacebookService:
         stmt_media = select(PostMedia, MediaAsset).join(MediaAsset, PostMedia.media_id == MediaAsset.id).where(PostMedia.post_id == post.id)
         result_media = await db.execute(stmt_media)
         media_list = result_media.all()
-        image_url = None
+        image_urls = []
         video_url = None
         for pm, media in media_list:
-            if pm.media_type == "image" and not image_url:
-                image_url = media.url
+            urls = InstagramService._extract_urls(media.url) if hasattr(InstagramService, "_extract_urls") else ([media.url] if media.url else [])
+            if pm.media_type == "image":
+                image_urls.extend(urls)
             if pm.media_type == "video" and not video_url:
-                video_url = media.url
+                video_url = urls[0] if urls else None
         # 6. Lấy định dạng post đặc thù từ platform_specific_data
         platform_specific_data = platform_post.platform_specific_data or {}
         facebook_post_format = platform_specific_data.get("facebook_post_format")
@@ -531,8 +539,11 @@ class FacebookService:
                 elif video_url:
                     fb_response = await post_video_to_facebook_page(page_id, access_token, video_url, description=post.content)
                     fb_post_type = "video"
-                elif image_url:
-                    fb_response = await post_photo_to_facebook_page(page_id, access_token, image_url, caption=post.content)
+                elif image_urls:
+                    if len(image_urls) == 1:
+                        fb_response = await post_photo_to_facebook_page(page_id, access_token, image_urls[0], caption=post.content)
+                    else:
+                        fb_response = await post_multiple_photos_to_facebook_page(page_id, access_token, image_urls, caption=post.content)
                     fb_post_type = "photo"
                 elif post.content:
                     fb_response = await post_text_to_facebook_page(page_id, access_token, post.content)

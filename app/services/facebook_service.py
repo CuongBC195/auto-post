@@ -38,17 +38,68 @@ async def post_photo_to_facebook_page(page_id: str, access_token: str, image_url
         response.raise_for_status()
         return response.json()
 
-    
+
+# ---------------- New helper for multiple photos -----------------
+async def post_multiple_photos_to_facebook_page(page_id: str, access_token: str, image_urls: list[str], caption: str = "") -> dict:
+    """Đăng nhiều ảnh lên Page trong cùng một bài viết.
+
+    Quy trình:
+    1. Upload từng ảnh với published=false để lấy media_fbid
+    2. Tạo post /feed với attached_media[*] tham chiếu tới các media_fbid trên
+    """
+
+    # Bước 1: upload từng ảnh, published=false
+    media_fbids = []
+    timeout_config = httpx.Timeout(60.0, connect=10.0, read=50.0, write=50.0)
+    async with httpx.AsyncClient(timeout=timeout_config) as client:
+        for img_url in image_urls:
+            # lấy binary ảnh
+            try:
+                img_bytes = (await client.get(img_url)).content
+            except Exception:
+                # Nếu không tải được, bỏ qua ảnh đó
+                continue
+            files = {
+                "source": ("image.png", img_bytes, "image/png")
+            }
+            data = {
+                "published": "false",
+                "access_token": access_token,
+            }
+            upload_resp = await client.post(f"{FACEBOOK_GRAPH_API_URL}/{page_id}/photos", data=data, files=files)
+            upload_resp.raise_for_status()
+            media_id = upload_resp.json().get("id")
+            if media_id:
+                media_fbids.append(media_id)
+
+        if not media_fbids:
+            raise ValueError("Không upload được ảnh nào lên Facebook")
+
+        # Bước 2: tạo bài viết feed với attached_media
+        attach_payload = {}
+        for idx, mid in enumerate(media_fbids):
+            attach_payload[f"attached_media[{idx}]"] = f"{{\"media_fbid\":\"{mid}\"}}"
+
+        data_feed = {
+            "access_token": access_token,
+            "message": caption or "",
+            **attach_payload
+        }
+        feed_resp = await client.post(f"{FACEBOOK_GRAPH_API_URL}/{page_id}/feed", data=data_feed)
+        feed_resp.raise_for_status()
+        return feed_resp.json() | {"media_fbids": media_fbids}
 
 
-async def post_video_to_facebook_page(page_id: str, access_token: str, video_url: str, description: Optional[str] = None) -> dict:
+async def post_video_to_facebook_page(page_id: str, access_token: str, video_url: str | list[str], description: Optional[str] = None) -> dict:
     tmp_fd, tmp_path = tempfile.mkstemp(suffix=".mp4")
     os.close(tmp_fd)
 
     try:
         # Bước 1: Tải video về
         async with httpx.AsyncClient() as client:
-            video_response = await client.get(video_url)
+            # Nếu video_url là list, lấy phần tử đầu tiên
+            video_src = video_url[0] if isinstance(video_url, list) else video_url
+            video_response = await client.get(video_src)
             video_response.raise_for_status()
 
             async with aiofiles.open(tmp_path, "wb") as out_file:
