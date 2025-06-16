@@ -11,10 +11,10 @@ from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
 from app.dto.facebook_dto import FacebookTokenRequest, PlatformEnum
 from app.exceptions.api_exceptions import BadRequestException, UnauthorizedException
-from app.models.post import Post
+# from app.models.post import Post
 from app.models.platform_post import PlatformPost
 from app.models.media_asset import MediaAsset
-from app.models.post_media import PostMedia
+# from app.models.post_media import PostMedia
 from app.services.facebook_service import (
     post_text_to_facebook_page,
     post_photo_to_facebook_page,

@@ -56,7 +56,8 @@ async def facebook_callback(
     # app_data = facebook_oauth_temp_store.pop(state)
     app_id = "3963514487236563"
     app_secret = "f1a23f26f42ea49cb35d996b0177adac"
-    redirect_uri = "https://df9e-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+    redirect_uri = "https://true-rockets-find.loca.lt/api/v1/facebook/auth/facebook/callback"
+    # lt --port 8000 --host https://loca.lt
 
     token_url = "https://graph.facebook.com/v23.0/oauth/access_token"
     params_user_token = {

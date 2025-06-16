@@ -26,4 +26,3 @@ class User(Base):
     # Relationships
     media_assets = relationship("MediaAsset", back_populates="user", cascade="all, delete-orphan")
     social_accounts = relationship("SocialAccount", back_populates="user", cascade="all, delete-orphan")
-    posts = relationship("Post", back_populates="user", cascade="all, delete-orphan")

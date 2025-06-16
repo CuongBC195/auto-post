@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, DateTime, ForeignKey, JSON
+from sqlalchemy import Column, String, DateTime, ForeignKey, JSON,Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -15,7 +15,6 @@ class PlatformPost(Base):
     __tablename__ = "platform_posts"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    post_id = Column(UUID(as_uuid=True), ForeignKey("posts.id", ondelete="CASCADE"), nullable=False)
     social_account_id = Column(UUID(as_uuid=True), ForeignKey("social_accounts.id", ondelete="CASCADE"), nullable=False)
     platform = Column(String, nullable=False)  # 'facebook', 'instagram', 'threads', 'youtube'
     platform_post_id = Column(String, nullable=True)  # ID của bài đăng trên nền tảng
@@ -29,6 +28,10 @@ class PlatformPost(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
-    post = relationship("Post", back_populates="platform_posts")
     social_account = relationship("SocialAccount", back_populates="platform_posts")
     youtube_metadata = relationship("YouTubeMetadata", back_populates="platform_post", uselist=False)
+    media_assets = relationship(
+        "MediaAsset",
+        secondary="platform_post_media_asset",
+        back_populates="platform_posts",
+    )

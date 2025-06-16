@@ -15,8 +15,7 @@ from app.models import (
     User, 
     MediaAsset, 
     SocialAccount, 
-    Post, 
-    PostMedia,  # Bảng trung gian cho quan hệ Post-Media
+    platform_post_media_asset,
     PlatformPost, 
     YouTubeMetadata
 )

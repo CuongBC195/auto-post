@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, status
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, status, Body
 from typing import List
 from uuid import uuid4
 from datetime import datetime
@@ -8,7 +8,7 @@ from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
 from app.models.media_asset import MediaAsset
 from app.utils.supabase_client import get_client
-
+from typing import Annotated
 router = APIRouter()
 
 BUCKET_NAME = "media"
@@ -94,7 +94,12 @@ async def upload_images(
     await db.commit()
     await db.refresh(asset)
 
-    return {"id": str(asset.id), "urls": urls}
+    return {
+        "id": str(asset.id),
+        "urls": urls,
+        "message": "Upload thành công. Vui lòng nhập prompt cho asset này.",
+        "require_prompt": True
+    }
 
 # ----------------- Upload Video -----------------
 @router.post("/upload/video", status_code=status.HTTP_201_CREATED)
@@ -134,4 +139,29 @@ async def upload_video(
     await db.commit()
     await db.refresh(asset)
 
-    return {"id": str(asset.id), "url": public_url}
+    return {
+        "id": str(asset.id),
+        "url": public_url,
+        "message": "Upload thành công. Vui lòng nhập prompt cho asset này.",
+        "require_prompt": True
+    }
+
+@router.post("/media/prompt", status_code=status.HTTP_200_OK)
+async def set_prompt_for_media(
+    body: Annotated[dict, Body(...)],
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    asset_id = body["asset_id"]
+    prompt = body["prompt"]
+    print(asset_id, prompt)
+    """Cập nhật prompt_for_content cho một media asset đã upload."""
+    asset = await db.get(MediaAsset, asset_id)
+    if not asset or asset.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found or not owned by user")
+    asset.prompt_for_content = prompt
+    asset.updated_at = datetime.utcnow()
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+    return {"id": str(asset.id), "prompt_for_content": asset.prompt_for_content, "message": "Prompt đã được cập nhật."}

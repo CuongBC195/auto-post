@@ -23,7 +23,12 @@ class MediaAsset(Base):
     duration = Column(Integer, nullable=True)  # Thời lượng video (giây)
     uploaded_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    prompt_for_content = Column(String, nullable=True)  # Prompt sinh nội dung cho media này
     
     # Relationships
     user = relationship("User", back_populates="media_assets")
-    posts = relationship("Post", secondary="post_media", back_populates="media_assets")
+    platform_posts = relationship(
+        "PlatformPost",
+        secondary="platform_post_media_asset",
+        back_populates="media_assets",
+    )
