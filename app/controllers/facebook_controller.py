@@ -36,11 +36,17 @@ async def facebook_callback(
     state: str = Query(...)
 ):
     """
-    Facebook OAuth callback:
-    1. Đổi 'code' lấy user_access_token.
-    2. Trả về user_access_token cho client.
-    3. sau khi có user_access_token, truyền user access token vào add_facebook_account để lưu vào database
-    # """
+    Facebook OAuth callback
+
+    Args:
+        code (str): Mã Facebook trả về sau khi user chấp nhận quyền. Dùng để đổi lấy user access token.
+        state (str): Chuỗi ngẫu nhiên để chống CSRF; cần khớp với state đã gửi đi (nếu dùng prepare-facebook-login).
+
+    Flow:
+        1. Gửi request này kèm `code`, backend gọi Facebook để lấy `user_access_token`.
+        2. Trả về `user_access_token` cho frontend.
+        3. Frontend gọi POST /facebook (add_facebook_account) cùng `user_access_token` để lưu vào DB.
+    """
     # if state not in facebook_oauth_temp_store:
     #     raise HTTPException(
     #         status_code=status.HTTP_400_BAD_REQUEST,
@@ -50,7 +56,7 @@ async def facebook_callback(
     # app_data = facebook_oauth_temp_store.pop(state)
     app_id = "3963514487236563"
     app_secret = "f1a23f26f42ea49cb35d996b0177adac"
-    redirect_uri = "https://e230-171-224-177-194.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+    redirect_uri = "https://df9e-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
 
     token_url = "https://graph.facebook.com/v23.0/oauth/access_token"
     params_user_token = {
@@ -101,8 +107,13 @@ async def add_facebook_account(
     current_user = Depends(get_current_user)
 ):
     """
-        "user_access_token": lấy từ callback facebook
-        "Platform": "người dùng chọn kết nối với facebook hay instagram"
+    Thêm tài khoản mạng xã hội (Facebook/Instagram).
+
+    Body (FacebookTokenRequest):
+        user_access_token (str): Token lấy được từ Facebook callback.
+        platform (str): "facebook" hoặc "instagram" – xác định loại tài khoản.
+
+    Trả về: FacebookResponse – thông tin tài khoản đã lưu.
     """
     try:
         social_account_orm = await FacebookService.add_facebook_account(
@@ -127,7 +138,9 @@ async def get_social_accounts(
     current_user = Depends(get_current_user)
 ):
     """
-    Lấy danh sách tất cả tài khoản mạng xã hội của user
+    Lấy danh sách tài khoản mạng xã hội của user hiện tại.
+
+    Returns: List[FacebookResponse]
     """
     try:
         accounts = await FacebookService.get_user_social_accounts(
@@ -148,7 +161,12 @@ async def get_social_account(
     current_user = Depends(get_current_user)
 ):
     """
-    Lấy thông tin một tài khoản mạng xã hội cụ thể.
+    Lấy chi tiết một tài khoản mạng xã hội.
+
+    Args:
+        account_id (UUID): ID của social_account.
+
+    Returns: FacebookResponse
     """
     account = await FacebookService.get_social_account(
         db=db, 
@@ -169,7 +187,10 @@ async def delete_social_account(
     current_user = Depends(get_current_user)
 ):
     """
-    Xóa một tài khoản mạng xã hội.
+    Xóa tài khoản mạng xã hội theo ID.
+
+    Args:
+        account_id (UUID): ID của social_account cần xoá.
     """
     deleted = await FacebookService.delete_social_account(
         db=db,
@@ -190,8 +211,14 @@ async def publish_platform_post(
     current_user = Depends(get_current_user)
 ):
     """
-    Đăng bài lên nền tảng dựa trên bản ghi platform_posts.
-    Chỉ cho phép user sở hữu platform_post này.
+    Đăng bài lên nền tảng dựa trên bản ghi `platform_posts`.
+
+    Body:
+        platform_post_id (UUID): ID của bản ghi muốn đăng. Backend xác định nền tảng & token liên quan.
+
+    Notes:
+        • Kiểm tra quyền sở hữu: user hiện tại phải sở hữu platform_post.
+        • Sau khi đăng thành công, cập nhật `status` và `post_url` trong platform_posts.
     """
     try:
         from app.models.platform_post import PlatformPost

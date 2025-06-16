@@ -10,7 +10,7 @@ from app.database.database import Base
 class PlatformPost(Base):
     """
     Model cho bảng platform_posts trong database.
-    Lưu trữ thông tin bài đăng trên từng nền tảng mạng xã hội cụ thể.
+    Lưu trữ thông tin bài đăng trên từng nền tảng mạng xã hội cụ thể, bao gồm lịch đăng và nội dung sinh tự động.
     """
     __tablename__ = "platform_posts"
     
@@ -20,8 +20,10 @@ class PlatformPost(Base):
     platform = Column(String, nullable=False)  # 'facebook', 'instagram', 'threads', 'youtube'
     platform_post_id = Column(String, nullable=True)  # ID của bài đăng trên nền tảng
     post_url = Column(String, nullable=True)  # URL của bài đăng
-    status = Column(String, nullable=False, default="pending")  # 'pending', 'published', 'failed'
+    status = Column(String, nullable=False, default="scheduled")  # 'scheduled', 'generating', 'ready', 'published', 'failed'
     platform_specific_data = Column(JSON, nullable=True)  # Dữ liệu đặc thù cho từng nền tảng (tags, mô tả...)
+    scheduled_at = Column(DateTime, nullable=True)  # Thời gian hẹn đăng
+    generated_content = Column(Text, nullable=True)  # Nội dung AI đã sinh
     published_at = Column(DateTime, nullable=True)  # Thời gian bài đăng được xuất bản
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

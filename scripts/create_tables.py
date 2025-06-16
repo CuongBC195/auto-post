@@ -16,10 +16,9 @@ from app.models import (
     MediaAsset, 
     SocialAccount, 
     Post, 
-    PostMedia, 
+    PostMedia,  # Bảng trung gian cho quan hệ Post-Media
     PlatformPost, 
-    YouTubeMetadata,
-    ScheduledVideo
+    YouTubeMetadata
 )
 
 # ensure JSONB type works with SQLite fallback

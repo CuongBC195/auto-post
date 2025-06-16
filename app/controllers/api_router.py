@@ -6,7 +6,9 @@ from app.controllers import (
   user_controller, 
   youtube_controller,
   instagram_controller,
-  scheduled_video_controller
+  scheduled_video_controller,
+  media_controller,
+  post_controller
 )
 # Tạo API router chính
 api_router = APIRouter()
@@ -47,16 +49,22 @@ api_router.include_router(
     tags=["Scheduled Videos"]
 )
 
+api_router.include_router(
+    media_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/media",
+    tags=["Media"]
+)
+
+api_router.include_router(
+    post_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/posts",
+    tags=["Posts"]
+)
+
 # api_router.include_router(
 #     media_controller.router,
 #     prefix=f"{settings.API_V1_PREFIX}/media",
 #     tags=["Media"]
-# )
-
-# api_router.include_router(
-#     post_controller.router,
-#     prefix=f"{settings.API_V1_PREFIX}/posts",
-#     tags=["Posts"]
 # )
 
 # api_router.include_router(

@@ -102,7 +102,7 @@ class InstagramService:
                             create_media_payload["media_type"] = "VIDEO"
                             create_media_payload["video_url"] = url
                         else:
-                            create_media_payload["media_type"] = "PHOTO"
+                            create_media_payload["media_type"] = "IMAGE"
                             create_media_payload["image_url"] = url
                         resp = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=create_media_payload)
                         resp.raise_for_status()

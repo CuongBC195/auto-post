@@ -10,10 +10,10 @@ from supabase import create_client, Client
 from loguru import logger
 
 class ScheduledVideoService:
-    def __init__(self):
-        self.supabase_url = os.getenv("SUPABASE_URL")
-        self.supabase_key = os.getenv("SUPABASE_KEY")
-        self.supabase = create_client(self.supabase_url, self.supabase_key)
+    # def __init__(self):
+    #     self.supabase_url = os.getenv("SUPABASE_URL")
+    #     self.supabase_key = os.getenv("SUPABASE_KEY")
+    #     self.supabase = create_client(self.supabase_url, self.supabase_key)
     
     async def upload_to_supabase(self, file_path: str, filename: str) -> str:
         """Upload video to Supabase storage and return public URL"""

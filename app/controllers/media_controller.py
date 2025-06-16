@@ -1,0 +1,137 @@
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, status
+from typing import List
+from uuid import uuid4
+from datetime import datetime
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database.database import get_db
+from app.middlewares.auth_middleware import get_current_user
+from app.models.media_asset import MediaAsset
+from app.utils.supabase_client import get_client
+
+router = APIRouter()
+
+BUCKET_NAME = "media"
+ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-matroska"}
+
+# merged single-image upload into /upload/images endpoint
+async def _process_single_image(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Internal helper to save one image and return (id, url). Not exposed as route."""
+    if file.content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+
+    # Tạo tên file lưu trữ duy nhất và đường dẫn lưu vào bucket
+    ext = file.filename.split(".")[-1]
+    new_filename = f"{uuid4()}.{ext}"
+    storage_path = f"{current_user.id}/{new_filename}"
+
+    # Đọc dữ liệu file dạng bytes
+    data = await file.read()
+
+    supabase = get_client()
+    try:
+        # Upload file lên Supabase Storage
+        supabase.storage.from_(BUCKET_NAME).upload(
+            path=storage_path,
+            file=data
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Upload failed: {e}")
+
+    # Lấy URL công khai của file
+    public_url = supabase.storage.from_(BUCKET_NAME).get_public_url(storage_path)
+    return {
+        "storage_path": storage_path,
+        "public_url": public_url,
+        "file_name": file.filename,
+        "file_type": file.content_type,
+    }
+
+# ----------------- Upload Images (single / multiple) -----------------
+# Accept both single and multiple files via same endpoint
+@router.post("/upload/images", status_code=status.HTTP_201_CREATED)
+async def upload_images(
+    files: List[UploadFile] = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Upload one or many images, return list of asset ids & urls"""
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided")
+
+    # allow caller to send a single file as non-list using Swagger; ensure iterable
+    if isinstance(files, UploadFile):
+        files = [files]
+
+    urls = []
+    first_meta = None
+    for file in files:
+        if file.content_type not in ALLOWED_IMAGE_TYPES:
+            raise HTTPException(status_code=400, detail=f"Unsupported image type: {file.content_type}")
+
+        meta = await _process_single_image(file, db, current_user)
+        urls.append(meta["public_url"])
+        if first_meta is None:
+            first_meta = meta
+
+    now = datetime.utcnow()
+    # Insert single asset record
+    asset = MediaAsset(
+        user_id=current_user.id,
+        storage_path=first_meta["storage_path"],
+        file_name=first_meta["file_name"],
+        file_type="multiple/images",
+        url=urls,
+        uploaded_at=now,
+        updated_at=now,
+    )
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+
+    return {"id": str(asset.id), "urls": urls}
+
+# ----------------- Upload Video -----------------
+@router.post("/upload/video", status_code=status.HTTP_201_CREATED)
+async def upload_video(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Upload a single video file"""
+    if file.content_type not in ALLOWED_VIDEO_TYPES:
+        raise HTTPException(status_code=400, detail="Unsupported video type")
+
+    ext = file.filename.split(".")[-1]
+    new_filename = f"{uuid4()}.{ext}"
+    storage_path = f"{current_user.id}/{new_filename}"
+
+    data = await file.read()
+    supabase = get_client()
+    try:
+        supabase.storage.from_(BUCKET_NAME).upload(path=storage_path, file=data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Upload failed: {e}")
+
+    public_url = supabase.storage.from_(BUCKET_NAME).get_public_url(storage_path)
+    now = datetime.utcnow()
+
+    asset = MediaAsset(
+        user_id=current_user.id,
+        storage_path=storage_path,
+        file_name=file.filename,
+        file_type=file.content_type,
+        url=[public_url],
+        uploaded_at=now,
+        updated_at=now,
+    )
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+
+    return {"id": str(asset.id), "url": public_url}

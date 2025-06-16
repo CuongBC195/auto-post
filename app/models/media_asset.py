@@ -18,6 +18,8 @@ class MediaAsset(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     storage_path = Column(String, nullable=False)  # đường dẫn trên cloud storage
     url = Column(JSONB, nullable=True)  # URL hoặc danh sách URL công khai (lưu JSONB)
+    file_name = Column(String, nullable=False)  # tên gốc của file (NOT NULL)
+    file_type = Column(String, nullable=False)  # MIME type (NOT NULL in DB)
     duration = Column(Integer, nullable=True)  # Thời lượng video (giây)
     uploaded_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
