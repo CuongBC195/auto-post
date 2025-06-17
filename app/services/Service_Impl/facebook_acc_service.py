@@ -26,6 +26,7 @@ from app.services.facebook_service import (
 from sqlalchemy.exc import NoResultFound
 # Sử dụng hàm _extract_urls đã khai báo trong InstagramService để tái sử dụng logic tách URL JSON/list
 from app.services.Service_Impl.instagram_acc_service import InstagramService
+from app.models.platform_post_media_asset import platform_post_media_asset
 
 
 class FacebookService:
@@ -430,130 +431,76 @@ class FacebookService:
     @staticmethod
     async def publish_platform_post(
         db: AsyncSession,
-        platform_post_id: uuid.UUID
+        platform_post_id: str
     ) -> dict:
-        """
-        Đăng bài lên nền tảng dựa trên bản ghi platform_posts.
-        """
         # 1. Lấy thông tin platform_post
         stmt_pp = select(PlatformPost).where(PlatformPost.id == platform_post_id)
         result_pp = await db.execute(stmt_pp)
         platform_post: PlatformPost = result_pp.scalars().first()
         if not platform_post:
             raise BadRequestException("Không tìm thấy bản ghi platform_post.")
-        # 2. Lấy thông tin post gốc
-        stmt_post = select(Post).where(Post.id == platform_post.post_id)
-        result_post = await db.execute(stmt_post)
-        post: Post = result_post.scalars().first()
-        if not post:
-            raise BadRequestException("Không tìm thấy bài đăng (post) trong hệ thống.")
-        # 3. Lấy thông tin social_account
+
+        # 2. Lấy media_asset_id từ bảng liên kết
+        stmt_link = select(platform_post_media_asset.c.media_asset_id).where(
+            platform_post_media_asset.c.platform_post_id == platform_post_id
+        )
+        result_link = await db.execute(stmt_link)
+        media_asset_id = result_link.scalar_one_or_none()
+        if not media_asset_id:
+            raise BadRequestException("Không tìm thấy media asset liên kết.")
+
+        # 3. Lấy media asset
+        media_asset = await db.get(MediaAsset, media_asset_id)
+        if not media_asset:
+            raise BadRequestException("Không tìm thấy media asset.")
+
+        # 4. Lấy thông tin social_account
         stmt_acc = select(SocialAccount).where(SocialAccount.id == platform_post.social_account_id)
         result_acc = await db.execute(stmt_acc)
         social_account: SocialAccount = result_acc.scalars().first()
         if not social_account or social_account.platform != platform_post.platform:
             raise BadRequestException("Không tìm thấy tài khoản mạng xã hội hợp lệ.")
-        # 4. Giải mã access_token và lấy page_id
+
+        # 5. Giải mã access_token và lấy page_id
         access_token = token_encryption.decrypt(social_account.access_token)
         page_id = social_account.account_id
-        # 5. Lấy media liên quan (nếu có)
-        stmt_media = select(PostMedia, MediaAsset).join(MediaAsset, PostMedia.media_id == MediaAsset.id).where(PostMedia.post_id == post.id)
-        result_media = await db.execute(stmt_media)
-        media_list = result_media.all()
-        image_urls = []
-        video_url = None
-        for pm, media in media_list:
-            urls = InstagramService._extract_urls(media.url) if hasattr(InstagramService, "_extract_urls") else ([media.url] if media.url else [])
-            if pm.media_type == "image":
-                image_urls.extend(urls)
-            if pm.media_type == "video" and not video_url:
-                video_url = urls[0] if urls else None
-        # 6. Lấy định dạng post đặc thù từ platform_specific_data
+
+        # 6. Lấy nội dung từ platform_post.generated_content
+        content = platform_post.generated_content
+
+        # 7. Lấy url media từ media_asset
+        urls = InstagramService._extract_urls(media_asset.url)
+        image_urls = [u for u in urls if media_asset.file_type.startswith("image")]
+        video_urls = [u for u in urls if media_asset.file_type.startswith("video")]
+
+        # 8. Lấy định dạng post đặc thù từ platform_specific_data
         platform_specific_data = platform_post.platform_specific_data or {}
-        facebook_post_format = platform_specific_data.get("facebook_post_format")
-        # 7. Đăng bài lên Facebook (hoặc các nền tảng khác nếu mở rộng)
+        facebook_post_format = platform_specific_data.get("type", "").lower()  # ví dụ: "reel", "newsfeed", ...
+
+        # 9. Đăng bài lên Facebook
         fb_response = None
         fb_post_type = None
         try:
-            if platform_post.platform == "facebook":
-                if video_url and (facebook_post_format == 'reel'):
-                    fb_response = await post_reel_to_facebook_page(
-                        page_id, access_token, video_url, description=post.content
-                    )
-                    fb_post_type = "reel"
-                    # Poll trạng thái video sau khi publish
-                    video_id = fb_response.get("video_id")
-                    if video_id:
-                        poll_result = await poll_facebook_video_status(video_id, access_token, interval=10.0, max_attempts=6)
-                        status_data = poll_result.get("status_data")
-                        # Kiểm tra lỗi
-                        video_status = status_data.get("status", {}) if status_data else {}
-                        processing_error = None
-                        if isinstance(video_status, dict):
-                            processing_phase = video_status.get("processing_phase", {})
-                            if isinstance(processing_phase, dict):
-                                errors = processing_phase.get("errors")
-                                if errors:
-                                    processing_error = errors
-                                else:
-                                    error_info = processing_phase.get("error")
-                                    if error_info:
-                                        processing_error = error_info
-                        if processing_error:
-                            platform_post.status = "failed"
-                            platform_post.platform_specific_data = platform_post.platform_specific_data or {}
-                            platform_post.platform_specific_data["processing_error"] = processing_error
-                            platform_post.platform_specific_data["status_data"] = status_data
-                            platform_post.platform_post_id = video_id
-                            platform_post.post_url = f"https://www.facebook.com/reel/{video_id}" if video_id else None
-                            platform_post.published_at = None
-                            platform_post.updated_at = datetime.utcnow()
-                            await db.commit()
-                            await db.refresh(platform_post)
-                            return {
-                                "platform_post_id": video_id,
-                                "post_url": platform_post.post_url,
-                                "fb_type": fb_post_type,
-                                "fb_response": fb_response,
-                                "processing_error": processing_error,
-                                "status_data": status_data
-                            }
-                        # Nếu không có lỗi, cập nhật published
-                        platform_post.status = "published"
-                        platform_post.platform_post_id = video_id
-                        platform_post.post_url = f"https://www.facebook.com/reel/{video_id}" if video_id else None
-                        platform_post.platform_specific_data = platform_post.platform_specific_data or {}
-                        platform_post.platform_specific_data["fb_type"] = fb_post_type
-                        platform_post.platform_specific_data["status_data"] = status_data
-                        platform_post.published_at = datetime.utcnow()
-                        platform_post.updated_at = datetime.utcnow()
-                        await db.commit()
-                        await db.refresh(platform_post)
-                        return {
-                            "platform_post_id": video_id,
-                            "post_url": platform_post.post_url,
-                            "fb_type": fb_post_type,
-                            "fb_response": fb_response,
-                            "status_data": status_data
-                        }
-                elif video_url:
-                    fb_response = await post_video_to_facebook_page(page_id, access_token, video_url, description=post.content)
-                    fb_post_type = "video"
-                elif image_urls:
-                    if len(image_urls) == 1:
-                        fb_response = await post_photo_to_facebook_page(page_id, access_token, image_urls[0], caption=post.content)
-                    else:
-                        fb_response = await post_multiple_photos_to_facebook_page(page_id, access_token, image_urls, caption=post.content)
-                    fb_post_type = "photo"
-                elif post.content:
-                    fb_response = await post_text_to_facebook_page(page_id, access_token, post.content)
-                    fb_post_type = "text"
+            if video_urls and facebook_post_format == "reel":
+                fb_response = await post_reel_to_facebook_page(
+                    page_id, access_token, video_urls[0], description=content
+                )
+                fb_post_type = "reel"
+            elif video_urls:
+                fb_response = await post_video_to_facebook_page(page_id, access_token, video_urls[0], description=content)
+                fb_post_type = "video"
+            elif image_urls:
+                if len(image_urls) == 1:
+                    fb_response = await post_photo_to_facebook_page(page_id, access_token, image_urls[0], caption=content)
                 else:
-                    raise BadRequestException("Bài đăng không có nội dung hoặc media để đăng lên Facebook.")
+                    fb_response = await post_multiple_photos_to_facebook_page(page_id, access_token, image_urls, caption=content)
+                fb_post_type = "photo"
+            elif content:
+                fb_response = await post_text_to_facebook_page(page_id, access_token, content)
+                fb_post_type = "text"
             else:
-                raise BadRequestException(f"Chưa hỗ trợ đăng bài cho nền tảng: {platform_post.platform}")
+                raise BadRequestException("Không có nội dung hoặc media để đăng lên Facebook.")
         except Exception as e:
-            # Lưu trạng thái failed vào PlatformPost
             platform_post.status = "failed"
             platform_post.platform_post_id = None
             platform_post.post_url = None
@@ -563,28 +510,23 @@ class FacebookService:
             platform_post.updated_at = datetime.utcnow()
             await db.commit()
             await db.refresh(platform_post)
-            raise BadRequestException(f"Đăng bài lên {platform_post.platform} thất bại: {str(e)}")
-        # 8. Lưu trạng thái thành công vào PlatformPost (video thường, ảnh, text)
-        platform_post_id = None
-        post_url = None
-        if fb_post_type == "reel":
-            # Đã xử lý ở trên
-            pass
-        else:
-            platform_post_id = fb_response.get("id") or fb_response.get("post_id")
-            post_url = f"https://www.facebook.com/{platform_post_id}" if platform_post_id else None
-            platform_post.status = "published"
-            platform_post.platform_post_id = platform_post_id
-            platform_post.post_url = post_url
-            platform_post.platform_specific_data = platform_post.platform_specific_data or {}
-            platform_post.platform_specific_data["fb_type"] = fb_post_type
-            platform_post.published_at = datetime.utcnow()
-            platform_post.updated_at = datetime.utcnow()
-            await db.commit()
-            await db.refresh(platform_post)
-            return {
-                "platform_post_id": platform_post_id,
-                "post_url": post_url,
-                "fb_type": fb_post_type,
-                "fb_response": fb_response
-            }
+            raise BadRequestException(f"Đăng bài lên Facebook thất bại: {str(e)}")
+
+        # 10. Lưu trạng thái thành công vào PlatformPost
+        platform_post_id = fb_response.get("id") or fb_response.get("post_id") or fb_response.get("video_id")
+        post_url = f"https://www.facebook.com/{platform_post_id}" if platform_post_id else None
+        platform_post.status = "published"
+        platform_post.platform_post_id = platform_post_id
+        platform_post.post_url = post_url
+        platform_post.platform_specific_data = platform_post.platform_specific_data or {}
+        platform_post.platform_specific_data["fb_type"] = fb_post_type
+        platform_post.published_at = datetime.utcnow()
+        platform_post.updated_at = datetime.utcnow()
+        await db.commit()
+        await db.refresh(platform_post)
+        return {
+            "platform_post_id": platform_post_id,
+            "post_url": post_url,
+            "fb_type": fb_post_type,
+            "fb_response": fb_response
+        }

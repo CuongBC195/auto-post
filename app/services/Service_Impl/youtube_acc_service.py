@@ -137,7 +137,7 @@ class YouTubeService(ISocialAccountService):
                 # Tạo mới tài khoản nếu chưa tồn tại
                 social_account = SocialAccount(
                     user_id=user_id,
-                    platform="youtube",
+                    platform="youtube", 
                     account_name=channel_info['channel_name'],
                     account_id=channel_info['channel_id'],
                     access_token=encrypted_access_token,

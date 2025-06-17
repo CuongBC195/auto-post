@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import List
 
 from sqlalchemy import select
@@ -7,7 +7,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database.database import async_session
 from app.models.platform_post import PlatformPost
-from app.models.post import Post
+from app.models.media_asset import MediaAsset
+from app.models.platform_post_media_asset import platform_post_media_asset
 from app.services.openai_service import OpenAIService
 
 CHECK_INTERVAL_SECONDS = 60  # quét mỗi phút
@@ -16,23 +17,32 @@ CHECK_INTERVAL_SECONDS = 60  # quét mỗi phút
 async def _generate_for_platform_post(pp: PlatformPost, db) -> None:
     """Gọi OpenAI sinh nội dung cho một PlatformPost."""
     try:
-        # Lấy bài post gốc
-        post: Post | None = await db.get(Post, pp.post_id)
-        if not post or not post.prompt_for_content:
+        # Lấy media_asset_id từ bảng liên kết
+        stmt = select(platform_post_media_asset.c.media_asset_id).where(
+            platform_post_media_asset.c.platform_post_id == pp.id
+        )
+        result = await db.execute(stmt)
+        media_asset_id = result.scalar_one_or_none()
+        if not media_asset_id:
             pp.status = "failed"
+            pp.generated_content = "Không tìm thấy media asset liên kết."
             return
-
+        # Lấy media asset
+        media_asset = await db.get(MediaAsset, media_asset_id)
+        if not media_asset or not media_asset.prompt_for_content:
+            pp.status = "failed"
+            pp.generated_content = "Không có prompt cho media asset."
+            return
         pp.status = "generating"
         await db.flush()
-
         generated = await OpenAIService.generate_content(
-            prompt=post.prompt_for_content,
-            brand_name=post.brand_name,
+            prompt=media_asset.prompt_for_content,
+            platform=pp.platform,
             platform_specific_data=pp.platform_specific_data,
         )
         pp.generated_content = generated
         pp.status = "ready"
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         pp.status = "failed"
         pp.generated_content = f"Error: {e}"
 
@@ -45,8 +55,7 @@ async def worker_loop() -> None:
                 now = datetime.utcnow()
                 stmt = select(PlatformPost).where(
                     PlatformPost.status == "scheduled",
-                    PlatformPost.scheduled_at != None,  # noqa: E711
-                    PlatformPost.scheduled_at <= now,
+                    PlatformPost.scheduled_at is not None
                 )
                 result = await db.execute(stmt)
                 to_process: List[PlatformPost] = result.scalars().all()
@@ -58,16 +67,17 @@ async def worker_loop() -> None:
             except SQLAlchemyError:
                 await db.rollback()
             except Exception:
-                # log if necessary
+                # log nếu cần
                 pass
 
         await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 
 
-def run() -> None:
-    """Entry point cho process riêng."""
-    asyncio.run(worker_loop())
+async def main() -> None:
+    """Hàm main chạy chính"""
+    print("Worker content generator is starting...")
+    await worker_loop()
 
 
 if __name__ == "__main__":
-    run()
+    asyncio.run(main())  # ✅ chạy đúng coroutine

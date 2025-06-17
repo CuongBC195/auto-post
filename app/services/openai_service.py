@@ -68,14 +68,14 @@ class OpenAIService:
 
             # Điều kiện dựa trên platform_specific_data.post_format
             if platform_specific_data and isinstance(platform_specific_data, dict):
-                post_format = platform_specific_data.get("post_format", "").lower()
+                post_format = platform_specific_data.get("type", "").lower()
                 duration = platform_specific_data.get("duration", "").lower()
                 call_to_action = platform_specific_data.get("call_to_action", "")
                 hashtags = platform_specific_data.get("hashtags", [])
 
                 if post_format in ["reel", "facebook", "shorts"]:
                     system_prompt += (
-                        " Khi post_format là reel, bạn hãy tạo video script chia theo từng cảnh cụ thể (scene) kèm timestamp (ví dụ: 0:00–0:60), "
+                        " Khi post_format là reel, bạn hãy tạo video script phù hợp với nội dung, "
                         "gồm mô tả visual, overlay text và voiceover. Nội dung cần ngắn gọn, thu hút và phù hợp video ngắn."
                     )
 
