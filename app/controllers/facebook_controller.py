@@ -56,9 +56,11 @@ async def facebook_callback(
     # app_data = facebook_oauth_temp_store.pop(state)
     app_id = "3963514487236563"
     app_secret = "f1a23f26f42ea49cb35d996b0177adac"
-    redirect_uri = "https://true-rockets-find.loca.lt/api/v1/facebook/auth/facebook/callback"
+    redirect_uri = "https://dangbai.doiquanai.vn:8443/api/v1/facebook/auth/facebook/callback"
     # lt --port 8000 --host https://loca.lt
-
+# uvicorn main:app --host 0.0.0.0 --port 8443 `
+# >> --ssl-certfile="C:\Users\Admin\dangbai.doiquanai.vn.crt" `
+# >> --ssl-keyfile="C:\Users\Admin\dangbai.doiquanai.vn.key"
     token_url = "https://graph.facebook.com/v23.0/oauth/access_token"
     params_user_token = {
         "client_id": app_id,

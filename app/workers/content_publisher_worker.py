@@ -6,6 +6,7 @@ from app.database.database import async_session
 from app.models.platform_post import PlatformPost
 from app.services.Service_Impl.facebook_acc_service import FacebookService
 from app.services.Service_Impl.instagram_acc_service import InstagramService
+from app.services.Service_Impl.youtube_acc_service import YouTubeService
 from zoneinfo import ZoneInfo
 import traceback
 CHECK_INTERVAL_SECONDS = 60  # quét mỗi phút
@@ -16,6 +17,8 @@ async def _publish_platform_post(pp: PlatformPost, db):
             await FacebookService.publish_platform_post(db, str(pp.id))
         elif pp.platform == "instagram":
             await InstagramService.publish_platform_post(db, str(pp.id))
+        elif pp.platform == "youtube":
+            await YouTubeService.publish_platform_post(db, str(pp.id))
         # Có thể mở rộng cho các nền tảng khác
     except Exception as e:
         pp.status = "failed"

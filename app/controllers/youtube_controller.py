@@ -18,22 +18,15 @@ router = APIRouter()
 
 @router.post("/connect", response_model=SuccessResponse)
 async def create_youtube_auth_url(
-    # request: YouTubeAuthRequest,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
-    Tạo URL xác thực OAuth2 cho YouTube.
-    - **user_id**: ID của người dùng (sẽ được lấy từ token authentication)
-    - **redirect_uri**: Custom redirect URI (tùy chọn)
-    
-    Returns:
-    - **auth_url**: URL để redirect user đến Google OAuth
-    - **state**: State parameter để verify callback
+    Tạo URL xác thực OAuth2 cho YouTube, truyền state là user_id.
     """
     try:
-        # Sử dụng user_id từ token thay vì từ request
-        auth_url, state = await YouTubeService.create_auth_url(db)
-        
+        state = str(current_user.id)
+        auth_url, _ = await YouTubeService.create_auth_url_with_state(db, state)
         return SuccessResponse(
             data={
                 "auth_url": auth_url,
@@ -48,26 +41,18 @@ async def create_youtube_auth_url(
 @router.get("/oauth/callback", response_model=SuccessResponse)
 async def handle_youtube_oauth_callback(
     state: str, code: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db)
 ):
     """
-    Xử lý OAuth callback từ YouTube và lưu tài khoản.
-    
-    - **code**: Authorization code từ YouTube
-    - **state**: State parameter để verify
-    Returns:
-        Thông tin tài khoản YouTube đã được thêm vào hệ thống
+    Callback nhận code và state (chính là user_id), lưu tài khoản YouTube cho user đó.
     """
-    request = {
-        "state": state,
-        "code": code,
-    }
     try:
-        # Thêm tài khoản YouTube
-        # social_account = await YouTubeService.add_youtube_account(db, request, current_user.id)
-        user_id = "1bd5a947-8304-4db3-9fa4-c279d4c44431"
+        user_id = state  # state chính là user_id
+        request = {
+            "state": state,
+            "code": code,
+        }
         social_account = await YouTubeService.add_youtube_account(db, request, user_id)
-
         return SuccessResponse(
             data={
                 "account_id": str(social_account.id),
@@ -79,11 +64,9 @@ async def handle_youtube_oauth_callback(
             },
             message="Tài khoản YouTube đã được kết nối thành công"
         )
-    
-    except (BadRequestException, UnauthorizedException) as e:
-        raise HTTPException(status_code=400 if isinstance(e, BadRequestException) else 401, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Lỗi không xác định: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Lỗi khi xác thực YouTube: {str(e)}")
+
 
 @router.post("/upload", response_model=SuccessResponse)
 async def upload_video_to_youtube(

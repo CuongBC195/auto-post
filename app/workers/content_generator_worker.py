@@ -40,8 +40,44 @@ async def _generate_for_platform_post(pp: PlatformPost, db) -> None:
             platform=pp.platform,
             platform_specific_data=pp.platform_specific_data,
         )
-        pp.generated_content = generated
+        pp.generated_content = generated if pp.platform != "youtube" else None
         pp.status = "ready"
+        # --- Nếu là YouTube, parse JSON và lưu vào youtube_metadata ---
+        if pp.platform == "youtube":
+            import json
+            from app.models.youtube_metadata import YouTubeMetadata, YouTubeContentType
+            try:
+                metadata = generated
+            except Exception:
+                # Nếu lỗi parse, lưu vào description
+                metadata = {"title": "Untitled", "description": generated, "tags": [], "privacy_status": "public", "content_type": "regular", "shorts_hashtags": []}
+            title = metadata.get("title") or "Untitled"
+            description = metadata.get("description") or ""
+            tags = metadata.get("tags") or []
+            privacy_status = metadata.get("privacy_status") or "public"
+            content_type = metadata.get("content_type") or "regular"
+            shorts_hashtags = metadata.get("shorts_hashtags") or []
+            # Kiểm tra đã có metadata chưa
+            existing_metadata = await db.get(YouTubeMetadata, pp.id)
+            if not existing_metadata:
+                new_metadata = YouTubeMetadata(
+                    platform_post_id=pp.id,
+                    title=title,
+                    description=description,
+                    tags=tags,
+                    privacy_status=privacy_status,
+                    content_type=YouTubeContentType(content_type),
+                    shorts_hashtags=shorts_hashtags
+                )
+                db.add(new_metadata)
+            else:
+                existing_metadata.title = title
+                existing_metadata.description = description
+                existing_metadata.tags = tags
+                existing_metadata.privacy_status = privacy_status
+                existing_metadata.content_type = YouTubeContentType(content_type)
+                existing_metadata.shorts_hashtags = shorts_hashtags
+                existing_metadata.updated_at = datetime.utcnow()
     except Exception as e:
         pp.status = "failed"
         pp.generated_content = f"Error: {e}"

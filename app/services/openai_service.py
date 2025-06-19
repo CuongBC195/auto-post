@@ -1,10 +1,12 @@
 import os
 from typing import Optional, Dict
+import json
 
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletion
 
 from app.configs.settings import settings
+from app.generate.prompt.youtube import functions
 
 client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
 
@@ -76,17 +78,17 @@ class OpenAIService:
                 if post_format in ["reel", "facebook", "shorts"]:
                     system_prompt += (
                         " Khi post_format là reel, bạn hãy tạo video script phù hợp với nội dung, "
-                        "gồm mô tả visual, overlay text và voiceover. Nội dung cần ngắn gọn, thu hút và phù hợp video ngắn."
+                        "gồm mô tả visual, overlay text và voiceover. Nội dung cần ngắn gọn, thu hút và phù hợp video ngắn.chỉ cần 1-2 dòng thôi"
                     )
 
                 elif post_format == "youtube":
                     system_prompt += (
-                        " Khi post_format là youtube, bạn hãy tạo tiêu đề hấp dẫn (title), phần mô tả nội dung chi tiết (description) và danh sách thẻ tag liên quan."
+                        " Khi post_format là youtube, bạn hãy tạo tiêu đề hấp dẫn (title), phần mô tả nội dung chi tiết (description) và danh sách thẻ tag liên quan.phù hợp với nội dung đăng của youtube"
                     )
 
                 elif post_format == "facebook":
                     system_prompt += (
-                        " Khi post_format là facebook, bạn hãy viết caption lôi cuốn, thêm emoji nếu phù hợp, đoạn mô tả súc tích, và hashtag đi kèm."
+                        " Khi post_format là facebook, bạn hãy viết caption lôi cuốn, thêm emoji nếu phù hợp, đoạn mô tả súc tích, và hashtag đi kèm.phù hợp với nội dung đăng của facebook page để bán sản phẩm"
                     )
 
                 if call_to_action:
@@ -97,18 +99,44 @@ class OpenAIService:
                     system_prompt += f" Các hashtag nên bao gồm: {hashtag_str}."
 
             # Gửi yêu cầu tới OpenAI
-            response: ChatCompletion = await client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": enhanced_prompt}
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens,
-                timeout=30,
-            )
-
-            return response.choices[0].message.content.strip()
+            if (platform and platform.lower() == "youtube") or (platform_specific_data and (platform_specific_data.get("type", "").lower() == "youtube")):
+                response = await client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": enhanced_prompt}
+                    ],
+                    functions=functions,
+                    function_call={"name": "generate_metadata"},
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout=30,
+                )
+                # Lấy kết quả từ function_call
+                args = response.choices[0].message.function_call.arguments
+                try:
+                    return json.loads(args)
+                except Exception:
+                    return {
+                        "title": "Untitled",
+                        "description": args,
+                        "tags": [],
+                        "privacy_status": "public",
+                        "content_type": "regular",
+                        "shorts_hashtags": []
+                    }
+            else:
+                response = await client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": enhanced_prompt}
+                    ],
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout=30,
+                )
+                return response.choices[0].message.content.strip()
 
         except Exception as e:
             raise RuntimeError(f"OpenAI error: {e}")

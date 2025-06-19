@@ -22,6 +22,12 @@ from app.dto.youtube_dto import YouTubeAuthRequest, YouTubeCallbackRequest
 from app.exceptions.api_exceptions import BadRequestException, UnauthorizedException
 from app.services.social_account_service import ISocialAccountService
 from loguru import logger
+from app.models.platform_post import PlatformPost
+from app.models.platform_post_media_asset import platform_post_media_asset
+from app.models.media_asset import MediaAsset
+from sqlalchemy import select
+import tempfile
+from app.models.youtube_metadata import YouTubeMetadata
 load_dotenv()
 
 class YouTubeService(ISocialAccountService):
@@ -72,6 +78,26 @@ class YouTubeService(ISocialAccountService):
             auth_url = f"https://accounts.google.com/o/oauth2/auth?{urlencode(params)}"
             return auth_url, state
             
+        except Exception as e:
+            raise BadRequestException(f"Lỗi khi tạo URL xác thực YouTube: {str(e)}")
+    
+    @staticmethod
+    async def create_auth_url_with_state(db, state: str) -> tuple[str, str]:
+        """
+        Tạo URL xác thực OAuth2 cho YouTube với state tuỳ ý.
+        """
+        try:
+            params = {
+                'client_id': YouTubeService.YOUTUBE_CLIENT_ID,
+                'redirect_uri': YouTubeService.YOUTUBE_REDIRECT_URI,
+                'scope': ' '.join(YouTubeService.YOUTUBE_SCOPES),
+                'response_type': 'code',
+                'access_type': 'offline',
+                'prompt': 'consent',
+                'state': state
+            }
+            auth_url = f"https://accounts.google.com/o/oauth2/auth?{urlencode(params)}"
+            return auth_url, state
         except Exception as e:
             raise BadRequestException(f"Lỗi khi tạo URL xác thực YouTube: {str(e)}")
     
@@ -468,3 +494,106 @@ class YouTubeService(ISocialAccountService):
                 
         except Exception as e:
             raise BadRequestException(f"Lỗi khi upload video lên YouTube: {str(e)}")
+    
+    @staticmethod
+    async def publish_platform_post(
+        db: AsyncSession,
+        platform_post_id: str
+    ) -> dict:
+        """
+        Đăng bài lên YouTube dựa trên bản ghi platform_posts.
+        """
+        from app.models.platform_post import PlatformPost
+        from app.models.platform_post_media_asset import platform_post_media_asset
+        from app.models.media_asset import MediaAsset
+        from app.models.social_account import SocialAccount
+        from sqlalchemy import select
+        import os
+        # 1. Lấy thông tin platform_post
+        stmt_pp = select(PlatformPost).where(PlatformPost.id == platform_post_id)
+        result_pp = await db.execute(stmt_pp)
+        platform_post: PlatformPost = result_pp.scalars().first()
+        if not platform_post:
+            raise BadRequestException("Không tìm thấy bản ghi platform_post.")
+        # 2. Lấy media_asset_id từ bảng liên kết
+        stmt_link = select(platform_post_media_asset.c.media_asset_id).where(
+            platform_post_media_asset.c.platform_post_id == platform_post_id
+        )
+        result_link = await db.execute(stmt_link)
+        media_asset_id = result_link.scalar_one_or_none()
+        if not media_asset_id:
+            raise BadRequestException("Không tìm thấy media asset liên kết.")
+        # 3. Lấy media asset
+        media_asset = await db.get(MediaAsset, media_asset_id)
+        if not media_asset:
+            raise BadRequestException("Không tìm thấy media asset.")
+        # 4. Lấy thông tin social_account
+        stmt_acc = select(SocialAccount).where(SocialAccount.id == platform_post.social_account_id)
+        result_acc = await db.execute(stmt_acc)
+        social_account: SocialAccount = result_acc.scalars().first()
+        if not social_account or social_account.platform != platform_post.platform:
+            raise BadRequestException("Không tìm thấy tài khoản YouTube hợp lệ.")
+        # 5. Giải mã access_token
+        # (upload_video sẽ tự động lấy token hợp lệ và refresh nếu cần)
+        # 6. Lấy metadata từ bảng youtube_metadata
+        metadata = await db.get(YouTubeMetadata, platform_post.id)
+        if metadata:
+            title = metadata.title or "Untitled"
+            description = metadata.description or ""
+            tags = metadata.tags or []
+            privacy_status = metadata.privacy_status or "public"
+        else:
+            title = platform_post.platform_specific_data.get("title") or "Untitled"
+            description = platform_post.generated_content or ""
+            tags = platform_post.platform_specific_data.get("tags", [])
+            privacy_status = platform_post.platform_specific_data.get("privacy_status") or "public"
+        # 7. Lấy file video từ media_asset
+        # Giả sử url là file path local hoặc url public, cần tải về file tạm
+        import tempfile, httpx
+        video_path = None
+        try:
+            urls = media_asset.url if isinstance(media_asset.url, list) else [media_asset.url]
+            video_url = urls[0] if urls else None
+            if not video_url:
+                raise BadRequestException("Không tìm thấy URL video trong media asset.")
+            # Tải video về file tạm nếu là url
+            with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(media_asset.file_name)[-1]) as temp_file:
+                video_path = temp_file.name
+                async with httpx.AsyncClient() as client:
+                    resp = await client.get(video_url)
+                    resp.raise_for_status()
+                    temp_file.write(resp.content)
+            # 8. Gọi upload_video
+            result = await YouTubeService.upload_video(
+                db=db,
+                user_id=social_account.user_id,
+                account_id=social_account.id,
+                video_path=video_path,
+                title=title,
+                description=description,
+                tags=tags,
+                privacy_status=privacy_status
+            )
+            # 9. Cập nhật trạng thái platform_post
+            platform_post.status = "published"
+            platform_post.platform_post_id = result.get("video_id")
+            platform_post.post_url = result.get("video_url")
+            platform_post.published_at = datetime.utcnow()
+            platform_post.updated_at = datetime.utcnow()
+            await db.commit()
+            await db.refresh(platform_post)
+            return result
+        except Exception as e:
+            platform_post.status = "failed"
+            platform_post.platform_specific_data = platform_post.platform_specific_data or {}
+            platform_post.platform_specific_data["publish_error"] = str(e)
+            platform_post.updated_at = datetime.utcnow()
+            await db.commit()
+            await db.refresh(platform_post)
+            raise BadRequestException(f"Đăng video lên YouTube thất bại: {str(e)}")
+        finally:
+            if video_path and os.path.exists(video_path):
+                try:
+                    os.remove(video_path)
+                except Exception:
+                    pass
