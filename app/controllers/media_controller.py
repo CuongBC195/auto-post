@@ -1,8 +1,9 @@
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, status, Body
-from typing import List
+from typing import List, Optional
 from uuid import uuid4
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel
 
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
@@ -165,3 +166,47 @@ async def set_prompt_for_media(
     await db.commit()
     await db.refresh(asset)
     return {"id": str(asset.id), "prompt_for_content": asset.prompt_for_content, "message": "Prompt đã được cập nhật."}
+
+class BrandNameUpdate(BaseModel):
+    brand_name: Optional[str] = None
+
+class PostingPurposeUpdate(BaseModel):
+    posting_purpose: Optional[str] = None
+
+@router.get("/media/{asset_id}/brand_name", status_code=200)
+async def get_brand_name(asset_id: str, db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
+    asset = await db.get(MediaAsset, asset_id)
+    if not asset or asset.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found or not owned by user")
+    return {"brand_name": asset.brand_name}
+
+@router.put("/media/{asset_id}/brand_name", status_code=200)
+async def update_brand_name(asset_id: str, data: BrandNameUpdate, db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
+    asset = await db.get(MediaAsset, asset_id)
+    if not asset or asset.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found or not owned by user")
+    asset.brand_name = data.brand_name
+    asset.updated_at = datetime.utcnow()
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+    return {"brand_name": asset.brand_name, "message": "Brand name đã được cập nhật."}
+
+@router.get("/media/{asset_id}/posting_purpose", status_code=200)
+async def get_posting_purpose(asset_id: str, db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
+    asset = await db.get(MediaAsset, asset_id)
+    if not asset or asset.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found or not owned by user")
+    return {"posting_purpose": asset.posting_purpose}
+
+@router.put("/media/{asset_id}/posting_purpose", status_code=200)
+async def update_posting_purpose(asset_id: str, data: PostingPurposeUpdate, db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
+    asset = await db.get(MediaAsset, asset_id)
+    if not asset or asset.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found or not owned by user")
+    asset.posting_purpose = data.posting_purpose
+    asset.updated_at = datetime.utcnow()
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+    return {"posting_purpose": asset.posting_purpose, "message": "Posting purpose đã được cập nhật."}

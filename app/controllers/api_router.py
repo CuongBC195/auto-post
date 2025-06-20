@@ -8,7 +8,8 @@ from app.controllers import (
   instagram_controller,
   scheduled_video_controller,
   media_controller,
-)
+  websocket_controller,
+  )
 # Tạo API router chính
 api_router = APIRouter()
 
@@ -54,6 +55,12 @@ api_router.include_router(
     tags=["Media"]
 )
 
+api_router.include_router(
+    websocket_controller.router,
+    prefix=f"{settings.API_V1_PREFIX}/websocket",
+    tags=["Websocket"]
+)
+      
 # api_router.include_router(
 #     post_controller.router,
 #     prefix=f"{settings.API_V1_PREFIX}/posts",

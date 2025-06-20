@@ -244,3 +244,45 @@ async def publish_platform_post(
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Lỗi khi đăng bài lên nền tảng: {str(e)}")
+
+@router.get("/accounts/facebook", response_model=List[FacebookResponse])
+async def get_facebook_accounts(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """
+    Lấy danh sách tài khoản Facebook của user hiện tại.
+    """
+    try:
+        accounts = await FacebookService.get_user_social_accounts(
+            db=db, 
+            user_id=current_user.id
+        )
+        facebook_accounts = [acc for acc in accounts if acc.platform == "facebook"]
+        return facebook_accounts
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Đã xảy ra lỗi khi lấy danh sách tài khoản Facebook: {str(e)}"
+        )
+
+@router.get("/accounts/instagram", response_model=List[FacebookResponse])
+async def get_instagram_accounts(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """
+    Lấy danh sách tài khoản Instagram của user hiện tại.
+    """
+    try:
+        accounts = await FacebookService.get_user_social_accounts(
+            db=db, 
+            user_id=current_user.id
+        )
+        instagram_accounts = [acc for acc in accounts if acc.platform == "instagram"]
+        return instagram_accounts
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Đã xảy ra lỗi khi lấy danh sách tài khoản Instagram: {str(e)}"
+        )

@@ -93,6 +93,8 @@ class UserRepository:
         # Cập nhật các trường
         if data.full_name is not None:
             db_user.full_name = data.full_name
+        if data.custom_system_prompt is not None:
+            db_user.custom_system_prompt = data.custom_system_prompt
         
         # Lưu thay đổi
         await db.commit()

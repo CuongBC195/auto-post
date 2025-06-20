@@ -32,6 +32,7 @@ class UserRead(BaseModel):
     is_superuser: bool
     created_at: datetime
     updated_at: datetime
+    custom_system_prompt: Optional[str] = None
     
     class Config:
         from_attributes = True
@@ -42,6 +43,7 @@ class UserUpdate(BaseModel):
     DTO cho request cập nhật thông tin người dùng.
     """
     full_name: Optional[str] = None
+    custom_system_prompt: Optional[str] = None
     
     class Config:
         from_attributes = True

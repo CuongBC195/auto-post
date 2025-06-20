@@ -9,7 +9,21 @@ from app.database.database import async_session
 from app.models.platform_post import PlatformPost
 from app.models.media_asset import MediaAsset
 from app.models.platform_post_media_asset import platform_post_media_asset
+from app.models.user import User
 from app.services.openai_service import OpenAIService
+
+# Thêm import websocket
+from fastapi import WebSocket
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
+try:
+    from app.controllers.websocket_controller import active_connections
+except ImportError:
+    active_connections = []
+
+import httpx
+import traceback
 
 CHECK_INTERVAL_SECONDS = 60  # quét mỗi phút
 
@@ -33,12 +47,28 @@ async def _generate_for_platform_post(pp: PlatformPost, db) -> None:
             pp.status = "failed"
             pp.generated_content = "Không có prompt cho media asset."
             return
+        # Lấy user từ media_asset
+        user = await db.get(User, media_asset.user_id)
+        # Lấy system prompt gốc
+        system_prompt = user.custom_system_prompt if user and user.custom_system_prompt else None
+        # Nối thêm brand_name và posting_purpose nếu có
+        if media_asset.brand_name:
+            if system_prompt:
+                system_prompt += f"\n[Brand]: {media_asset.brand_name}"
+            else:
+                system_prompt = f"[Brand]: {media_asset.brand_name}"
+        if media_asset.posting_purpose:
+            if system_prompt:
+                system_prompt += f"\n[Posting Purpose]: {media_asset.posting_purpose}"
+            else:
+                system_prompt = f"[Posting Purpose]: {media_asset.posting_purpose}"
         pp.status = "generating"
         await db.flush()
         generated = await OpenAIService.generate_content(
             prompt=media_asset.prompt_for_content,
             platform=pp.platform,
             platform_specific_data=pp.platform_specific_data,
+            custom_system_prompt=system_prompt,
         )
         pp.generated_content = generated if pp.platform != "youtube" else None
         pp.status = "ready"
@@ -78,9 +108,30 @@ async def _generate_for_platform_post(pp: PlatformPost, db) -> None:
                 existing_metadata.content_type = YouTubeContentType(content_type)
                 existing_metadata.shorts_hashtags = shorts_hashtags
                 existing_metadata.updated_at = datetime.utcnow()
+        # Sau khi sinh nội dung xong, gửi dữ liệu post_platform cho websocket qua HTTP
+        data_to_send = {
+            "id": str(pp.id),
+            "platform": pp.platform,
+            "status": pp.status,
+            "generated_content": pp.generated_content,
+            "scheduled_at": str(pp.scheduled_at) if pp.scheduled_at else None,
+            # Thêm các trường khác nếu cần
+        }
+        await notify_websocket(data_to_send)
     except Exception as e:
         pp.status = "failed"
         pp.generated_content = f"Error: {e}"
+
+
+async def notify_websocket(data_to_send):
+    url = "http://localhost:8000/api/v1/websocket/push-to-websocket"  # Đúng với prefix router của bạn
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.post(url, json=data_to_send, timeout=5)
+            print("Kết quả gửi websocket:", resp.status_code, resp.text)
+        except Exception as e:
+            print(f"Lỗi gửi websocket notify: {e}")
+            traceback.print_exc()
 
 
 async def worker_loop() -> None:
