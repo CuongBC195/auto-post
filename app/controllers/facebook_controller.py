@@ -30,10 +30,32 @@ facebook_oauth_temp_store = {}
 #     }
 #     return {"state": state}
 
+@router.get("/auth/facebook/init")
+async def initiate_facebook_auth():
+    """
+    Khởi tạo Facebook OAuth flow.
+    Trả về URL để frontend redirect hoặc mở popup.
+    """
+    app_id = "3963514487236563"
+    redirect_uri = "https://2d49-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+    scope = "read_insights,pages_show_list,business_management,pages_read_engagement,pages_manage_metadata,pages_read_user_content,pages_manage_posts,pages_manage_engagement,business_management,instagram_basic,instagram_content_publish,instagram_manage_insights"
+    
+    # Tạo state ngẫu nhiên
+    import secrets
+    state = secrets.token_urlsafe(32)
+    
+    facebook_auth_url = f"https://www.facebook.com/v23.0/dialog/oauth?client_id={app_id}&redirect_uri={redirect_uri}&scope={scope}&state={state}"
+    
+    return {
+        "auth_url": facebook_auth_url,
+        "state": state
+    }
+
 @router.get("/auth/facebook/callback")
 async def facebook_callback(
     code: str = Query(...),
-    state: str = Query(...)
+    state: str = Query(...),
+    db: AsyncSession = Depends(get_db)
 ):
     """
     Facebook OAuth callback
@@ -45,7 +67,7 @@ async def facebook_callback(
     Flow:
         1. Gửi request này kèm `code`, backend gọi Facebook để lấy `user_access_token`.
         2. Trả về `user_access_token` cho frontend.
-        3. Frontend gọi POST /facebook (add_facebook_account) cùng `user_access_token` để lưu vào DB.
+        3. Frontend gọi POST /save-accounts cùng `user_access_token` để lưu vào DB.
     """
     # if state not in facebook_oauth_temp_store:
     #     raise HTTPException(
@@ -56,7 +78,7 @@ async def facebook_callback(
     # app_data = facebook_oauth_temp_store.pop(state)
     app_id = "3963514487236563"
     app_secret = "f1a23f26f42ea49cb35d996b0177adac"
-    redirect_uri = "https://dangbai.doiquanai.vn:8443/api/v1/facebook/auth/facebook/callback"
+    redirect_uri = "https://2d49-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
     # lt --port 8000 --host https://loca.lt
 # uvicorn main:app --host 0.0.0.0 --port 8443 `
 # >> --ssl-certfile="C:\Users\Admin\dangbai.doiquanai.vn.crt" `
@@ -286,3 +308,46 @@ async def get_instagram_accounts(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Đã xảy ra lỗi khi lấy danh sách tài khoản Instagram: {str(e)}"
         )
+
+@router.post("/save-accounts", response_model=List[FacebookResponse], status_code=status.HTTP_201_CREATED)
+async def save_all_social_accounts(
+    user_access_token: str = Body(..., embed=True, description="User access token từ Facebook callback"),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """
+    Lưu tất cả Facebook Pages và Instagram Business Accounts liên kết.
+    
+    Body:
+        user_access_token (str): Token lấy được từ Facebook callback.
+    
+    Trả về: Danh sách các tài khoản đã lưu (Facebook Pages + Instagram accounts).
+    """
+    try:
+        from app.dto.facebook_dto import FacebookTokenRequest
+        token_request = FacebookTokenRequest(
+            user_access_token=user_access_token,
+            platform="facebook"  # Mặc định là facebook
+        )
+        
+        # Gọi service để lưu tất cả Pages và Instagram accounts
+        saved_accounts = await FacebookService.add_all_facebook_pages(
+            db=db, 
+            user_id=current_user.id, 
+            data=token_request
+        )
+        
+        from app.dto.facebook_dto import FacebookResponse
+        response_data = [FacebookResponse.from_orm(account) for account in saved_accounts]
+
+        return response_data
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Đã xảy ra lỗi khi lưu tài khoản: {str(e)}"
+        )
+
+

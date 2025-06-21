@@ -530,3 +530,197 @@ class FacebookService:
             "fb_type": fb_post_type,
             "fb_response": fb_response
         }
+
+    @staticmethod
+    async def add_all_facebook_pages(
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        data: FacebookTokenRequest
+    ) -> list[SocialAccount]:
+        """
+        Thêm tất cả Facebook Pages và Instagram Business Accounts liên kết vào hệ thống.
+        1. Lấy User ID từ API /me.
+        2. Lấy danh sách tất cả Pages từ API /accounts.
+        3. Lưu tất cả Facebook Pages.
+        4. Kiểm tra và lưu Instagram Business Accounts liên kết với các Pages.
+        
+        Args:
+            db: Database session (AsyncSession)
+            user_id: ID của người dùng (trong hệ thống của chúng ta, không phải Facebook User ID)
+            data: Dữ liệu chứa User Access Token
+            
+        Returns:
+            Danh sách các đối tượng SocialAccount đã được tạo hoặc cập nhật (Facebook Pages + Instagram Accounts)
+            
+        Raises:
+            BadRequestException: Nếu thông tin không hợp lệ, không tìm thấy tài khoản, hoặc token không hợp lệ.
+            UnauthorizedException: Nếu token không có quyền truy cập cần thiết.
+        """
+        fb_user_id_from_token = None
+        saved_accounts = []
+
+        try:
+            async with httpx.AsyncClient() as client:
+                fb_api_version = "v23.0"
+
+                # Bước 1: Gọi API /me để lấy Facebook User ID từ User Access Token
+                me_url = f"https://graph.facebook.com/{fb_api_version}/me"
+                me_params = {"access_token": data.user_access_token, "fields": "id,name"}
+                
+                print(f"Đang gọi API Facebook: GET {me_url} với token")
+                me_response = await client.get(me_url, params=me_params)
+                me_response.raise_for_status()
+                me_data = me_response.json()
+                
+                fb_user_id_from_token = me_data.get("id")
+                user_name_from_token = me_data.get("name")
+
+                if not fb_user_id_from_token:
+                    raise BadRequestException("Không thể lấy được Facebook User ID từ User Access Token cung cấp. Token có thể không hợp lệ hoặc thiếu quyền truy cập thông tin cơ bản.")
+                
+                print(f"Lấy thành công Facebook User ID: {fb_user_id_from_token} (Tên: {user_name_from_token}) từ token.")
+
+                # Bước 2: Gọi API /accounts để lấy danh sách tất cả Pages
+                accounts_url = f"https://graph.facebook.com/{fb_api_version}/{fb_user_id_from_token}/accounts"
+                accounts_params = {"access_token": data.user_access_token, "fields": "id,name,access_token,category,tasks"} 
+                
+                print(f"Đang gọi API Facebook: GET {accounts_url} với token")
+                accounts_response = await client.get(accounts_url, params=accounts_params)
+                accounts_response.raise_for_status()
+                pages_data = accounts_response.json()
+
+                if "data" not in pages_data or not pages_data["data"]:
+                    raise BadRequestException(f"Người dùng Facebook (ID: {fb_user_id_from_token}) không quản lý Page nào, hoặc User Token không có quyền 'pages_show_list' cho User này.")
+
+                print(f"Tìm thấy {len(pages_data['data'])} Facebook Pages. Đang lưu tất cả...")
+
+                # Bước 3: Lưu tất cả Pages và kiểm tra Instagram liên kết
+                for page_info in pages_data["data"]:
+                    page_id = page_info.get("id")
+                    page_name = page_info.get("name")
+                    page_access_token = page_info.get("access_token")
+
+                    if not page_id or not page_name or not page_access_token:
+                        print(f"Bỏ qua Page thiếu thông tin: ID={page_id}, Name={page_name}")
+                        continue
+
+                    # Lưu Facebook Page
+                    fb_account = await FacebookService._save_or_update_account(
+                        db, user_id, "facebook", page_id, page_name, page_access_token
+                    )
+                    if fb_account:
+                        saved_accounts.append(fb_account)
+                        print(f"Lưu Facebook Page: {page_name} (ID: {page_id})")
+
+                    # Kiểm tra Instagram Business Account liên kết
+                    try:
+                        ig_account_url = f"https://graph.facebook.com/{fb_api_version}/{page_id}"
+                        ig_account_params = {
+                            "access_token": page_access_token,
+                            "fields": "instagram_business_account{id,username,name,profile_picture_url}" 
+                        }
+                        
+                        print(f"Kiểm tra Instagram Business Account cho Page: {page_name}")
+                        ig_response = await client.get(ig_account_url, params=ig_account_params)
+                        ig_response.raise_for_status()
+                        ig_data = ig_response.json()
+
+                        if "instagram_business_account" in ig_data and ig_data["instagram_business_account"]:
+                            ig_business_account = ig_data["instagram_business_account"]
+                            ig_account_id = ig_business_account.get("id")
+                            ig_username = ig_business_account.get("username")
+                            ig_name = ig_business_account.get("name")
+
+                            if ig_account_id:
+                                # Lưu Instagram Business Account
+                                ig_account_name = ig_username if ig_username else ig_name
+                                ig_account = await FacebookService._save_or_update_account(
+                                    db, user_id, "instagram", ig_account_id, ig_account_name, page_access_token
+                                )
+                                if ig_account:
+                                    saved_accounts.append(ig_account)
+                                    print(f"Lưu Instagram Account: {ig_account_name} (ID: {ig_account_id}) liên kết với Page: {page_name}")
+                        else:
+                            print(f"Page {page_name} không có Instagram Business Account liên kết")
+
+                    except Exception as ig_error:
+                        print(f"Lỗi khi kiểm tra Instagram cho Page {page_name}: {str(ig_error)}")
+                        # Tiếp tục với Page tiếp theo, không dừng toàn bộ quá trình
+
+        except httpx.HTTPStatusError as e:
+            error_detail = "Unknown error"
+            try:
+                error_detail = e.response.json().get("error", {}).get("message", str(e))
+            except Exception:
+                error_detail = str(e)
+            if e.response.status_code == 400:
+                 raise BadRequestException(f"Lỗi từ Facebook API khi lấy danh sách Page: {error_detail}")
+            elif e.response.status_code in [401, 403]:
+                 raise UnauthorizedException(f"User Token không hợp lệ hoặc không có quyền truy cập Facebook API: {error_detail}")
+            else:
+                 raise BadRequestException(f"Lỗi kết nối đến Facebook API ({e.response.status_code}): {error_detail}")
+        except httpx.RequestError as e:
+            raise BadRequestException(f"Lỗi kết nối mạng khi gọi Facebook API: {str(e)}")
+        except Exception as e:
+            raise BadRequestException(f"Lỗi không xác định khi xử lý phản hồi từ Facebook: {str(e)}")
+
+        return saved_accounts
+
+    @staticmethod
+    async def _save_or_update_account(
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        platform: str,
+        account_id: str,
+        account_name: str,
+        access_token: str
+    ) -> SocialAccount:
+        """
+        Helper method để lưu hoặc cập nhật một tài khoản mạng xã hội.
+        
+        Args:
+            db: Database session
+            user_id: ID của user
+            platform: "facebook" hoặc "instagram"
+            account_id: ID của tài khoản trên platform
+            account_name: Tên hiển thị của tài khoản
+            access_token: Access token của tài khoản
+            
+        Returns:
+            SocialAccount object đã được lưu/cập nhật
+        """
+        # Kiểm tra xem tài khoản đã tồn tại trong hệ thống chưa
+        stmt = select(SocialAccount).filter(
+            SocialAccount.user_id == user_id,
+            SocialAccount.platform == platform,
+            SocialAccount.account_id == account_id
+        )
+        result = await db.execute(stmt)
+        existing_account = result.scalars().first()
+        
+        # Mã hóa Access Token trước khi lưu
+        encrypted_token = token_encryption.encrypt(access_token)
+        
+        if existing_account:
+            # Cập nhật token và tên nếu tài khoản đã tồn tại
+            existing_account.access_token = encrypted_token
+            existing_account.account_name = account_name
+            existing_account.is_active = True
+            existing_account.updated_at = datetime.utcnow()
+            await db.commit()
+            await db.refresh(existing_account)
+            return existing_account
+        else:
+            # Tạo mới tài khoản nếu chưa tồn tại
+            social_account = SocialAccount(
+                user_id=user_id,
+                platform=platform,
+                account_name=account_name,
+                account_id=account_id,
+                access_token=encrypted_token,
+                is_active=True
+            )
+            db.add(social_account)
+            await db.commit()
+            await db.refresh(social_account)
+            return social_account
