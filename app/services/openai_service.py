@@ -24,6 +24,7 @@ class OpenAIService:
         max_tokens: Optional[int] = None,
         platform: Optional[str] = None,  # giữ lại nếu dùng cho mục đích khác
         brand_name: Optional[str] = None,
+        posting_purpose: Optional[str] = None,
         platform_specific_data: Optional[Dict] = None,
         custom_system_prompt: Optional[str] = None,
     ) -> str:

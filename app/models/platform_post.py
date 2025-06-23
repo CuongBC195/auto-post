@@ -1,11 +1,15 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, DateTime, ForeignKey, JSON,Text
+from sqlalchemy import Column, String, DateTime, ForeignKey, JSON, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.database.database import Base
+from zoneinfo import ZoneInfo
 
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 class PlatformPost(Base):
     """
@@ -24,9 +28,9 @@ class PlatformPost(Base):
     scheduled_at = Column(DateTime, nullable=True)  # Thời gian hẹn đăng
     generated_content = Column(Text, nullable=True)  # Nội dung AI đã sinh
     published_at = Column(DateTime, nullable=True)  # Thời gian bài đăng được xuất bản
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
+    created_at = Column(DateTime, default=now_vn_naive)
+    updated_at = Column(DateTime, default=now_vn_naive, onupdate=now_vn_naive)
+
     # Relationships
     social_account = relationship("SocialAccount", back_populates="platform_posts")
     youtube_metadata = relationship("YouTubeMetadata", back_populates="platform_post", uselist=False)

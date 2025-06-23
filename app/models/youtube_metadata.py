@@ -5,6 +5,11 @@ from sqlalchemy.orm import relationship
 import enum
 
 from app.database.database import Base
+from zoneinfo import ZoneInfo
+
+# ✅ Chuẩn hóa datetime theo giờ Việt Nam, không có tzinfo
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 
 class YouTubeContentType(enum.Enum):
@@ -30,9 +35,10 @@ class YouTubeMetadata(Base):
     # Thông tin đặc thù cho Shorts
     shorts_hashtags = Column(ARRAY(String), nullable=True)  # Hashtags cho Shorts
     shorts_music = Column(String, nullable=True)  # Tên nhạc nền cho Shorts
-    
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # ✅ Thời gian tạo/cập nhật
+    created_at = Column(DateTime, default=now_vn_naive)
+    updated_at = Column(DateTime, default=now_vn_naive, onupdate=now_vn_naive)
     
     # Relationships
     platform_post = relationship("PlatformPost", back_populates="youtube_metadata")

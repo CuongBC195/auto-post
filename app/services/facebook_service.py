@@ -20,25 +20,30 @@ async def post_text_to_facebook_page(page_id: str, access_token: str, message: s
         return response.json()
 
 async def post_photo_to_facebook_page(page_id: str, access_token: str, image_url: str, caption: str = ""):
-    # Tải ảnh về từ Supabase
-    image_data = httpx.get(image_url).content
-
-    files = {
-        "source": ("filename.png", image_data, "image/png")
-    }
-    data = {
-        "access_token": access_token,
-        "caption": caption
-    }
-
-    url = f"https://graph.facebook.com/v23.0/{page_id}/photos"
+    """
+    Tải ảnh từ URL và post lên Facebook Page
+    """
     timeout_config = httpx.Timeout(60.0, connect=10.0, read=50.0, write=50.0)
+
     async with httpx.AsyncClient(timeout=timeout_config) as client:
+        # ✅ Tải ảnh qua async
+        image_response = await client.get(image_url)
+        image_response.raise_for_status()
+        image_data = image_response.content
+
+        files = {
+            "source": ("filename.png", image_data, "image/png")
+        }
+        data = {
+            "access_token": access_token,
+            "caption": caption
+        }
+
+        # ✅ Gửi ảnh lên Facebook
+        url = f"https://graph.facebook.com/v23.0/{page_id}/photos"
         response = await client.post(url, data=data, files=files)
         response.raise_for_status()
         return response.json()
-
-
 # ---------------- New helper for multiple photos -----------------
 async def post_multiple_photos_to_facebook_page(page_id: str, access_token: str, image_urls: list[str], caption: str = "") -> dict:
     """Đăng nhiều ảnh lên Page trong cùng một bài viết.
