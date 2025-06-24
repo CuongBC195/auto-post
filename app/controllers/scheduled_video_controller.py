@@ -84,7 +84,7 @@ async def schedule_post(
     preview_content: str = Form(...),
     social_account_id: str = Form(..., description="ID tài khoản mạng xã hội dùng để đăng bài"),
     scheduled_at: str = Form(...),
-    media_files: List[UploadFile] = File(...),
+    media_files: Optional[List[UploadFile]] = File(None),
     platform_specific_data: Optional[str] = Form(None),
     brand_name: Optional[str] = Form(None),
     posting_purpose: Optional[str] = Form(None),
@@ -92,14 +92,12 @@ async def schedule_post(
     db: AsyncSession = Depends(get_db)
 ):
     try:
-        # Parse scheduled_at
         try:
             scheduled_at = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
             scheduled_at = scheduled_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
         except Exception as dt_err:
             raise HTTPException(status_code=400, detail=f"scheduled_at không hợp lệ: {dt_err}")
 
-        # Parse platform_specific_data
         parsed_data = None
         if platform_specific_data:
             try:
@@ -107,36 +105,44 @@ async def schedule_post(
             except json.JSONDecodeError:
                 raise HTTPException(status_code=400, detail="platform_specific_data không phải là chuỗi JSON hợp lệ")
 
-        # Upload tất cả media files và lưu 1 bản ghi duy nhất
-        uploaded_urls = []
-        storage_paths = []
-        file_names = []
-        file_type = "image"
+        asset = None
+        if media_files:
+            if platform.lower() == "youtube":
+                if len(media_files) != 1:
+                    raise HTTPException(status_code=400, detail="YouTube chỉ cho phép đăng một video duy nhất")
+                if media_files[0].content_type not in ALLOWED_VIDEO_TYPES:
+                    raise HTTPException(status_code=400, detail="YouTube yêu cầu file upload phải là video")
 
-        for file in media_files:
-            meta = await upload_file_to_supabase(file, current_user.id)
-            uploaded_urls.append(meta["public_url"])
-            storage_paths.append(meta["storage_path"])
-            file_names.append(meta["file_name"])
-            if "video" in meta["file_type"]:
-                file_type = "video"
+            uploaded_urls = []
+            storage_paths = []
+            file_names = []
+            file_type = "image"
 
-        asset = MediaAsset(
-            user_id=current_user.id,
-            storage_path=", ".join(storage_paths),
-            file_name=", ".join(file_names),
-            file_type=file_type,
-            url=uploaded_urls,
-            uploaded_at=datetime.utcnow(),
-            updated_at=datetime.utcnow(),
-            prompt_for_content=prompt,
-            brand_name=brand_name,
-            posting_purpose=posting_purpose
-        )
-        db.add(asset)
-        await db.flush()
+            for file in media_files:
+                meta = await upload_file_to_supabase(file, current_user.id)
+                uploaded_urls.append(meta["public_url"])
+                storage_paths.append(meta["storage_path"])
+                file_names.append(meta["file_name"])
+                if "video" in meta["file_type"]:
+                    file_type = "video"
 
-        # Tạo platform post
+            asset = MediaAsset(
+                user_id=current_user.id,
+                storage_path=", ".join(storage_paths),
+                file_name=", ".join(file_names),
+                file_type=file_type,
+                url=uploaded_urls,
+                uploaded_at=datetime.utcnow(),
+                updated_at=datetime.utcnow(),
+                prompt_for_content=prompt,
+                brand_name=brand_name,
+                posting_purpose=posting_purpose
+            )
+            db.add(asset)
+            await db.flush()
+        elif platform.lower() == "youtube":
+            raise HTTPException(status_code=400, detail="YouTube yêu cầu phải có đúng một video để đăng bài")
+
         platform_post = PlatformPost(
             social_account_id=social_account_id,
             platform=platform,
@@ -148,15 +154,14 @@ async def schedule_post(
         db.add(platform_post)
         await db.flush()
 
-        # Liên kết asset ↔ post
-        await db.execute(
-            platform_post_media_asset.insert().values(
-                platform_post_id=platform_post.id,
-                media_asset_id=asset.id
+        if asset:
+            await db.execute(
+                platform_post_media_asset.insert().values(
+                    platform_post_id=platform_post.id,
+                    media_asset_id=asset.id
+                )
             )
-        )
 
-        # YouTube metadata nếu cần
         if platform.lower() == "youtube":
             try:
                 generated_metadata = await OpenAIService.generate_content(
@@ -211,6 +216,7 @@ async def schedule_post(
         await db.rollback()
         traceback.print_exc()
         raise HTTPException(500, f"Lỗi khi đặt lịch: {e}")
+
 
 @router.get("/platform-posts", response_model=List[PlatformPostResponse])
 async def get_platform_posts_by_user(
