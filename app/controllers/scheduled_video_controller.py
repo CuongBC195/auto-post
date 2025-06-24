@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Body
+from fastapi import APIRouter, Depends, HTTPException, status, Body,UploadFile, File, Form
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
@@ -8,9 +10,12 @@ from typing import Optional, List, Dict, Union
 import traceback
 from app.services.openai_service import OpenAIService
 router = APIRouter()
-from zoneinfo import ZoneInfo
-from app.services.openai_service import OpenAIService
+from app.models.media_asset import MediaAsset
+from app.models.platform_post import PlatformPost
+from app.models.platform_post_media_asset import platform_post_media_asset
 from app.models.youtube_metadata import YouTubeMetadata, YouTubeContentType
+from app.utils.supabase_client import get_client
+import json
 @router.post("/generate-preview")
 async def generate_preview(
     prompt: str = Body(..., description="Prompt nội dung người dùng nhập"),
@@ -40,44 +45,99 @@ async def generate_preview(
         traceback.print_exc()
         raise HTTPException(500, f"Lỗi khi sinh nội dung: {e}")
 
+
+BUCKET_NAME = "media"
+ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-matroska"}
+
+# Upload file lên Supabase và trả metadata
+async def upload_file_to_supabase(file: UploadFile, user_id: str):
+    if file.content_type not in ALLOWED_IMAGE_TYPES.union(ALLOWED_VIDEO_TYPES):
+        raise HTTPException(status_code=400, detail=f"Unsupported file type: {file.content_type}")
+
+    ext = file.filename.split(".")[-1]
+    new_filename = f"{uuid4()}.{ext}"
+    storage_path = f"{user_id}/{new_filename}"
+    data = await file.read()
+
+    supabase = get_client()
+    try:
+        supabase.storage.from_(BUCKET_NAME).upload(path=storage_path, file=data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Upload failed: {e}")
+
+    public_url = supabase.storage.from_(BUCKET_NAME).get_public_url(storage_path)
+    return {
+        "storage_path": storage_path,
+        "public_url": public_url,
+        "file_name": file.filename,
+        "file_type": "video" if "video" in file.content_type else "image",
+    }
+
 @router.post("/schedule-post")
 async def schedule_post(
-    prompt: str = Body(...),
-    platform: str = Body(...),
-    preview_content: str = Body(...),
-    media_asset_id: str = Body(...),
-    social_account_id: str = Body(..., description="ID tài khoản mạng xã hội dùng để đăng bài"),
-    scheduled_at: datetime = Body(...),
-    platform_specific_data: Optional[dict] = Body(None),
-    brand_name: Optional[str] = Body(None),
-    posting_purpose: Optional[str] = Body(None),
+    prompt: str = Form(...),
+    platform: str = Form(...),
+    preview_content: str = Form(...),
+    social_account_id: str = Form(..., description="ID tài khoản mạng xã hội dùng để đăng bài"),
+    scheduled_at: str = Form(...),
+    media_files: List[UploadFile] = File(...),
+    platform_specific_data: Optional[str] = Form(None),
+    brand_name: Optional[str] = Form(None),
+    posting_purpose: Optional[str] = Form(None),
     current_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     try:
-        scheduled_at = scheduled_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+        # Parse scheduled_at
+        try:
+            scheduled_at = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
+            scheduled_at = scheduled_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+        except Exception as dt_err:
+            raise HTTPException(status_code=400, detail=f"scheduled_at không hợp lệ: {dt_err}")
 
-        # ✅ Lấy media asset và cập nhật thông tin
-        from app.models.media_asset import MediaAsset
-        media_asset = await db.get(MediaAsset, media_asset_id)
-        if not media_asset or media_asset.user_id != current_user.id:
-            raise HTTPException(status_code=404, detail="Media asset không tồn tại hoặc không thuộc về bạn.")
+        # Parse platform_specific_data
+        parsed_data = None
+        if platform_specific_data:
+            try:
+                parsed_data = json.loads(platform_specific_data)
+            except json.JSONDecodeError:
+                raise HTTPException(status_code=400, detail="platform_specific_data không phải là chuỗi JSON hợp lệ")
 
-        media_asset.prompt_for_content = prompt
-        if brand_name:
-            media_asset.brand_name = brand_name
-        if posting_purpose:
-            media_asset.posting_purpose = posting_purpose
-        media_asset.updated_at = datetime.utcnow()
-        db.add(media_asset)
+        # Upload tất cả media files và lưu 1 bản ghi duy nhất
+        uploaded_urls = []
+        storage_paths = []
+        file_names = []
+        file_type = "image"
+
+        for file in media_files:
+            meta = await upload_file_to_supabase(file, current_user.id)
+            uploaded_urls.append(meta["public_url"])
+            storage_paths.append(meta["storage_path"])
+            file_names.append(meta["file_name"])
+            if "video" in meta["file_type"]:
+                file_type = "video"
+
+        asset = MediaAsset(
+            user_id=current_user.id,
+            storage_path=", ".join(storage_paths),
+            file_name=", ".join(file_names),
+            file_type=file_type,
+            url=uploaded_urls,
+            uploaded_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+            prompt_for_content=prompt,
+            brand_name=brand_name,
+            posting_purpose=posting_purpose
+        )
+        db.add(asset)
         await db.flush()
 
-        # ✅ Tạo platform post
-        from app.models.platform_post import PlatformPost
+        # Tạo platform post
         platform_post = PlatformPost(
             social_account_id=social_account_id,
             platform=platform,
-            platform_specific_data=platform_specific_data,
+            platform_specific_data=parsed_data,
             scheduled_at=scheduled_at,
             generated_content=preview_content if platform.lower() != "youtube" else None,
             status="ready"
@@ -85,28 +145,26 @@ async def schedule_post(
         db.add(platform_post)
         await db.flush()
 
-        # ✅ Liên kết asset ↔ post
-        from app.models.platform_post_media_asset import platform_post_media_asset
+        # Liên kết asset ↔ post
         await db.execute(
             platform_post_media_asset.insert().values(
                 platform_post_id=platform_post.id,
-                media_asset_id=media_asset.id
+                media_asset_id=asset.id
             )
         )
 
-        # ✅ Nếu là YouTube, sinh và lưu metadata
+        # YouTube metadata nếu cần
         if platform.lower() == "youtube":
             try:
                 generated_metadata = await OpenAIService.generate_content(
                     prompt=prompt,
                     platform=platform,
-                    platform_specific_data=platform_specific_data,
+                    platform_specific_data=parsed_data,
                     brand_name=brand_name,
                     posting_purpose=posting_purpose,
                     custom_system_prompt=current_user.custom_system_prompt
                 )
 
-                # Fallback nếu response không hợp lệ
                 if not isinstance(generated_metadata, dict):
                     generated_metadata = {
                         "title": "Untitled",
@@ -117,7 +175,6 @@ async def schedule_post(
                         "shorts_hashtags": []
                     }
 
-                # Insert hoặc update metadata
                 existing_metadata = await db.get(YouTubeMetadata, platform_post.id)
                 if not existing_metadata:
                     db.add(YouTubeMetadata(
@@ -154,40 +211,41 @@ async def schedule_post(
 
 
 
-@router.post("/schedule", status_code=status.HTTP_201_CREATED)
-async def schedule_post(
-    body: dict = Body(...),
-    db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_user)
-):
-    """
-    Đặt lịch đăng bài lên nền tảng.
-    Body: {
-        "media_asset_id": str,
-        "social_account_id": str,
-        "platform": str,
-        "scheduled_at": str (ISO format),
-        "platform_specific_data": dict
-    }
-    """
-    try:
-        scheduled_at = datetime.fromisoformat(body["scheduled_at"])
-        platform_post = await schedule_platform_post(
-            db=db,
-            media_asset_id=body["media_asset_id"],
-            social_account_id=body["social_account_id"],
-            platform=body["platform"],
-            scheduled_at=scheduled_at,
-            platform_specific_data=body.get("platform_specific_data", {}),
-            current_user_id=current_user.id
-        )
-        return {
-            "platform_post_id": str(platform_post.id),
-            "status": platform_post.status,
-            "scheduled_at": platform_post.scheduled_at,
-            "message": "Đã tạo lịch đăng bài thành công"
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Internal error: {e}")
+
+# @router.post("/schedule", status_code=status.HTTP_201_CREATED)
+# async def schedule_post(
+#     body: dict = Body(...),
+#     db: AsyncSession = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     """
+#     Đặt lịch đăng bài lên nền tảng.
+#     Body: {
+#         "media_asset_id": str,
+#         "social_account_id": str,
+#         "platform": str,
+#         "scheduled_at": str (ISO format),
+#         "platform_specific_data": dict
+#     }
+#     """
+#     try:
+#         scheduled_at = datetime.fromisoformat(body["scheduled_at"])
+#         platform_post = await schedule_platform_post(
+#             db=db,
+#             media_asset_id=body["media_asset_id"],
+#             social_account_id=body["social_account_id"],
+#             platform=body["platform"],
+#             scheduled_at=scheduled_at,
+#             platform_specific_data=body.get("platform_specific_data", {}),
+#             current_user_id=current_user.id
+#         )
+#         return {
+#             "platform_post_id": str(platform_post.id),
+#             "status": platform_post.status,
+#             "scheduled_at": platform_post.scheduled_at,
+#             "message": "Đã tạo lịch đăng bài thành công"
+#         }
+#     except ValueError as e:
+#         raise HTTPException(status_code=400, detail=str(e))
+#     except Exception as e:
+#         raise HTTPException(status_code=500, detail=f"Internal error: {e}")
