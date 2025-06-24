@@ -16,6 +16,9 @@ from app.models.platform_post_media_asset import platform_post_media_asset
 from app.models.youtube_metadata import YouTubeMetadata, YouTubeContentType
 from app.utils.supabase_client import get_client
 import json
+from app.models.social_account import SocialAccount
+from app.schemas.schedule_schema import PlatformPostResponse
+from sqlalchemy.future import select
 @router.post("/generate-preview")
 async def generate_preview(
     prompt: str = Body(..., description="Prompt nội dung người dùng nhập"),
@@ -208,6 +211,135 @@ async def schedule_post(
         await db.rollback()
         traceback.print_exc()
         raise HTTPException(500, f"Lỗi khi đặt lịch: {e}")
+
+@router.get("/platform-posts", response_model=List[PlatformPostResponse])
+async def get_platform_posts_by_user(
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+    skip: int = 0,
+    limit: int = 100
+):
+    """
+    Lấy danh sách platform_post theo user hiện tại.
+    """
+    try:
+        # Lấy tất cả social_account_id của user
+        result = await db.execute(
+            select(SocialAccount.id).where(SocialAccount.user_id == current_user.id)
+        )
+        social_account_ids = [row[0] for row in result.all()]
+        if not social_account_ids:
+            return []
+        # Lấy các platform_post liên quan
+        result = await db.execute(
+            select(PlatformPost).where(PlatformPost.social_account_id.in_(social_account_ids)).order_by(PlatformPost.created_at.desc()).offset(skip).limit(limit)
+        )
+        posts = result.scalars().all()
+        # Map sang response schema, thêm post_id = id
+        response = [
+            PlatformPostResponse(
+                id=post.id,
+                post_id=post.id,  # map id sang post_id cho schema
+                social_account_id=post.social_account_id,
+                platform=post.platform,
+                status=post.status,
+                scheduled_at=post.scheduled_at,
+                generated_content=post.generated_content,
+                post_url=post.post_url,
+                created_at=post.created_at,
+                updated_at=post.updated_at
+            ) for post in posts
+        ]
+        return response
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(500, f"Lỗi khi lấy danh sách platform_post: {e}")
+
+@router.get("/platform-posts/published", response_model=List[PlatformPostResponse])
+async def get_published_platform_posts_by_user(
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+    skip: int = 0,
+    limit: int = 100
+):
+    """
+    Lấy danh sách platform_post đã đăng (status='published') theo user hiện tại.
+    """
+    try:
+        result = await db.execute(
+            select(SocialAccount.id).where(SocialAccount.user_id == current_user.id)
+        )
+        social_account_ids = [row[0] for row in result.all()]
+        if not social_account_ids:
+            return []
+        result = await db.execute(
+            select(PlatformPost).where(
+                PlatformPost.social_account_id.in_(social_account_ids),
+                PlatformPost.status == 'published'
+            ).order_by(PlatformPost.created_at.desc()).offset(skip).limit(limit)
+        )
+        posts = result.scalars().all()
+        response = [
+            PlatformPostResponse(
+                id=post.id,
+                post_id=post.id,
+                social_account_id=post.social_account_id,
+                platform=post.platform,
+                status=post.status,
+                scheduled_at=post.scheduled_at,
+                generated_content=post.generated_content,
+                post_url=post.post_url,
+                created_at=post.created_at,
+                updated_at=post.updated_at
+            ) for post in posts
+        ]
+        return response
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(500, f"Lỗi khi lấy danh sách platform_post đã đăng: {e}")
+
+@router.get("/platform-posts/unpublished", response_model=List[PlatformPostResponse])
+async def get_unpublished_platform_posts_by_user(
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+    skip: int = 0,
+    limit: int = 100
+):
+    """
+    Lấy danh sách platform_post chưa đăng (status khác 'published') theo user hiện tại.
+    """
+    try:
+        result = await db.execute(
+            select(SocialAccount.id).where(SocialAccount.user_id == current_user.id)
+        )
+        social_account_ids = [row[0] for row in result.all()]
+        if not social_account_ids:
+            return []
+        result = await db.execute(
+            select(PlatformPost).where(
+                PlatformPost.social_account_id.in_(social_account_ids),
+                PlatformPost.status != 'published'
+            ).order_by(PlatformPost.created_at.desc()).offset(skip).limit(limit)
+        )
+        posts = result.scalars().all()
+        response = [
+            PlatformPostResponse(
+                id=post.id,
+                post_id=post.id,
+                social_account_id=post.social_account_id,
+                platform=post.platform,
+                status=post.status,
+                scheduled_at=post.scheduled_at,
+                generated_content=post.generated_content,
+                post_url=post.post_url,
+                created_at=post.created_at,
+                updated_at=post.updated_at
+            ) for post in posts
+        ]
+        return response
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(500, f"Lỗi khi lấy danh sách platform_post chưa đăng: {e}")
 
 
 
