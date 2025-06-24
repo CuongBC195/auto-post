@@ -3,7 +3,7 @@ import requests
 import httpx  # Thêm thư viện httpx
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, Dict, Any
 
@@ -285,27 +285,21 @@ class FacebookService:
         
         return account
     
-    @staticmethod
-    async def delete_social_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    @classmethod
+    async def delete_social_account(cls, db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """
-        Xóa một tài khoản mạng xã hội.
-        
-        Args:
-            db: Database session (AsyncSession)
-            account_id: ID của tài khoản mạng xã hội
-            user_id: ID của người dùng
-            
-        Returns:
-            True nếu xóa thành công, False nếu không tìm thấy
+        Xóa một tài khoản mạng xã hội và tất cả các platform_post liên quan.
         """
-        account = await SocialAccountService.get_social_account(db, account_id, user_id)
-        
+        # Xóa tất cả platform_post liên quan trước
+        await db.execute(
+            delete(PlatformPost).where(PlatformPost.social_account_id == account_id)
+        )
+        await db.commit()
+        account = await cls.get_social_account(db, account_id, user_id)
         if not account:
             return False
-        
-        db.delete(account)
+        await db.delete(account)
         await db.commit()
-        
         return True
     
     @staticmethod

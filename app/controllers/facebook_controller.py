@@ -152,7 +152,7 @@ async def get_social_account(
     return account
 
 
-@router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{account_id}")
 async def delete_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -161,6 +161,7 @@ async def delete_social_account(
     deleted = await FacebookService.delete_social_account(db, account_id, current_user.id)
     if not deleted:
         raise HTTPException(404, "Không tìm thấy tài khoản để xóa")
+    return {"message": "Xóa tài khoản thành công"}
 
 
 # ========================

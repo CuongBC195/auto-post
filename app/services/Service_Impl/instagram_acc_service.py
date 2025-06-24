@@ -130,7 +130,7 @@ class InstagramService:
                     }
                     if media_type == "PHOTO":
                         create_media_payload["image_url"] = image_urls[0]
-                        create_media_payload["media_type"] = "PHOTO"
+                        create_media_payload["media_type"] = "IMAGE"
                     elif media_type == "VIDEO":
                         create_media_payload["video_url"] = video_urls[0]
                         create_media_payload["media_type"] = "REELS"
