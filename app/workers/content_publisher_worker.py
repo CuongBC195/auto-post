@@ -9,7 +9,7 @@ from app.services.Service_Impl.instagram_acc_service import InstagramService
 from app.services.Service_Impl.youtube_acc_service import YouTubeService
 from zoneinfo import ZoneInfo
 import traceback
-CHECK_INTERVAL_SECONDS = 60  # quét mỗi phút
+CHECK_INTERVAL_SECONDS = 10  # quét mỗi phút
 
 async def _publish_platform_post(pp: PlatformPost, db):
     try:
@@ -24,7 +24,7 @@ async def _publish_platform_post(pp: PlatformPost, db):
         pp.status = "failed"
         pp.platform_specific_data = pp.platform_specific_data or {}
         pp.platform_specific_data["publish_error"] = str(e)
-        pp.updated_at = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        pp.updated_at = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
         await db.commit()
         await db.refresh(pp)
 

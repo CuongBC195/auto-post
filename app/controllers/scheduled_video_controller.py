@@ -8,7 +8,8 @@ from app.services.Service_Impl.scheduled_video_service import schedule_platform_
 from datetime import datetime
 from typing import Optional, List, Dict, Union
 import traceback
-from app.services.openai_service import OpenAIService
+from app.services.openai_service import AIService
+from app.utils.crypto import token_encryption
 router = APIRouter()
 from app.models.media_asset import MediaAsset
 from app.models.platform_post import PlatformPost
@@ -17,36 +18,81 @@ from app.models.youtube_metadata import YouTubeMetadata, YouTubeContentType
 from app.utils.supabase_client import get_client
 import json
 from app.models.social_account import SocialAccount
-from app.schemas.schedule_schema import PlatformPostResponse
+from app.schemas.schedule_schema import PlatformPostResponse, MediaAssetResponse, YouTubeMetadataResponse
 from sqlalchemy.future import select
+from sqlalchemy.orm import selectinload
 @router.post("/generate-preview")
 async def generate_preview(
-    prompt: str = Body(..., description="Prompt nội dung người dùng nhập"),
-    platform: str = Body(..., description="Nền tảng muốn đăng (facebook, instagram, youtube...)"),
-    platform_specific_data: Optional[dict] = Body(None, description="Dữ liệu đặc thù nền tảng (hashtag, call to action...)"),
-    brand_name: Optional[str] = Body(None, description="Tên thương hiệu"),
-    posting_purpose: Optional[str] = Body(None, description="Mục đích đăng bài"),
+    prompt: str = Body(...),
+    platform: str = Body(...),
+    generate_for: List[str] = Body(...),
+    platform_specific_data: Optional[dict] = Body(None),
+    brand_name: Optional[str] = Body(None),
+    posting_purpose: Optional[str] = Body(None),
+    ai_platform: str = Body("openai"),
     current_user=Depends(get_current_user)
 ):
-    """
-    Sinh nội dung từ prompt để người dùng xem trước. Không lưu vào DB.
-    """
     try:
-        user_prompt = current_user.custom_system_prompt if current_user.custom_system_prompt else None
+        user_prompt = current_user.custom_system_prompt or None
 
-        content = await OpenAIService.generate_content(
-            prompt=prompt,
-            platform=platform,
-            platform_specific_data=platform_specific_data,
-            brand_name=brand_name,
-            posting_purpose=posting_purpose,
-            custom_system_prompt=user_prompt
-        )
+        if ai_platform == "openai":
+            if not getattr(current_user, "openai_api_key", None):
+                raise HTTPException(400, "Bạn cần nhập OpenAI API key.")
+            user_api_key = token_encryption.decrypt(current_user.openai_api_key)
+        elif ai_platform == "gemini":
+            if not getattr(current_user, "gemini_api_key", None):
+                raise HTTPException(400, "Bạn cần nhập Gemini API key.")
+            user_api_key = token_encryption.decrypt(current_user.gemini_api_key)
+        else:
+            raise HTTPException(400, "ai_platform không hợp lệ. Chỉ hỗ trợ: openai, gemini")
 
-        return {"preview": content}
+        result = {}
+
+        if "short_video" in generate_for:
+            short_caption = await AIService.generate_content(
+                prompt=prompt,
+                platform=platform,
+                brand_name=brand_name,
+                posting_purpose=posting_purpose,
+                platform_specific_data={**(platform_specific_data or {}), "type": "short_video"},
+                custom_system_prompt=user_prompt,
+                ai_platform=ai_platform,
+                api_key=user_api_key
+            )
+            result["short_video"] = {"caption": short_caption}
+
+        if "long_video" in generate_for:
+            long_caption = await AIService.generate_content(
+                prompt=prompt,
+                platform=platform,
+                brand_name=brand_name,
+                posting_purpose=posting_purpose,
+                platform_specific_data={**(platform_specific_data or {}), "type": "long_video"},
+                custom_system_prompt=user_prompt,
+                ai_platform=ai_platform,
+                api_key=user_api_key
+            )
+            result["long_video"] = {"caption": long_caption}
+
+        if "youtube" in generate_for:
+            youtube_meta = await AIService.generate_content(
+                prompt=prompt,
+                platform="youtube",  # override tên platform
+                brand_name=brand_name,
+                posting_purpose=posting_purpose,
+                platform_specific_data={**(platform_specific_data or {}), "type": "youtube"},
+                custom_system_prompt=user_prompt,
+                ai_platform=ai_platform,
+                api_key=user_api_key
+            )
+            result["youtube"] = youtube_meta
+
+        return result
+
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(500, f"Lỗi khi sinh nội dung: {e}")
+
 
 
 BUCKET_NAME = "media"
@@ -80,44 +126,40 @@ async def upload_file_to_supabase(file: UploadFile, user_id: str):
 @router.post("/schedule-post")
 async def schedule_post(
     prompt: str = Form(...),
-    platform: str = Form(...),
     preview_content: str = Form(...),
-    social_account_id: str = Form(..., description="ID tài khoản mạng xã hội dùng để đăng bài"),
     scheduled_at: str = Form(...),
+    platform_specific_data: str = Form(...),
     media_files: Optional[List[UploadFile]] = File(None),
-    platform_specific_data: Optional[str] = Form(None),
     brand_name: Optional[str] = Form(None),
     posting_purpose: Optional[str] = Form(None),
     current_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     try:
+        # Parse danh sách bài đăng
         try:
-            scheduled_at = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
-            scheduled_at = scheduled_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+            data_list = json.loads(platform_specific_data)
+        except Exception:
+            raise HTTPException(400, "platform_specific_data phải là JSON array.")
+
+        # Parse preview_content 1 lần
+        try:
+            parsed_preview = json.loads(preview_content)
+        except Exception:
+            raise HTTPException(400, "preview_content phải là chuỗi JSON hợp lệ.")
+
+        # Parse thời gian
+        try:
+            scheduled_at_dt = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
+            scheduled_at_dt = scheduled_at_dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
         except Exception as dt_err:
-            raise HTTPException(status_code=400, detail=f"scheduled_at không hợp lệ: {dt_err}")
+            raise HTTPException(400, f"Lỗi định dạng thời gian: {dt_err}")
 
-        parsed_data = None
-        if platform_specific_data:
-            try:
-                parsed_data = json.loads(platform_specific_data)
-            except json.JSONDecodeError:
-                raise HTTPException(status_code=400, detail="platform_specific_data không phải là chuỗi JSON hợp lệ")
-
+        # Upload media 1 lần
         asset = None
         if media_files:
-            if platform.lower() == "youtube":
-                if len(media_files) != 1:
-                    raise HTTPException(status_code=400, detail="YouTube chỉ cho phép đăng một video duy nhất")
-                if media_files[0].content_type not in ALLOWED_VIDEO_TYPES:
-                    raise HTTPException(status_code=400, detail="YouTube yêu cầu file upload phải là video")
-
-            uploaded_urls = []
-            storage_paths = []
-            file_names = []
+            uploaded_urls, storage_paths, file_names = [], [], []
             file_type = "image"
-
             for file in media_files:
                 meta = await upload_file_to_supabase(file, current_user.id)
                 uploaded_urls.append(meta["public_url"])
@@ -140,82 +182,70 @@ async def schedule_post(
             )
             db.add(asset)
             await db.flush()
-        elif platform.lower() == "youtube":
-            raise HTTPException(status_code=400, detail="YouTube yêu cầu phải có đúng một video để đăng bài")
 
-        platform_post = PlatformPost(
-            social_account_id=social_account_id,
-            platform=platform,
-            platform_specific_data=parsed_data,
-            scheduled_at=scheduled_at,
-            generated_content=preview_content if platform.lower() != "youtube" else None,
-            status="ready"
-        )
-        db.add(platform_post)
-        await db.flush()
+        created_post_ids = []
 
-        if asset:
-            await db.execute(
-                platform_post_media_asset.insert().values(
-                    platform_post_id=platform_post.id,
-                    media_asset_id=asset.id
-                )
-            )
+        for data in data_list:
+            platform = data.get("platform")
+            social_account_id = data.get("social_account_id")
 
-        if platform.lower() == "youtube":
-            try:
-                generated_metadata = await OpenAIService.generate_content(
-                    prompt=prompt,
-                    platform=platform,
-                    platform_specific_data=parsed_data,
-                    brand_name=brand_name,
-                    posting_purpose=posting_purpose,
-                    custom_system_prompt=current_user.custom_system_prompt
-                )
+            if not platform or not social_account_id:
+                raise HTTPException(400, "platform hoặc social_account_id thiếu trong platform_specific_data.")
 
-                if not isinstance(generated_metadata, dict):
-                    generated_metadata = {
-                        "title": "Untitled",
-                        "description": preview_content,
-                        "tags": [],
-                        "privacy_status": "public",
-                        "content_type": "regular",
-                        "shorts_hashtags": []
-                    }
-
-                existing_metadata = await db.get(YouTubeMetadata, platform_post.id)
-                if not existing_metadata:
-                    db.add(YouTubeMetadata(
-                        platform_post_id=platform_post.id,
-                        title=generated_metadata.get("title", "Untitled"),
-                        description=generated_metadata.get("description", ""),
-                        tags=generated_metadata.get("tags", []),
-                        privacy_status=generated_metadata.get("privacy_status", "public"),
-                        content_type=YouTubeContentType(generated_metadata.get("content_type", "regular")),
-                        shorts_hashtags=generated_metadata.get("shorts_hashtags", [])
-                    ))
+            # Lấy nội dung phù hợp
+            if platform == "youtube":
+                generated_content = None  # nội dung riêng được lưu dưới dạng YouTubeMetadata
+            elif platform in ["instagram", "facebook", "tiktok"]:
+                type_ = data.get("type", "").lower()
+                if type_ in ["reels", "shorts"]:
+                    generated_content = parsed_preview.get("short_video", {}).get("caption")
                 else:
-                    existing_metadata.title = generated_metadata.get("title", "Untitled")
-                    existing_metadata.description = generated_metadata.get("description", "")
-                    existing_metadata.tags = generated_metadata.get("tags", [])
-                    existing_metadata.privacy_status = generated_metadata.get("privacy_status", "public")
-                    existing_metadata.content_type = YouTubeContentType(generated_metadata.get("content_type", "regular"))
-                    existing_metadata.shorts_hashtags = generated_metadata.get("shorts_hashtags", [])
-                    existing_metadata.updated_at = datetime.utcnow()
-            except Exception as youtube_error:
-                traceback.print_exc()
-                raise HTTPException(status_code=500, detail=f"Lỗi khi sinh metadata cho YouTube: {youtube_error}")
+                    generated_content = parsed_preview.get("long_video", {}).get("caption")
+            else:
+                generated_content = parsed_preview.get("long_video", {}).get("caption")
+
+            platform_post = PlatformPost(
+                social_account_id=social_account_id,
+                platform=platform,
+                scheduled_at=scheduled_at_dt,
+                platform_specific_data=data,
+                generated_content=generated_content,
+                status="ready"
+            )
+            db.add(platform_post)
+            await db.flush()
+            created_post_ids.append(platform_post.id)
+
+            if asset:
+                await db.execute(
+                    platform_post_media_asset.insert().values(
+                        platform_post_id=platform_post.id,
+                        media_asset_id=asset.id
+                    )
+                )
+
+            # Nếu là YouTube thì lưu metadata
+            if platform == "youtube":
+                youtube_data = parsed_preview.get("youtube", {})
+                db.add(YouTubeMetadata(
+                    platform_post_id=platform_post.id,
+                    title=youtube_data.get("title", "Untitled"),
+                    description=youtube_data.get("description", ""),
+                    tags=youtube_data.get("tags", []),
+                    privacy_status="public",
+                    content_type=YouTubeContentType("regular"),
+                    shorts_hashtags=[]
+                ))
 
         await db.commit()
-        return {
-            "message": "Đã đặt lịch thành công.",
-            "post_id": platform_post.id
-        }
+        return {"message": "Đã đặt lịch thành công", "post_ids": created_post_ids}
 
     except Exception as e:
         await db.rollback()
         traceback.print_exc()
-        raise HTTPException(500, f"Lỗi khi đặt lịch: {e}")
+        raise HTTPException(500, f"Lỗi đặt lịch: {e}")
+
+
 
 
 @router.get("/platform-posts", response_model=List[PlatformPostResponse])
@@ -229,33 +259,45 @@ async def get_platform_posts_by_user(
     Lấy danh sách platform_post theo user hiện tại.
     """
     try:
-        # Lấy tất cả social_account_id của user
         result = await db.execute(
             select(SocialAccount.id).where(SocialAccount.user_id == current_user.id)
         )
         social_account_ids = [row[0] for row in result.all()]
         if not social_account_ids:
             return []
-        # Lấy các platform_post liên quan
         result = await db.execute(
-            select(PlatformPost).where(PlatformPost.social_account_id.in_(social_account_ids)).order_by(PlatformPost.created_at.desc()).offset(skip).limit(limit)
+            select(PlatformPost)
+            .options(
+                selectinload(PlatformPost.media_assets),
+                selectinload(PlatformPost.youtube_metadata)
+            )
+            .where(PlatformPost.social_account_id.in_(social_account_ids))
+            .order_by(PlatformPost.created_at.desc())
+            .offset(skip).limit(limit)
         )
         posts = result.scalars().all()
-        # Map sang response schema, thêm post_id = id
-        response = [
-            PlatformPostResponse(
-                id=post.id,
-                post_id=post.id,  # map id sang post_id cho schema
-                social_account_id=post.social_account_id,
-                platform=post.platform,
-                status=post.status,
-                scheduled_at=post.scheduled_at,
-                generated_content=post.generated_content,
-                post_url=post.post_url,
-                created_at=post.created_at,
-                updated_at=post.updated_at
-            ) for post in posts
-        ]
+        response = []
+        for post in posts:
+            media_assets = [MediaAssetResponse.from_orm(asset) for asset in post.media_assets]
+            youtube_metadata = None
+            if post.platform == "youtube" and post.youtube_metadata:
+                youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
+            response.append(
+                PlatformPostResponse(
+                    id=post.id,
+                    post_id=post.id,
+                    social_account_id=post.social_account_id,
+                    platform=post.platform,
+                    status=post.status,
+                    scheduled_at=post.scheduled_at,
+                    generated_content=post.generated_content,
+                    post_url=post.post_url,
+                    created_at=post.created_at,
+                    updated_at=post.updated_at,
+                    media_assets=media_assets,
+                    youtube_metadata=youtube_metadata
+                )
+            )
         return response
     except Exception as e:
         traceback.print_exc()
@@ -279,26 +321,41 @@ async def get_published_platform_posts_by_user(
         if not social_account_ids:
             return []
         result = await db.execute(
-            select(PlatformPost).where(
+            select(PlatformPost)
+            .options(
+                selectinload(PlatformPost.media_assets),
+                selectinload(PlatformPost.youtube_metadata)
+            )
+            .where(
                 PlatformPost.social_account_id.in_(social_account_ids),
                 PlatformPost.status == 'published'
-            ).order_by(PlatformPost.created_at.desc()).offset(skip).limit(limit)
+            )
+            .order_by(PlatformPost.created_at.desc())
+            .offset(skip).limit(limit)
         )
         posts = result.scalars().all()
-        response = [
-            PlatformPostResponse(
-                id=post.id,
-                post_id=post.id,
-                social_account_id=post.social_account_id,
-                platform=post.platform,
-                status=post.status,
-                scheduled_at=post.scheduled_at,
-                generated_content=post.generated_content,
-                post_url=post.post_url,
-                created_at=post.created_at,
-                updated_at=post.updated_at
-            ) for post in posts
-        ]
+        response = []
+        for post in posts:
+            media_assets = [MediaAssetResponse.from_orm(asset) for asset in post.media_assets]
+            youtube_metadata = None
+            if post.platform == "youtube" and post.youtube_metadata:
+                youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
+            response.append(
+                PlatformPostResponse(
+                    id=post.id,
+                    post_id=post.id,
+                    social_account_id=post.social_account_id,
+                    platform=post.platform,
+                    status=post.status,
+                    scheduled_at=post.scheduled_at,
+                    generated_content=post.generated_content,
+                    post_url=post.post_url,
+                    created_at=post.created_at,
+                    updated_at=post.updated_at,
+                    media_assets=media_assets,
+                    youtube_metadata=youtube_metadata
+                )
+            )
         return response
     except Exception as e:
         traceback.print_exc()
@@ -322,68 +379,42 @@ async def get_unpublished_platform_posts_by_user(
         if not social_account_ids:
             return []
         result = await db.execute(
-            select(PlatformPost).where(
+            select(PlatformPost)
+            .options(
+                selectinload(PlatformPost.media_assets),
+                selectinload(PlatformPost.youtube_metadata)
+            )
+            .where(
                 PlatformPost.social_account_id.in_(social_account_ids),
                 PlatformPost.status != 'published'
-            ).order_by(PlatformPost.created_at.desc()).offset(skip).limit(limit)
+            )
+            .order_by(PlatformPost.created_at.desc())
+            .offset(skip).limit(limit)
         )
         posts = result.scalars().all()
-        response = [
-            PlatformPostResponse(
-                id=post.id,
-                post_id=post.id,
-                social_account_id=post.social_account_id,
-                platform=post.platform,
-                status=post.status,
-                scheduled_at=post.scheduled_at,
-                generated_content=post.generated_content,
-                post_url=post.post_url,
-                created_at=post.created_at,
-                updated_at=post.updated_at
-            ) for post in posts
-        ]
+        response = []
+        for post in posts:
+            media_assets = [MediaAssetResponse.from_orm(asset) for asset in post.media_assets]
+            youtube_metadata = None
+            if post.platform == "youtube" and post.youtube_metadata:
+                youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
+            response.append(
+                PlatformPostResponse(
+                    id=post.id,
+                    post_id=post.id,
+                    social_account_id=post.social_account_id,
+                    platform=post.platform,
+                    status=post.status,
+                    scheduled_at=post.scheduled_at,
+                    generated_content=post.generated_content,
+                    post_url=post.post_url,
+                    created_at=post.created_at,
+                    updated_at=post.updated_at,
+                    media_assets=media_assets,
+                    youtube_metadata=youtube_metadata
+                )
+            )
         return response
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(500, f"Lỗi khi lấy danh sách platform_post chưa đăng: {e}")
-
-
-
-
-# @router.post("/schedule", status_code=status.HTTP_201_CREATED)
-# async def schedule_post(
-#     body: dict = Body(...),
-#     db: AsyncSession = Depends(get_db),
-#     current_user = Depends(get_current_user)
-# ):
-#     """
-#     Đặt lịch đăng bài lên nền tảng.
-#     Body: {
-#         "media_asset_id": str,
-#         "social_account_id": str,
-#         "platform": str,
-#         "scheduled_at": str (ISO format),
-#         "platform_specific_data": dict
-#     }
-#     """
-#     try:
-#         scheduled_at = datetime.fromisoformat(body["scheduled_at"])
-#         platform_post = await schedule_platform_post(
-#             db=db,
-#             media_asset_id=body["media_asset_id"],
-#             social_account_id=body["social_account_id"],
-#             platform=body["platform"],
-#             scheduled_at=scheduled_at,
-#             platform_specific_data=body.get("platform_specific_data", {}),
-#             current_user_id=current_user.id
-#         )
-#         return {
-#             "platform_post_id": str(platform_post.id),
-#             "status": platform_post.status,
-#             "scheduled_at": platform_post.scheduled_at,
-#             "message": "Đã tạo lịch đăng bài thành công"
-#         }
-#     except ValueError as e:
-#         raise HTTPException(status_code=400, detail=str(e))
-#     except Exception as e:
-#         raise HTTPException(status_code=500, detail=f"Internal error: {e}")

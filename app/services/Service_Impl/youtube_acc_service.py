@@ -547,6 +547,13 @@ class YouTubeService(ISocialAccountService):
             description = platform_post.generated_content or ""
             tags = platform_post.platform_specific_data.get("tags", [])
             privacy_status = platform_post.platform_specific_data.get("privacy_status") or "public"
+        # Đảm bảo title không rỗng hoặc chỉ chứa khoảng trắng
+        if not title or not str(title).strip():
+            title = "Untitled"
+        # Thêm tag vào cuối title nếu có
+        if tags:
+            tag_str = " ".join(f"#{t}" for t in tags if t)
+            title = f"{title} {tag_str}" if tag_str else title
         # 7. Lấy file video từ media_asset
         # Giả sử url là file path local hoặc url public, cần tải về file tạm
         import tempfile, httpx

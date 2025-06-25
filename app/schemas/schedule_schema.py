@@ -18,6 +18,40 @@ class PostScheduleRequest(BaseModel):
     items: List[PlatformScheduleItem]
 
 
+class MediaAssetResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    storage_path: str
+    url: Optional[dict] = None
+    file_name: str
+    file_type: str
+    duration: Optional[int] = None
+    brand_name: Optional[str] = None
+    posting_purpose: Optional[str] = None
+    uploaded_at: datetime
+    updated_at: datetime
+    prompt_for_content: Optional[str] = None
+
+    class Config:
+        orm_mode = True
+
+
+class YouTubeMetadataResponse(BaseModel):
+    platform_post_id: UUID
+    content_type: str
+    title: str
+    description: Optional[str] = None
+    tags: Optional[List[str]] = None
+    privacy_status: str
+    shorts_hashtags: Optional[List[str]] = None
+    shorts_music: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True
+
+
 class PlatformPostResponse(BaseModel):
     id: UUID
     post_id: UUID
@@ -29,6 +63,8 @@ class PlatformPostResponse(BaseModel):
     post_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+    media_assets: List[MediaAssetResponse] = []
+    youtube_metadata: Optional[YouTubeMetadataResponse] = None
 
     class Config:
         orm_mode = True
