@@ -24,3 +24,4 @@ supabase
 pydantic[email]
 aiofiles
 google-generativeai
+boto3

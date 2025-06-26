@@ -8,6 +8,7 @@ from app.services.Service_Impl.scheduled_video_service import schedule_platform_
 from datetime import datetime
 from typing import Optional, List, Dict, Union
 import traceback
+import requests
 from app.services.openai_service import AIService
 from app.utils.crypto import token_encryption
 router = APIRouter()
@@ -21,6 +22,22 @@ from app.models.social_account import SocialAccount
 from app.schemas.schedule_schema import PlatformPostResponse, MediaAssetResponse, YouTubeMetadataResponse
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
+import boto3
+from boto3.s3.transfer import TransferConfig
+from botocore.exceptions import BotoCoreError, ClientError
+import io
+import os
+from botocore.exceptions import BotoCoreError, ClientError
+BUCKET_NAME = "media"
+ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-matroska"}
+import tempfile
+AWS_ACCESS_KEY_ID = "3AQ3SFZ5Z73UYRET37A4"
+AWS_SECRET_ACCESS_KEY = "vhnZzeiTjC0F66JBOggCKlazsjlSsvAnObUfLuOV"
+AWS_S3_ENDPOINT_URL = "https://s3.hn-1.cloud.cmctelecom.vn"
+AWS_REGION_NAME = "us-east-1"  # hoặc "ap-southeast-1", không quan trọng với CMC
+BUCKET_NAME = "dangbai"
+
 @router.post("/generate-preview")
 async def generate_preview(
     prompt: str = Body(...),
@@ -95,33 +112,66 @@ async def generate_preview(
 
 
 
-BUCKET_NAME = "media"
-ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
-ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-matroska"}
-
-# Upload file lên Supabase và trả metadata
-async def upload_file_to_supabase(file: UploadFile, user_id: str):
+async def upload_file_to_cms(file: UploadFile, user_id: str):
+    MAX_VIDEO_SIZE = 5 * 1024 * 1024 * 1024  # 5GB
     if file.content_type not in ALLOWED_IMAGE_TYPES.union(ALLOWED_VIDEO_TYPES):
         raise HTTPException(status_code=400, detail=f"Unsupported file type: {file.content_type}")
+
+    # Đọc dữ liệu file
+    raw_data = await file.read()
+
+    # Kiểm tra kích thước file nếu là video
+    if file.content_type in ALLOWED_VIDEO_TYPES and len(raw_data) > MAX_VIDEO_SIZE:
+        raise HTTPException(status_code=400, detail="Kích thước video vượt quá giới hạn 5GB.")
 
     ext = file.filename.split(".")[-1]
     new_filename = f"{uuid4()}.{ext}"
     storage_path = f"{user_id}/{new_filename}"
-    data = await file.read()
 
-    supabase = get_client()
+    s3 = boto3.client(
+        "s3",
+        aws_access_key_id=AWS_ACCESS_KEY_ID,
+        aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
+        region_name=AWS_REGION_NAME,
+        endpoint_url=AWS_S3_ENDPOINT_URL
+    )
+
     try:
-        supabase.storage.from_(BUCKET_NAME).upload(path=storage_path, file=data)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Upload failed: {e}")
+        # 1. Tạo presigned PUT URL
+        presigned_url = s3.generate_presigned_url(
+            ClientMethod="put_object",
+            Params={
+                "Bucket": BUCKET_NAME,
+                "Key": storage_path,
+                "ContentType": file.content_type
+            },
+            ExpiresIn=3600,
+            HttpMethod="PUT"
+        )
 
-    public_url = supabase.storage.from_(BUCKET_NAME).get_public_url(storage_path)
+        # 2. Gửi file lên bằng requests (bắt buộc có Content-Length)
+        headers = {
+            "Content-Type": file.content_type,
+            "Content-Length": str(len(raw_data))
+        }
+        response = requests.put(presigned_url, data=raw_data, headers=headers)
+
+        if not response.ok:
+            raise Exception(f"HTTP {response.status_code}: {response.text}")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to upload {storage_path}: {e}")
+
+    public_url = f"{AWS_S3_ENDPOINT_URL}/{BUCKET_NAME}/{storage_path}"
+
     return {
         "storage_path": storage_path,
         "public_url": public_url,
         "file_name": file.filename,
         "file_type": "video" if "video" in file.content_type else "image",
     }
+
+
 
 @router.post("/schedule-post")
 async def schedule_post(
@@ -136,32 +186,28 @@ async def schedule_post(
     db: AsyncSession = Depends(get_db)
 ):
     try:
-        # Parse danh sách bài đăng
         try:
             data_list = json.loads(platform_specific_data)
         except Exception:
             raise HTTPException(400, "platform_specific_data phải là JSON array.")
 
-        # Parse preview_content 1 lần
         try:
             parsed_preview = json.loads(preview_content)
         except Exception:
             raise HTTPException(400, "preview_content phải là chuỗi JSON hợp lệ.")
 
-        # Parse thời gian
         try:
             scheduled_at_dt = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
             scheduled_at_dt = scheduled_at_dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
         except Exception as dt_err:
             raise HTTPException(400, f"Lỗi định dạng thời gian: {dt_err}")
 
-        # Upload media 1 lần
         asset = None
         if media_files:
             uploaded_urls, storage_paths, file_names = [], [], []
             file_type = "image"
             for file in media_files:
-                meta = await upload_file_to_supabase(file, current_user.id)
+                meta = await upload_file_to_cms(file, current_user.id)
                 uploaded_urls.append(meta["public_url"])
                 storage_paths.append(meta["storage_path"])
                 file_names.append(meta["file_name"])
@@ -192,9 +238,8 @@ async def schedule_post(
             if not platform or not social_account_id:
                 raise HTTPException(400, "platform hoặc social_account_id thiếu trong platform_specific_data.")
 
-            # Lấy nội dung phù hợp
             if platform == "youtube":
-                generated_content = None  # nội dung riêng được lưu dưới dạng YouTubeMetadata
+                generated_content = None
             elif platform in ["instagram", "facebook", "tiktok"]:
                 type_ = data.get("type", "").lower()
                 if type_ in ["reels", "shorts"]:
@@ -224,12 +269,14 @@ async def schedule_post(
                     )
                 )
 
-            # Nếu là YouTube thì lưu metadata
             if platform == "youtube":
                 youtube_data = parsed_preview.get("youtube", {})
+                title = youtube_data.get("title", "Untitled")
+                if not title or not str(title).strip():
+                    title = "Untitled"
                 db.add(YouTubeMetadata(
                     platform_post_id=platform_post.id,
-                    title=youtube_data.get("title", "Untitled"),
+                    title=title,
                     description=youtube_data.get("description", ""),
                     tags=youtube_data.get("tags", []),
                     privacy_status="public",

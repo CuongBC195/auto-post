@@ -54,7 +54,7 @@ class AIService:
 
                 if post_format == "short_video":
                     system_prompt += (
-                        "\nHãy tạo nội dung phù hợp cho video ngắn (short video). "
+                        "\nHãy tạo nội dung phù hợp cho video ngắn (short video) cho nền tảng. "
                         "Mô tả cần thu hút, gọn gàng, gây ấn tượng trong vài giây đầu tiên. "
                         "Chỉ cần mô tả 1-2 dòng ngắn gọn."
                     )
@@ -65,7 +65,7 @@ class AIService:
                     )
                 elif post_format == "youtube":
                     system_prompt += (
-                        "\nHãy tạo tiêu đề hấp dẫn (title), phần mô tả chi tiết (description), và danh sách thẻ tag cho video YouTube. "
+                        "\nHãy tạo tiêu đề hấp dẫn (title), phần mô tả chi tiết (description), và danh sách thẻ tag cho video YouTube tiêu đề không được nhập quá 100 ký tự. "
                         "Trả kết quả về định dạng JSON:"
                         "\n{ \"title\": string, \"description\": string, \"tags\": string[] }"
                     )

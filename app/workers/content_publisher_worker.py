@@ -25,8 +25,12 @@ async def _publish_platform_post(pp: PlatformPost, db):
         pp.platform_specific_data = pp.platform_specific_data or {}
         pp.platform_specific_data["publish_error"] = str(e)
         pp.updated_at = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+        print("DEBUG: about to commit after exception in _publish_platform_post")
         await db.commit()
+        print("DEBUG: committed after exception in _publish_platform_post")
+        print("DEBUG: about to refresh pp after exception in _publish_platform_post")
         await db.refresh(pp)
+        print("DEBUG: refreshed pp after exception in _publish_platform_post")
 
 async def worker_loop():
     while True:
@@ -42,13 +46,20 @@ async def worker_loop():
                 to_publish = result.scalars().all()
                 for pp in to_publish:
                     await _publish_platform_post(pp, db)
+                print("DEBUG: about to commit in worker_loop")
                 await db.commit()
+                print("DEBUG: committed in worker_loop")
             except SQLAlchemyError as e:
                 print(f"SQLAlchemyError: {e}")
                 traceback.print_exc()
+                print("DEBUG: about to rollback in SQLAlchemyError")
                 await db.rollback()
+                print("DEBUG: rolled back in SQLAlchemyError")
             except Exception:
-                pass
+                traceback.print_exc()
+                print("DEBUG: about to rollback in Exception")
+                await db.rollback()
+                print("DEBUG: rolled back in Exception")
         await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 
 async def main() -> None:

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Union
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -22,7 +22,7 @@ class MediaAssetResponse(BaseModel):
     id: UUID
     user_id: UUID
     storage_path: str
-    url: Optional[dict] = None
+    url: Optional[Union[str, List[str]]] = None
     file_name: str
     file_type: str
     duration: Optional[int] = None
@@ -33,7 +33,7 @@ class MediaAssetResponse(BaseModel):
     prompt_for_content: Optional[str] = None
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 class YouTubeMetadataResponse(BaseModel):
@@ -49,7 +49,7 @@ class YouTubeMetadataResponse(BaseModel):
     updated_at: datetime
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 class PlatformPostResponse(BaseModel):
@@ -67,4 +67,4 @@ class PlatformPostResponse(BaseModel):
     youtube_metadata: Optional[YouTubeMetadataResponse] = None
 
     class Config:
-        orm_mode = True
+        from_attributes = True
