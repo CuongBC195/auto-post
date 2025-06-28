@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Body
 import uuid
 from app.database.database import get_db
-from app.services.Service_Impl.instagram_acc_service import InstagramService
-from app.middlewares.auth_middleware import get_current_user
+from app.services.instagram_acc_service import InstagramService
+from app.middlewares.subscription_middleware import check_active_subscription
 from sqlalchemy.ext.asyncio import AsyncSession
 import traceback
 
@@ -12,7 +12,7 @@ router = APIRouter()
 async def publish_platform_post_instagram(
     platform_post_id: uuid.UUID = Body(..., embed=True, description="ID của bản ghi platform_posts muốn đăng lên Instagram"),
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_user)
+    current_user = Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     """
     Đăng bài lên Instagram dựa trên bản ghi platform_posts.

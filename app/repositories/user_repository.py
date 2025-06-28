@@ -2,29 +2,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import Optional, List
 import uuid
+from sqlalchemy.orm import selectinload
 
 from app.models.user import User
 from app.dto.user_dto import UserCreate, UserUpdate
 from app.utils.security import hash_password
 
 
+
 class UserRepository:
-    """
-    Repository xử lý các thao tác CRUD cho đối tượng User.
-    """
+    """Repository xử lý các thao tác CRUD cho đối tượng User."""
     
     @staticmethod
     async def create(db: AsyncSession, data: UserCreate) -> User:
-        """
-        Tạo một người dùng mới.
-        
-        Args:
-            db: Database session
-            data: Dữ liệu tạo người dùng
-            
-        Returns:
-            Đối tượng User đã tạo
-        """
+        """Tạo một người dùng mới."""
         # Hash mật khẩu trước khi lưu
         hashed_password = hash_password(data.password)
         
@@ -32,7 +23,8 @@ class UserRepository:
         db_user = User(
             email=data.email,
             hashed_password=hashed_password,
-            full_name=data.full_name
+            full_name=data.full_name,
+            # Bỏ role_id, role có giá trị mặc định là 'user'
         )
         
         # Lưu vào database
@@ -54,7 +46,10 @@ class UserRepository:
         Returns:
             Đối tượng User hoặc None nếu không tìm thấy
         """
-        result = await db.execute(select(User).where(User.id == user_id))
+        result = await db.execute(
+            select(User)
+            .where(User.id == user_id)
+        )
         return result.scalars().first()
     
     @staticmethod
@@ -74,17 +69,7 @@ class UserRepository:
     
     @staticmethod
     async def update(db: AsyncSession, user_id: uuid.UUID, data: UserUpdate) -> Optional[User]:
-        """
-        Cập nhật thông tin người dùng.
-        
-        Args:
-            db: Database session
-            user_id: ID của người dùng
-            data: Dữ liệu cập nhật
-            
-        Returns:
-            Đối tượng User đã cập nhật hoặc None nếu không tìm thấy
-        """
+        """Cập nhật thông tin người dùng."""
         db_user = await UserRepository.get_by_id(db, user_id)
         
         if not db_user:
@@ -95,6 +80,9 @@ class UserRepository:
             db_user.full_name = data.full_name
         if data.custom_system_prompt is not None:
             db_user.custom_system_prompt = data.custom_system_prompt
+        if data.role is not None:
+            db_user.role = data.role
+            db_user.is_superuser = (data.role == 'admin')
         
         # Lưu thay đổi
         await db.commit()

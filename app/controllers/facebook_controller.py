@@ -10,17 +10,19 @@ import secrets
 
 from app.database.database import get_db
 from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
-from app.services.Service_Impl.facebook_acc_service import FacebookService
-from app.middlewares.auth_middleware import get_current_user
+from app.services.facebook_acc_service import FacebookService
+from app.middlewares.subscription_middleware import check_active_subscription
+
+from app.configs.settings import settings
 
 router = APIRouter()
 
 # ==========================
 #  🔧 Hằng số cấu hình OAuth
 # ==========================
-FACEBOOK_APP_ID = "3963514487236563"
-FACEBOOK_APP_SECRET = "f1a23f26f42ea49cb35d996b0177adac"
-REDIRECT_URI = "https://ed10-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
+FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
+REDIRECT_URI = "https://5938-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
@@ -34,7 +36,7 @@ FACEBOOK_SCOPE = ",".join([
 # 1. Khởi tạo liên kết Facebook
 # ==============================
 @router.get("/auth/facebook/init")
-async def initiate_facebook_auth(current_user=Depends(get_current_user)):
+async def initiate_facebook_auth(current_user=Depends(check_active_subscription(required_max_social_accounts=1))):
     """
     Trả về URL để frontend redirect đến Facebook OAuth. Nhúng user_id vào state (base64).
     """
@@ -46,13 +48,13 @@ async def initiate_facebook_auth(current_user=Depends(get_current_user)):
 
     auth_url = (
         f"https://www.facebook.com/v23.0/dialog/oauth?"
-        f"client_id={FACEBOOK_APP_ID}&redirect_uri={REDIRECT_URI}"
-        f"&scope={FACEBOOK_SCOPE}&state={state}"
+        f"client_id={FACEBOOK_APP_ID}"
+        f"&redirect_uri={REDIRECT_URI}"
+        f"&scope={FACEBOOK_SCOPE}"
+        f"&state={state}"
     )
 
     return {"auth_url": auth_url, "state": state}
-
-
 # ==========================
 # 2. Xử lý Facebook callback
 # ==========================
@@ -117,7 +119,7 @@ async def facebook_callback(
 @router.get("/accounts", response_model=List[FacebookResponse])
 async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     return await FacebookService.get_user_social_accounts(db, current_user.id)
 
@@ -125,7 +127,7 @@ async def get_social_accounts(
 @router.get("/accounts/facebook", response_model=List[FacebookResponse])
 async def get_facebook_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
     return [acc for acc in accounts if acc.platform == "facebook"]
@@ -134,7 +136,7 @@ async def get_facebook_accounts(
 @router.get("/accounts/instagram", response_model=List[FacebookResponse])
 async def get_instagram_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
     return [acc for acc in accounts if acc.platform == "instagram"]
@@ -144,7 +146,7 @@ async def get_instagram_accounts(
 async def get_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     account = await FacebookService.get_social_account(db, account_id, current_user.id)
     if not account:
@@ -156,7 +158,7 @@ async def get_social_account(
 async def delete_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     deleted = await FacebookService.delete_social_account(db, account_id, current_user.id)
     if not deleted:
@@ -171,7 +173,7 @@ async def delete_social_account(
 async def publish_platform_post(
     platform_post_id: UUID = Body(..., embed=True),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     from app.models.platform_post import PlatformPost
     from app.models.post import Post

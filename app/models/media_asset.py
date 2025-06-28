@@ -20,6 +20,7 @@ class MediaAsset(Base):
     url = Column(JSONB, nullable=True)  # URL hoặc danh sách URL công khai (lưu JSONB)
     file_name = Column(String, nullable=False)  # tên gốc của file (NOT NULL)
     file_type = Column(String, nullable=False)  # MIME type (NOT NULL in DB)
+    size_bytes = Column(Integer, nullable=True) # Kích thước file tính bằng bytes
     duration = Column(Integer, nullable=True)  # Thời lượng video (giây)
     brand_name = Column(String, nullable=True)  # Tên thương hiệu liên quan đến media
     posting_purpose = Column(Text, nullable=True)  # Mục đích đăng nội dung

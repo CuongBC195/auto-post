@@ -6,9 +6,9 @@ import os
 import tempfile
 from datetime import datetime
 from app.database.database import get_db
-from app.services.Service_Impl.youtube_acc_service import YouTubeService
+from app.services.youtube_acc_service import YouTubeService
 from app.exceptions.api_exceptions import BadRequestException, UnauthorizedException, NotFoundException
-from app.middlewares.auth_middleware import get_current_user
+from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
 from app.dto.response import SuccessResponse, ErrorResponse
 
@@ -19,7 +19,7 @@ router = APIRouter()
 @router.post("/connect", response_model=SuccessResponse)
 async def create_youtube_auth_url(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Tạo URL xác thực OAuth2 cho YouTube, truyền state là user_id.
@@ -78,7 +78,7 @@ async def upload_video_to_youtube(
     video_file: UploadFile = File(...),
     background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Upload video lên YouTube.
@@ -160,7 +160,7 @@ async def upload_video_to_youtube(
 @router.get("/accounts", response_model=SuccessResponse)
 async def get_youtube_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Lấy danh sách tài khoản YouTube của người dùng.
@@ -203,7 +203,7 @@ async def get_youtube_accounts(
 async def get_youtube_account_detail(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Lấy thông tin chi tiết một tài khoản YouTube.
@@ -257,7 +257,7 @@ async def get_youtube_account_detail(
 async def delete_youtube_account(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Xóa kết nối tài khoản YouTube.
@@ -287,7 +287,7 @@ async def delete_youtube_account(
 async def refresh_youtube_token(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Refresh token của tài khoản YouTube.
@@ -329,7 +329,7 @@ async def refresh_youtube_token(
 async def get_youtube_channel_info(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
 ):
     """
     Lấy thông tin chi tiết kênh YouTube từ API.

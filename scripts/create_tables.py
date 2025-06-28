@@ -17,7 +17,10 @@ from app.models import (
     SocialAccount, 
     platform_post_media_asset,
     PlatformPost, 
-    YouTubeMetadata
+    YouTubeMetadata,
+    permission,
+    user_role,
+    user_subscription
 )
 
 # ensure JSONB type works with SQLite fallback

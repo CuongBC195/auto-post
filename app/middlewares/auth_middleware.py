@@ -3,7 +3,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, List
 import uuid
 
 from app.database.database import get_db
@@ -15,16 +15,7 @@ from fastapi.security import HTTPBearer
 security = HTTPBearer()
 
 async def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    """
-    Tạo JWT access token.
-    
-    Args:
-        data: Dữ liệu cần encode trong token
-        expires_delta: Thời gian hết hạn (tùy chọn)
-        
-    Returns:
-        JWT token string
-    """
+    """Tạo JWT access token."""
     to_encode = data.copy()
     
     if expires_delta:
@@ -39,16 +30,7 @@ async def create_access_token(data: dict, expires_delta: Optional[timedelta] = N
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security), 
                            db: AsyncSession = Depends(get_db)) -> User:
-    """
-    Xác thực và lấy thông tin người dùng hiện tại từ token.
-    Args:
-        token: JWT token
-        db: Database session
-    Returns:
-        Đối tượng User đã xác thực
-    Raises:
-        HTTPException: Nếu token không hợp lệ hoặc người dùng không tồn tại
-    """
+    """Xác thực và lấy thông tin người dùng hiện tại từ token."""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Không thể xác thực thông tin đăng nhập",
@@ -89,22 +71,14 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 
 
 async def get_current_active_superuser(current_user: User = Depends(get_current_user)) -> User:
-    """
-    Kiểm tra xem người dùng hiện tại có phải là superuser hay không.
-    
-    Args:
-        current_user: Người dùng hiện tại
-        
-    Returns:
-        Đối tượng User nếu là superuser
-        
-    Raises:
-        HTTPException: Nếu người dùng không phải superuser
-    """
-    if not current_user.is_superuser:
+    """Kiểm tra xem người dùng hiện tại có phải là admin hay không."""
+    if current_user.role != 'admin':
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Bạn không có quyền truy cập chức năng này",
         )
     
     return current_user
+
+
+

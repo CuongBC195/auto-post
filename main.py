@@ -6,7 +6,6 @@ import traceback
 from app.configs.settings import settings
 from app.middlewares.error_handler import ErrorHandlerMiddleware
 from app.controllers.api_router import api_router
-from app.controllers.media_controller import router as media_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -42,8 +41,7 @@ app.add_middleware(
 app.add_middleware(ErrorHandlerMiddleware)
 
 # Đăng ký router API
-app.include_router(api_router, prefix="/api")
-app.include_router(media_router)
+app.include_router(api_router, prefix="/api/v1")
 
 @app.get("/")
 def root():

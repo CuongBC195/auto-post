@@ -25,7 +25,7 @@ from app.services.facebook_service import (
 )
 from sqlalchemy.exc import NoResultFound
 # Sử dụng hàm _extract_urls đã khai báo trong InstagramService để tái sử dụng logic tách URL JSON/list
-from app.services.Service_Impl.instagram_acc_service import InstagramService
+from app.services.instagram_acc_service import InstagramService
 from app.models.platform_post_media_asset import platform_post_media_asset
 
 
@@ -587,6 +587,28 @@ class FacebookService:
                     raise BadRequestException(f"Người dùng Facebook (ID: {fb_user_id_from_token}) không quản lý Page nào, hoặc User Token không có quyền 'pages_show_list' cho User này.")
 
                 print(f"Tìm thấy {len(pages_data['data'])} Facebook Pages. Đang lưu tất cả...")
+
+                # --- Kiểm tra giới hạn max_social_accounts ---
+                from app.repositories.subscription_repository import SubscriptionRepository
+                from sqlalchemy import func
+
+                user_subscription = await SubscriptionRepository.get_by_user_id(db, user_id)
+                if not user_subscription or not user_subscription.subscription_plan:
+                    raise BadRequestException("Không tìm thấy gói đăng ký của người dùng.")
+
+                subscription_plan = user_subscription.subscription_plan
+
+                # Đếm số tài khoản MXH hiện tại của người dùng
+                count_stmt = select(func.count(SocialAccount.id)).where(
+                    SocialAccount.user_id == user_id
+                )
+                current_social_accounts_count = (await db.execute(count_stmt)).scalar_one()
+
+                if current_social_accounts_count >= subscription_plan.max_social_accounts:
+                    raise BadRequestException(
+                        f"Bạn đã đạt giới hạn {subscription_plan.max_social_accounts} tài khoản mạng xã hội được kết nối của gói đăng ký."
+                    )
+                # --- Kết thúc kiểm tra giới hạn ---
 
                 # Bước 3: Lưu tất cả Pages và kiểm tra Instagram liên kết
                 for page_info in pages_data["data"]:

@@ -211,4 +211,4 @@ class InstagramService:
                 elif error_response:
                     raise HTTPException(status_code=400, detail=error_response)
                 else:
-                    raise HTTPException(status_code=400, detail=str(e)) 
+                    raise HTTPException(status_code=400, detail=str(e))
