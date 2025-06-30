@@ -4,8 +4,8 @@ import os
 import httpx
 from datetime import datetime
 from loguru import logger
-from app.services.Service_Impl.scheduled_video_service import ScheduledVideoService
-from app.services.Service_Impl.youtube_acc_service import YouTubeService
+from app.services.scheduled_video_service import ScheduledVideoService
+from app.services.youtube_acc_service import YouTubeService
 from app.database.database import async_session
 
 class ScheduledUploadTask:

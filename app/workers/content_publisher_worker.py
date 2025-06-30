@@ -4,9 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from app.database.database import async_session
 from app.models.platform_post import PlatformPost
-from app.services.Service_Impl.facebook_acc_service import FacebookService
-from app.services.Service_Impl.instagram_acc_service import InstagramService
-from app.services.Service_Impl.youtube_acc_service import YouTubeService
+from app.services.facebook_acc_service import FacebookService
+from app.services.instagram_acc_service import InstagramService
+from app.services.youtube_acc_service import YouTubeService
 from zoneinfo import ZoneInfo
 import traceback
 CHECK_INTERVAL_SECONDS = 10  # quét mỗi phút
