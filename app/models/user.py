@@ -21,7 +21,7 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     role = Column(String, nullable=False, default='user')  # 'user' or 'admin'
     is_superuser = Column(Boolean, default=False)
-    custom_system_prompt = Column(Text, nullable=True, default="Bạn là một chuyên gia sáng tạo nội dung cho video marketing và mạng xã hội. Bạn luôn viết nội dung súc tích, thu hút, dễ lan truyền (viral), độ dài phụ thuộc vào prompt được cung cấp (nhưng nếu prompt không nói gì thì bạn viết với độ dài bình thường nhé) và phù hợp từng nền tảng. Bạn sử dụng markdown để trình bày nội dung cho dễ đọc. tuyệt đối không trả ra nội dung thừa như bạn đúng rồi, tuyệt vời như cách bạn hỏi đáp đây là viết bài đăng lên mạng xã hội")  # Cho phép người dùng tùy chỉnh system prompt
+    custom_system_prompt = Column(Text, nullable=True, default="Bạn là một chuyên gia sáng tạo nội dung cho video marketing và mạng xã hội. Bạn luôn viết nội dung súc tích, thu hút, dễ lan truyền (viral), độ dài phụ thuộc vào prompt được cung cấp (nhưng nếu prompt không nói gì thì bạn viết với độ dài bình thường nhé) và phù hợp từng nền tảng. Bạn sử dụng markdown để trình bày nội dung cho dễ đọc. Không nên trả ra nội dung thừa như bạn đúng rồi, tuyệt vời như cách bạn hỏi đáp")  # Cho phép người dùng tùy chỉnh system prompt
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     gemini_api_key = Column(String, nullable=True)

@@ -4,6 +4,7 @@ from typing import Optional, Dict, Union, List
 from openai import AsyncOpenAI
 from app.configs.settings import settings
 import logging
+import re
 
 try:
     import google.generativeai as genai
@@ -41,12 +42,10 @@ class AIService:
                 "Bạn là chuyên gia viết nội dung cho video marketing và mạng xã hội. "
                 "Hãy viết bài đăng ngắn gọn, hấp dẫn, dễ lan truyền và phù hợp với từng nền tảng. "
                 "Có thể dùng emoji nếu phù hợp và trình bày bằng markdown. "
-                "Chỉ cung cấp nội dung bài đăng, không giải thích hoặc trả lời."
             )
             
             system_prompt = (
-                f"{custom_system_prompt.strip()}\n{default_prompt}"
-                if custom_system_prompt else default_prompt
+                custom_system_prompt.strip() if custom_system_prompt else default_prompt
             )
             # ==== Platform-specific Prompt Customization ====
             platform = platform or ""
@@ -54,39 +53,41 @@ class AIService:
 
             if platform in ["facebook-reels", "instagram-reels"]:
                 system_prompt += (
-                    "\nTạo nội dung hấp dẫn cho video ngắn dạng Reels. Mở đầu thật ấn tượng để thu hút người xem ngay trong vài giây đầu tiên. "
-                    "Sử dụng emoji phù hợp để tăng tính biểu cảm và thu hút sự chú ý."
+                    "\nViết một đoạn mô tả ngắn, trung lập cho video ngắn dạng Reels trên mạng xã hội. "
+                    "Nội dung nên tập trung chia sẻ thông tin hữu ích, phù hợp với cộng đồng, có thể sử dụng emoji nếu phù hợp để tăng tính biểu cảm. "
                 )
                 if brand_name:
-                    system_prompt += f"\n[Brand]: {brand_name.strip()}"
+                    system_prompt += f"\n[Thương hiệu]: {brand_name.strip()}"
                 if posting_purpose:
                     system_prompt += f"\n[Mục đích bài đăng]: {posting_purpose.strip()}"
                 if call_to_action:
-                    system_prompt += f"\nKết thúc bài bằng lời kêu gọi hành động: {call_to_action.strip()}"
+                    system_prompt += f"\nCó thể kết thúc bằng một lời nhắc nhẹ nhàng, không mang tính thương mại: {call_to_action.strip()}"
                 if hashtags:
-                    system_prompt += f"\nHashtags nên có: {' '.join(hashtags)}"
+                    system_prompt += f"\nHashtags liên quan: {' '.join(hashtags)}"
 
             elif platform in ["youtube"]:
+                # Prompt cho Gemini: trung tính, tránh từ khóa quảng cáo, ép buộc
                 system_prompt += (
-                    "\nTạo tiêu đề hấp dẫn (≤100 ký tự), mô tả chi tiết, và danh sách thẻ tags được sinh ra từ nội dung bài đăng cho video YouTube. "
-                    "Kết quả trả về theo định dạng JSON (chỉ trả ra kết quả JSON theo cấu trúc dưới):"
-                    "\n{ \"title\": string, \"description\": string, \"tags\": string[] }"
+                    "\nHãy viết một đoạn mô tả trung lập cho video YouTube. "
+                    "Đoạn mô tả gồm: tiêu đề (≤100 ký tự), mô tả chi tiết, và danh sách thẻ tags liên quan. "
+                    "Trả về kết quả ở định dạng JSON như sau (KHÔNG bọc trong bất kỳ key nào khác):\n"
+                    '{\n  "title": "Thông tin về thiết bị điện tử năm 2023",\n  "description": "Bài viết trình bày các đặc điểm, chức năng và ứng dụng của thiết bị điện tử này trong đời sống hiện đại.",\n  "tags": ["thiết bị điện tử", "thông tin", "năm 2023"]\n}'
+                    "\nMỗi trường phải có giá trị phù hợp, không để trống. Chỉ trả về JSON, không thêm giải thích nào khác."
                 )
 
             elif platform in ["facebook-page", "instagram-feed"]:
                 system_prompt += (
-                    "\nTạo caption hấp dẫn, thu hút phù hợp đăng bài viết thông thường, đăng ảnh. "
-                    "Có thể thêm emoji nếu phù hợp với thương hiệu."
+                    "\nViết một caption trung lập, chia sẻ thông tin hữu ích hoặc cảm hứng phù hợp đăng bài viết thông thường hoặc đăng ảnh trên mạng xã hội. "
+                    "Có thể sử dụng emoji nếu phù hợp với nội dung và thương hiệu. "
                 )
-
                 if brand_name:
-                    system_prompt += f"\n[Brand]: {brand_name.strip()}"
+                    system_prompt += f"\n[Thương hiệu]: {brand_name.strip()}"
                 if posting_purpose:
                     system_prompt += f"\n[Mục đích bài đăng]: {posting_purpose.strip()}"
                 if call_to_action:
-                    system_prompt += f"\nKết thúc bài bằng lời kêu gọi hành động: {call_to_action.strip()}"
+                    system_prompt += f"\nCó thể kết thúc bằng một lời nhắc nhẹ nhàng, không mang tính thương mại: {call_to_action.strip()}"
                 if hashtags:
-                    system_prompt += f"\nHashtags nên có: {' '.join(hashtags)}"
+                    system_prompt += f"\nHashtags liên quan: {' '.join(hashtags)}"
 
             full_prompt = f"{system_prompt}\n\n{prompt}"
 
@@ -94,28 +95,62 @@ class AIService:
             if ai_platform == "openai":
                 from openai import AsyncOpenAI
                 client = AsyncOpenAI(api_key=api_key)
+                # Function schema cho YouTube
+                youtube_function = {
+                    "name": "create_youtube_post",
+                    "description": "Sinh nội dung YouTube với title, description, tags",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "title": {
+                                "type": "string",
+                                "description": "Tiêu đề video YouTube (≤100 ký tự)"
+                            },
+                            "description": {
+                                "type": "string",
+                                "description": "Mô tả chi tiết cho video YouTube"
+                            },
+                            "tags": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Danh sách thẻ tags cho video YouTube"
+                            }
+                        },
+                        "required": ["title", "description", "tags"]
+                    }
+                }
                 messages = [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt}
                 ]
-                response = await client.chat.completions.create(
-                    model=model_openai,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens
-                )
-                content = response.choices[0].message.content.strip()
-
                 if platform == "youtube":
+                    response = await client.chat.completions.create(
+                        model=model_openai,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        functions=[youtube_function],
+                        function_call={"name": "create_youtube_post"}
+                    )
+                    # Lấy kết quả từ function_call
+                    func_args = response.choices[0].message.function_call.arguments
                     try:
-                        return json.loads(content)
-                    except json.JSONDecodeError:
+                        return json.loads(func_args)
+                    except Exception:
                         return {
                             "title": "",
-                            "description": content.description,
-                            "tags": content.tags
+                            "description": func_args,
+                            "tags": []
                         }
-                return content
+                else:
+                    response = await client.chat.completions.create(
+                        model=model_openai,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens
+                    )
+                    content = response.choices[0].message.content.strip()
+                    return content
 
             elif ai_platform == "gemini":
                 import google.generativeai as genai
@@ -129,7 +164,11 @@ class AIService:
 
                 if platform == "youtube":
                     full_prompt += (
-                        "\nTrả kết quả dưới dạng JSON với các trường: title, description, tags (array)."
+                        "\nViết một đoạn mô tả trung lập cho video YouTube về một thiết bị điện tử. "
+                        "Đoạn mô tả gồm: tiêu đề (≤100 ký tự), mô tả chi tiết, và danh sách thẻ tags liên quan. "
+                        "Trả về kết quả ở định dạng JSON như sau (KHÔNG bọc trong bất kỳ key nào khác):\n"
+                        '{\n  "title": "Thông tin về thiết bị điện tử năm 2023",\n  "description": "Bài viết trình bày các đặc điểm, chức năng và ứng dụng của thiết bị điện tử này trong đời sống hiện đại.",\n  "tags": ["thiết bị điện tử", "thông tin", "năm 2023"]\n}'
+                        "\nMỗi trường phải có giá trị phù hợp, không để trống. Chỉ trả về JSON, không thêm giải thích nào khác."
                     )
                     config["response_mime_type"] = "application/json"
 
@@ -141,12 +180,36 @@ class AIService:
 
                 chat = model_instance.start_chat(history=[])
                 response = chat.send_message(full_prompt)
-                content = response.text.strip()
+                # Xử lý lỗi an toàn Gemini
+                candidate = getattr(response, 'candidates', [None])[0]
+                finish_reason = getattr(candidate, 'finish_reason', None) if candidate else None
+                try:
+                    content = response.text.strip()
+                except Exception:
+                    return {
+                        "error": "Nội dung bị chặn bởi bộ lọc an toàn của Gemini hoặc không thể sinh nội dung phù hợp. Vui lòng thử lại với prompt khác hoặc kiểm tra nội dung."
+                    }
+                if finish_reason != "STOP":
+                    return {
+                        "error": "Nội dung bị chặn bởi bộ lọc an toàn của Gemini hoặc không thể sinh nội dung phù hợp. Vui lòng thử lại với prompt khác hoặc kiểm tra nội dung."
+                    }
 
                 if platform == "youtube":
                     try:
-                        return json.loads(content)
+                        data = json.loads(content)
+                        result = AIService.extract_youtube_json(data)
+                        if result:
+                            return result
                     except json.JSONDecodeError:
+                        match = re.search(r'\{[\s\S]*\}', content)
+                        if match:
+                            try:
+                                data = json.loads(match.group(0))
+                                result = AIService.extract_youtube_json(data)
+                                if result:
+                                    return result
+                            except Exception:
+                                pass
                         return {
                             "title": "Untitled",
                             "description": content,
@@ -160,3 +223,18 @@ class AIService:
         except Exception as e:
             logger.exception("Lỗi khi sinh nội dung AI")
             raise RuntimeError(f"Lỗi sinh nội dung AI: {str(e)}") from e
+
+    @staticmethod
+    def extract_youtube_json(obj):
+        if isinstance(obj, dict) and set(obj.keys()) >= {"title", "description", "tags"}:
+            return {
+                "title": obj["title"],
+                "description": obj["description"],
+                "tags": obj["tags"]
+            }
+        if isinstance(obj, dict):
+            for v in obj.values():
+                res = AIService.extract_youtube_json(v)
+                if res:
+                    return res
+        return None
