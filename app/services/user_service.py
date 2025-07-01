@@ -16,6 +16,12 @@ class UserService:
     
     @staticmethod
     async def register_user(db: AsyncSession, data: UserCreate) -> User:
+        # Lấy thông tin gói đăng ký đã chọn
+        subscription_plan = await db.get(Subscription, data.subscription_id)
+        if not subscription_plan:
+            # Xử lý rollback nếu cần, hoặc để transaction tự rollback
+            raise BadRequestException("Gói đăng ký không hợp lệ")
+        
         # 1. Tạo người dùng mới
         new_user = await UserRepository.create(db, data)
 
@@ -23,12 +29,6 @@ class UserService:
         from app.repositories.subscription_repository import SubscriptionRepository
         from app.dto.subscription_dto import SubscriptionCreate as UserSubscriptionCreate
         from datetime import datetime, timedelta
-
-        # Lấy thông tin gói đăng ký đã chọn
-        subscription_plan = await db.get(Subscription, data.subscription_id)
-        if not subscription_plan:
-            # Xử lý rollback nếu cần, hoặc để transaction tự rollback
-            raise BadRequestException("Gói đăng ký không hợp lệ")
 
         # Tính ngày hết hạn
         end_date = datetime.utcnow() + timedelta(days=subscription_plan.duration_days)

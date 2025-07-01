@@ -15,10 +15,10 @@ router = APIRouter()
 @router.post("/generate-review")
 async def generate_review_content(
     prompt: str = Body(..., embed=True),
-    platform: str = Body(..., embed=True),
-    generate_for: List[str] = Body(..., embed=True),
-    platform_specific_data: Optional[Dict] = Body(None, embed=True),
+    platform: List[str] = Body(..., embed=True),
+    hashtags: Optional[List[str]] = Body(None, embed=True),
     brand_name: Optional[str] = Body(None, embed=True),
+    call_to_action: Optional[str] = Body(None, embed=True),
     posting_purpose: Optional[str] = Body(None, embed=True),
     ai_platform: str = Body("gemini", embed=True),
     current_user=Depends(check_active_subscription(required_max_videos_per_day=1)),
@@ -31,11 +31,11 @@ async def generate_review_content(
         result = await ScheduledPostService.generate_preview_content(
             prompt=prompt,
             platform=platform,
-            generate_for=generate_for,
-            platform_specific_data=platform_specific_data,
+            hashtags=hashtags,
             brand_name=brand_name,
             posting_purpose=posting_purpose,
             ai_platform=ai_platform,
+            call_to_action=call_to_action,
             current_user_id=current_user.id,
             current_user_custom_prompt=current_user.custom_system_prompt,
             current_user_openai_api_key=current_user.openai_api_key,

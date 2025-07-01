@@ -30,19 +30,22 @@ class ScheduledPostService:
     @staticmethod
     async def generate_preview_content(
         prompt: str,
-        platform: str,
-        generate_for: List[str],
-        platform_specific_data: Optional[dict],
+        platform: List[str],
+        hashtags: Optional[List[str]],
         brand_name: Optional[str],
         posting_purpose: Optional[str],
         ai_platform: str,
+        call_to_action: Optional[str],
         current_user_id: str,
         current_user_custom_prompt: Optional[str],
         current_user_openai_api_key: Optional[str],
         current_user_gemini_api_key: Optional[str]
     ) -> Dict:
+
+        # Lấy custom system prompt nếu có
         user_prompt = current_user_custom_prompt or None
 
+        # Xác thực và giải mã API key
         if ai_platform == "openai":
             if not current_user_openai_api_key:
                 raise HTTPException(status_code=400, detail="Bạn cần nhập OpenAI API key.")
@@ -54,46 +57,34 @@ class ScheduledPostService:
         else:
             raise HTTPException(status_code=400, detail="ai_platform không hợp lệ. Chỉ hỗ trợ: openai, gemini")
 
+        supported_platforms = {
+            "facebook-reels": "facebook-reels",
+            "instagram-reels": "instagram-reels",
+            "facebook-page": "facebook-page",
+            "instagram-feed": "instagram-feed",
+            "youtube": "youtube"
+        }
+
         result = {}
 
-        if "short_video" in generate_for:
-            short_caption = await AIService.generate_content(
-                prompt=prompt,
-                platform=platform,
-                brand_name=brand_name,
-                posting_purpose=posting_purpose,
-                platform_specific_data={**(platform_specific_data or {}), "type": "short_video"},
-                custom_system_prompt=user_prompt,
-                ai_platform=ai_platform,
-                api_key=user_api_key
-            )
-            result["short_video"] = {"caption": short_caption}
+        for pf in platform:
+            mapped_platform = supported_platforms.get(pf)
+            if not mapped_platform:
+                continue 
 
-        if "long_video" in generate_for:
-            long_caption = await AIService.generate_content(
+            content = await AIService.generate_content(
                 prompt=prompt,
-                platform=platform,
+                platform=mapped_platform,
                 brand_name=brand_name,
                 posting_purpose=posting_purpose,
-                platform_specific_data={**(platform_specific_data or {}), "type": "long_video"},
+                call_to_action=call_to_action,
+                hashtags=hashtags,
                 custom_system_prompt=user_prompt,
                 ai_platform=ai_platform,
                 api_key=user_api_key
             )
-            result["long_video"] = {"caption": long_caption}
 
-        if "youtube" in generate_for:
-            youtube_meta = await AIService.generate_content(
-                prompt=prompt,
-                platform="youtube",
-                brand_name=brand_name,
-                posting_purpose=posting_purpose,
-                platform_specific_data={**(platform_specific_data or {}), "type": "youtube"},
-                custom_system_prompt=user_prompt,
-                ai_platform=ai_platform,
-                api_key=user_api_key
-            )
-            result["youtube"] = youtube_meta
+            result[mapped_platform] = {"content": content}
 
         return result
 
