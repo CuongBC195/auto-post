@@ -5,6 +5,7 @@ from openai import AsyncOpenAI
 from app.configs.settings import settings
 import logging
 import re
+from google.generativeai.types import HarmCategory, HarmBlockThreshold
 
 try:
     import google.generativeai as genai
@@ -14,7 +15,7 @@ except ImportError:
     GenerationConfig = None
 
 model_openai = "gpt-4o"
-model_gemini = "gemini-2.5-flash-preview-04-17"
+model_gemini = "gemini-2.5-flash"
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,6 @@ class AIService:
             default_prompt = (
                 "Bạn là chuyên gia viết nội dung cho video marketing và mạng xã hội. "
                 "Hãy viết bài đăng ngắn gọn, hấp dẫn, dễ lan truyền và phù hợp với từng nền tảng. "
-                "Có thể dùng emoji nếu phù hợp và trình bày bằng markdown. "
             )
             
             system_prompt = (
@@ -53,43 +53,39 @@ class AIService:
 
             if platform in ["facebook-reels", "instagram-reels"]:
                 system_prompt += (
-                    "\nViết một đoạn mô tả ngắn, trung lập cho video ngắn dạng Reels trên mạng xã hội. "
-                    "Nội dung nên tập trung chia sẻ thông tin hữu ích, phù hợp với cộng đồng, có thể sử dụng emoji nếu phù hợp để tăng tính biểu cảm. "
+                    "\nViết một đoạn mô tả, trung lập cho video ngắn dạng Reels trên mạng xã hội. "
+                    "Nội dung nên tập trung chia sẻ thông tin hữu ích, phù hợp với cộng đồng. "
                 )
                 if brand_name:
-                    system_prompt += f"\n[Thương hiệu]: {brand_name.strip()}"
+                    system_prompt += f"\nThương hiệu nên có: {brand_name.strip()}"
                 if posting_purpose:
-                    system_prompt += f"\n[Mục đích bài đăng]: {posting_purpose.strip()}"
+                    system_prompt += f"\nMục đích bài đăng: {posting_purpose.strip()}"
                 if call_to_action:
-                    system_prompt += f"\nCó thể kết thúc bằng một lời nhắc nhẹ nhàng, không mang tính thương mại: {call_to_action.strip()}"
+                    system_prompt += f"\nCó thể kết thúc bằng một lời kêu gọi: {call_to_action.strip()}"
                 if hashtags:
                     system_prompt += f"\nHashtags liên quan: {' '.join(hashtags)}"
 
             elif platform in ["youtube"]:
-                # Prompt cho Gemini: trung tính, tránh từ khóa quảng cáo, ép buộc
                 system_prompt += (
-                    "\nHãy viết một đoạn mô tả trung lập cho video YouTube. "
-                    "Đoạn mô tả gồm: tiêu đề (≤100 ký tự), mô tả chi tiết, và danh sách thẻ tags liên quan. "
                     "Trả về kết quả ở định dạng JSON như sau (KHÔNG bọc trong bất kỳ key nào khác):\n"
-                    '{\n  "title": "Thông tin về thiết bị điện tử năm 2023",\n  "description": "Bài viết trình bày các đặc điểm, chức năng và ứng dụng của thiết bị điện tử này trong đời sống hiện đại.",\n  "tags": ["thiết bị điện tử", "thông tin", "năm 2023"]\n}'
+                    '{\n  "title": "",\n  "description": "",\n  "tags": ["", ""]\n}'
                     "\nMỗi trường phải có giá trị phù hợp, không để trống. Chỉ trả về JSON, không thêm giải thích nào khác."
                 )
 
             elif platform in ["facebook-page", "instagram-feed"]:
                 system_prompt += (
                     "\nViết một caption trung lập, chia sẻ thông tin hữu ích hoặc cảm hứng phù hợp đăng bài viết thông thường hoặc đăng ảnh trên mạng xã hội. "
-                    "Có thể sử dụng emoji nếu phù hợp với nội dung và thương hiệu. "
                 )
                 if brand_name:
-                    system_prompt += f"\n[Thương hiệu]: {brand_name.strip()}"
+                    system_prompt += f"\nThương hiệu nên có: {brand_name.strip()}"
                 if posting_purpose:
-                    system_prompt += f"\n[Mục đích bài đăng]: {posting_purpose.strip()}"
+                    system_prompt += f"\nMục đích bài đăng: {posting_purpose.strip()}"
                 if call_to_action:
-                    system_prompt += f"\nCó thể kết thúc bằng một lời nhắc nhẹ nhàng, không mang tính thương mại: {call_to_action.strip()}"
+                    system_prompt += f"\nCó thể kết thúc bằng một lời kêu gọi: {call_to_action.strip()}"
                 if hashtags:
                     system_prompt += f"\nHashtags liên quan: {' '.join(hashtags)}"
-
-            full_prompt = f"{system_prompt}\n\n{prompt}"
+            full_prompt = ""
+            full_prompt = f"{system_prompt}\n\nĐây là prompt bạn cần trả lời: {prompt}"
 
             # ==== AI Platform Handling ====
             if ai_platform == "openai":
@@ -164,14 +160,12 @@ class AIService:
 
                 if platform == "youtube":
                     full_prompt += (
-                        "\nViết một đoạn mô tả trung lập cho video YouTube về một thiết bị điện tử. "
-                        "Đoạn mô tả gồm: tiêu đề (≤100 ký tự), mô tả chi tiết, và danh sách thẻ tags liên quan. "
                         "Trả về kết quả ở định dạng JSON như sau (KHÔNG bọc trong bất kỳ key nào khác):\n"
-                        '{\n  "title": "Thông tin về thiết bị điện tử năm 2023",\n  "description": "Bài viết trình bày các đặc điểm, chức năng và ứng dụng của thiết bị điện tử này trong đời sống hiện đại.",\n  "tags": ["thiết bị điện tử", "thông tin", "năm 2023"]\n}'
+                        '{\n  "title": "",\n  "description": "",\n  "tags": ["", ""]\n}'
                         "\nMỗi trường phải có giá trị phù hợp, không để trống. Chỉ trả về JSON, không thêm giải thích nào khác."
                     )
                     config["response_mime_type"] = "application/json"
-
+                
                 gemini_config = GenerationConfig(**config)
                 model_instance = genai.GenerativeModel(
                     model_name=model_gemini,
@@ -180,16 +174,9 @@ class AIService:
 
                 chat = model_instance.start_chat(history=[])
                 response = chat.send_message(full_prompt)
-                # Xử lý lỗi an toàn Gemini
-                candidate = getattr(response, 'candidates', [None])[0]
-                finish_reason = getattr(candidate, 'finish_reason', None) if candidate else None
                 try:
                     content = response.text.strip()
                 except Exception:
-                    return {
-                        "error": "Nội dung bị chặn bởi bộ lọc an toàn của Gemini hoặc không thể sinh nội dung phù hợp. Vui lòng thử lại với prompt khác hoặc kiểm tra nội dung."
-                    }
-                if finish_reason != "STOP":
                     return {
                         "error": "Nội dung bị chặn bởi bộ lọc an toàn của Gemini hoặc không thể sinh nội dung phù hợp. Vui lòng thử lại với prompt khác hoặc kiểm tra nội dung."
                     }

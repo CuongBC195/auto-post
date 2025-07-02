@@ -192,15 +192,17 @@ class ScheduledPostService:
             if not platform or not social_account_id:
                 raise HTTPException(status_code=400, detail="Mỗi item trong platform_specific_data phải chứa 'platform' và 'social_account_id'.")
 
-            generated_content = None
+            generated_content = ""
             if platform == "youtube":
-                generated_content = None
-            else:
-                type_ = data.get("type", "").lower()
-                if type_ in ["reels", "shorts"]:
-                    generated_content = parsed_preview.get("short_video", {}).get("caption")
-                else:
-                    generated_content = parsed_preview.get("long_video", {}).get("caption")
+                generated_content = parsed_preview.get("youtube", {}).get("content")
+            elif platform == "facebook-reels":
+                generated_content = parsed_preview.get("facebook_reels", {}).get("content")
+            elif platform == "instagram-reels":
+                generated_content = parsed_preview.get("instagram_reels", {}).get("content")
+            elif platform == "facebook-page":
+                generated_content = parsed_preview.get("facebook_page", {}).get("content")
+            elif platform == "instagram-feed":
+                generated_content = parsed_preview.get("instagram_feed", {}).get("content")
 
             platform_post = await PlatformPostRepository.create_platform_post(db, {
                 "social_account_id": social_account_id,
@@ -216,7 +218,7 @@ class ScheduledPostService:
                 await PlatformPostRepository.link_platform_post_with_media_asset(db, platform_post.id, asset.id)
 
             if platform == "youtube":
-                youtube_data = parsed_preview.get("youtube", {})
+                youtube_data = parsed_preview.get("youtube", {}).get("content")
                 title = youtube_data.get("title", "Untitled")
                 if not title or not str(title).strip():
                     title = "Untitled"

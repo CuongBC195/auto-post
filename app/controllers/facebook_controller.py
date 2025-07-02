@@ -22,7 +22,7 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://5938-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://14f0-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
