@@ -15,7 +15,7 @@ router = APIRouter()
 @router.post("/generate-review")
 async def generate_review_content(
     prompt: str = Body(..., embed=True),
-    platform: List[str] = Body(..., embed=True),
+    platform_type: List[str] = Body(..., embed=True),
     hashtags: Optional[List[str]] = Body(None, embed=True),
     brand_name: Optional[str] = Body(None, embed=True),
     call_to_action: Optional[str] = Body(None, embed=True),
@@ -30,7 +30,7 @@ async def generate_review_content(
     try:
         result = await ScheduledPostService.generate_preview_content(
             prompt=prompt,
-            platform=platform,
+            platform_type=platform_type,
             hashtags=hashtags,
             brand_name=brand_name,
             posting_purpose=posting_purpose,

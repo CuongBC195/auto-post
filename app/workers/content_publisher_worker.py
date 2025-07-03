@@ -13,13 +13,9 @@ CHECK_INTERVAL_SECONDS = 10  # quét mỗi phút
 
 async def _publish_platform_post(pp: PlatformPost, db):
     try:
-        if pp.platform == "facebook-reels":
+        if pp.platform == "facebook":
             await FacebookService.publish_platform_post(db, str(pp.id))
-        elif pp.platform == "facebook-page":
-            await FacebookService.publish_platform_post(db, str(pp.id))
-        elif pp.platform == "instagram-reels":
-            await InstagramService.publish_platform_post(db, str(pp.id))
-        elif pp.platform == "instagram-feed":
+        elif pp.platform == "instagram":
             await InstagramService.publish_platform_post(db, str(pp.id))
         elif pp.platform == "youtube":
             await YouTubeService.publish_platform_post(db, str(pp.id))

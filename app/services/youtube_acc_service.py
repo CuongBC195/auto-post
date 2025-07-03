@@ -38,7 +38,7 @@ class YouTubeService(ISocialAccountService):
     # Configuration
     YOUTUBE_CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID")
     YOUTUBE_CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET")
-    YOUTUBE_REDIRECT_URI = "http://localhost:8000/api/v1/youtube/oauth/callback"
+    YOUTUBE_REDIRECT_URI = "https://autodangbai.doiquanai.vn/api/v1/youtube/oauth/callback"
     YOUTUBE_SCOPES = [
         'https://www.googleapis.com/auth/youtube.upload',
         'https://www.googleapis.com/auth/youtube.readonly'
@@ -464,9 +464,9 @@ class YouTubeService(ISocialAccountService):
             tags = metadata.tags or []
             privacy_status = metadata.privacy_status or "public"
         else:
-            title = platform_post.platform_specific_data.get("title") or "Untitled"
-            description = platform_post.generated_content or ""
-            tags = platform_post.platform_specific_data.get("tags", [])
+            title = platform_post.generated_content.get("title") or "Untitled"
+            description = platform_post.generated_content.get("description") or ""
+            tags = platform_post.generated_content.get("tags", [])
             privacy_status = platform_post.platform_specific_data.get("privacy_status") or "public"
 
         if not title or not str(title).strip():

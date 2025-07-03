@@ -40,7 +40,7 @@ class AIService:
 
             # ==== System Prompt Setup ====
             default_prompt = (
-                "Bạn là chuyên gia viết nội dung cho video marketing và mạng xã hội. "
+                "Bạn là chuyên gia viết nội dung cho video và mạng xã hội. "
                 "Hãy viết bài đăng ngắn gọn, hấp dẫn, dễ lan truyền và phù hợp với từng nền tảng. "
             )
             
@@ -53,8 +53,7 @@ class AIService:
 
             if platform in ["facebook-reels", "instagram-reels"]:
                 system_prompt += (
-                    "\nViết một đoạn mô tả, trung lập cho video ngắn dạng Reels trên mạng xã hội. "
-                    "Nội dung nên tập trung chia sẻ thông tin hữu ích, phù hợp với cộng đồng. "
+                    "\nViết một đoạn mô tả, trung lập cho video ngắn dạng Reels trên mạng xã hội. Nội dung nên tập trung chia sẻ thông tin hữu ích, phù hợp với cộng đồng. "
                 )
                 if brand_name:
                     system_prompt += f"\nThương hiệu nên có: {brand_name.strip()}"
@@ -63,7 +62,7 @@ class AIService:
                 if call_to_action:
                     system_prompt += f"\nCó thể kết thúc bằng một lời kêu gọi: {call_to_action.strip()}"
                 if hashtags:
-                    system_prompt += f"\nHashtags liên quan: {' '.join(hashtags)}"
+                    system_prompt += f"\nHashtags liên quan nên có: {' '.join(hashtags)}"
 
             elif platform in ["youtube"]:
                 system_prompt += (

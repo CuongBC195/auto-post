@@ -30,7 +30,7 @@ class ScheduledPostService:
     @staticmethod
     async def generate_preview_content(
         prompt: str,
-        platform: List[str],
+        platform_type: List[str],
         hashtags: Optional[List[str]],
         brand_name: Optional[str],
         posting_purpose: Optional[str],
@@ -67,7 +67,7 @@ class ScheduledPostService:
 
         result = {}
 
-        for pf in platform:
+        for pf in platform_type:
             mapped_platform = supported_platforms.get(pf)
             if not mapped_platform:
                 continue 
@@ -186,7 +186,13 @@ class ScheduledPostService:
         created_post_ids = []
 
         for data in data_list:
-            platform = data.get("platform")
+            platform_type = data.get("platform_type")
+            if platform_type == "facebook-reels" or platform_type == "facebook-page":
+                platform = "facebook"
+            elif platform_type == "instagram-reels" or platform_type == "instagram-feed":
+                platform = "instagram"
+            else:
+                platform = "youtube"
             social_account_id = data.get("social_account_id")
 
             if not platform or not social_account_id:
@@ -194,15 +200,15 @@ class ScheduledPostService:
 
             generated_content = ""
             if platform == "youtube":
-                generated_content = parsed_preview.get("youtube", {}).get("content")
-            elif platform == "facebook-reels":
-                generated_content = parsed_preview.get("facebook_reels", {}).get("content")
-            elif platform == "instagram-reels":
-                generated_content = parsed_preview.get("instagram_reels", {}).get("content")
-            elif platform == "facebook-page":
-                generated_content = parsed_preview.get("facebook_page", {}).get("content")
-            elif platform == "instagram-feed":
-                generated_content = parsed_preview.get("instagram_feed", {}).get("content")
+                generated_content = parsed_preview.get("youtube", {}).get("content").get("description", "")
+            elif platform == "facebook" and platform_type == "facebook-reels":
+                generated_content = parsed_preview.get("facebook-reels", {}).get("content")
+            elif platform == "instagram" and platform_type == "instagram-reels":
+                generated_content = parsed_preview.get("instagram-reels", {}).get("content")
+            elif platform == "facebook" and platform_type == "facebook-page":
+                generated_content = parsed_preview.get("facebook-page", {}).get("content")
+            elif platform == "instagram" and platform_type == "instagram-feed":
+                generated_content = parsed_preview.get("instagram-feed", {}).get("content")
 
             platform_post = await PlatformPostRepository.create_platform_post(db, {
                 "social_account_id": social_account_id,

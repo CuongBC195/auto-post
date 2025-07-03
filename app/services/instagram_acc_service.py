@@ -88,9 +88,20 @@ class InstagramService:
 
         # 8. Lấy định dạng post đặc thù từ platform_specific_data
         platform_specific_data = platform_post.platform_specific_data or {}
-        media_type = platform_specific_data.get("type", "PHOTO").upper()  # "PHOTO", "VIDEO", "REELS", "CAROUSEL"
-        if media_type != "CAROUSEL" and (len(image_urls) + len(video_urls) > 1):
-            media_type = "CAROUSEL"
+        platform_type = platform_specific_data.get("platform_type", "").strip().lower()  # ví dụ: "instagram-reels", "instagram-feed"
+
+        total_media = len(image_urls) + len(video_urls)
+
+        if platform_type == "instagram-reels":
+            media_type = "REELS"
+        elif platform_type == "instagram-feed":
+            if total_media > 1:
+                media_type = "CAROUSEL"  # override nếu người dùng chọn instagram-feed nhưng nhiều ảnh
+            elif image_urls:
+                media_type = "PHOTO"
+            else:
+                raise BadRequestException("Không có ảnh nào để đăng Instagram Feed.")
+
 
         # 9. Đăng bài lên Instagram
         timeout_config = httpx.Timeout(60.0, connect=10.0, read=50.0, write=50.0)
