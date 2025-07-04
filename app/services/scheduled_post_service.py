@@ -249,18 +249,11 @@ class ScheduledPostService:
         limit: int = 100,
         status_filter: Optional[str] = None
     ) -> List[PlatformPostResponse]:
-        result = await db.execute(
-            select(SocialAccount.id).where(SocialAccount.user_id == current_user_id)
-        )
-        social_account_ids = [row[0] for row in result.all()]
-        if not social_account_ids:
-            return []
-
         query = select(PlatformPost).options(
             selectinload(PlatformPost.media_assets),
             selectinload(PlatformPost.youtube_metadata)
         ).where(
-            PlatformPost.social_account_id.in_(social_account_ids)
+            PlatformPost.user_id == current_user_id
         )
 
         if status_filter:
@@ -280,17 +273,10 @@ class ScheduledPostService:
             if post.platform == "youtube" and post.youtube_metadata:
                 youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
             
-            # Lấy post_id từ media_assets nếu có
-            post_id = None
-            if post.media_assets:
-                # Giả sử post_id được lưu trong media_asset đầu tiên, hoặc cần logic khác để xác định
-                # Ở đây ta dùng tạm id của platform_post làm post_id để response không lỗi
-                post_id = post.id 
-
             response.append(
                 PlatformPostResponse(
                     id=post.id,
-                    post_id=post_id, # Sử dụng post_id đã lấy được
+                    user_id=post.user_id,
                     social_account_id=post.social_account_id,
                     platform=post.platform,
                     status=post.status,

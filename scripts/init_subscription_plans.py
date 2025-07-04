@@ -69,4 +69,7 @@ async def main():
     await init_subscription_plans()
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform.startswith("win"):
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(main())

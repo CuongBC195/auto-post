@@ -19,6 +19,7 @@ class PlatformPost(Base):
     __tablename__ = "platform_posts"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     social_account_id = Column(UUID(as_uuid=True), ForeignKey("social_accounts.id", ondelete="CASCADE"), nullable=False)
     platform = Column(String, nullable=False)  # 'facebook', 'instagram', 'threads', 'youtube'
     platform_post_id = Column(String, nullable=True)  # ID của bài đăng trên nền tảng

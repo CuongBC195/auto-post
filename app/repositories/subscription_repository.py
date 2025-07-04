@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.user_subscription import UserSubscription
 from app.models.subscription import Subscription
-from app.dto.subscription_dto import SubscriptionCreate, SubscriptionUpdate
+from app.dto.subscription_dto import SubscriptionCreate, SubscriptionUpdate, SubscriptionPlanCreate, SubscriptionPlanUpdate
 
 
 class SubscriptionRepository:
@@ -56,7 +56,10 @@ class SubscriptionRepository:
         """
         result = await db.execute(
             select(UserSubscription)
-            .options(selectinload(UserSubscription.subscription_plan))
+            .options(
+                selectinload(UserSubscription.subscription_plan),
+                selectinload(UserSubscription.user)
+            )
             .where(UserSubscription.id == user_subscription_id)
         )
         return result.scalars().first()
@@ -75,7 +78,10 @@ class SubscriptionRepository:
         """
         result = await db.execute(
             select(UserSubscription)
-            .options(selectinload(UserSubscription.subscription_plan))
+            .options(
+                selectinload(UserSubscription.subscription_plan),
+                selectinload(UserSubscription.user)
+            )
             .where(UserSubscription.user_id == user_id)
         )
         return result.scalars().first()
@@ -84,6 +90,7 @@ class SubscriptionRepository:
     async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[UserSubscription]:
         """
         Lấy danh sách gói đăng ký người dùng với phân trang.
+        Bao gồm thông tin chi tiết về người dùng và gói đăng ký.
         
         Args:
             db: Database session
@@ -91,11 +98,14 @@ class SubscriptionRepository:
             limit: Số lượng bản ghi tối đa
             
         Returns:
-            Danh sách các đối tượng UserSubscription
+            Danh sách các đối tượng UserSubscription với thông tin liên quan
         """
         result = await db.execute(
             select(UserSubscription)
-            .options(selectinload(UserSubscription.subscription_plan))
+            .options(
+                selectinload(UserSubscription.subscription_plan),
+                selectinload(UserSubscription.user)
+            )
             .offset(skip).limit(limit)
         )
         return result.scalars().all()
@@ -172,6 +182,109 @@ class SubscriptionRepository:
             .offset(skip).limit(limit)
         )
         return result.scalars().all()
+    
+    @staticmethod
+    async def get_plan_by_id(db: AsyncSession, plan_id: uuid.UUID) -> Optional[Subscription]:
+        """
+        Lấy thông tin gói cước bằng ID.
+        
+        Args:
+            db: Database session
+            plan_id: ID của gói cước
+            
+        Returns:
+            Đối tượng Subscription hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(
+            select(Subscription)
+            .where(Subscription.id == plan_id)
+        )
+        return result.scalars().first()
+    
+    @staticmethod
+    async def create_plan(db: AsyncSession, data: SubscriptionPlanCreate) -> Subscription:
+        """
+        Tạo một gói cước mới.
+        
+        Args:
+            db: Database session
+            data: Dữ liệu tạo gói cước
+            
+        Returns:
+            Đối tượng Subscription đã tạo
+        """
+        # Tạo đối tượng Subscription
+        db_plan = Subscription(
+            name=data.name,
+            description=data.description,
+            price=data.price,
+            duration_days=data.duration_days,
+            max_videos_per_day=data.max_videos_per_day,
+            max_scheduled_days=data.max_scheduled_days,
+            max_stored_videos=data.max_stored_videos,
+            storage_limit_gb=data.storage_limit_gb,
+            max_social_accounts=data.max_social_accounts,
+            ai_content_generation=data.ai_content_generation,
+            is_active=data.is_active
+        )
+        
+        # Lưu vào database
+        db.add(db_plan)
+        await db.commit()
+        await db.refresh(db_plan)
+        
+        return db_plan
+    
+    @staticmethod
+    async def update_plan(db: AsyncSession, plan_id: uuid.UUID, data: SubscriptionPlanUpdate) -> Optional[Subscription]:
+        """
+        Cập nhật thông tin gói cước.
+        
+        Args:
+            db: Database session
+            plan_id: ID của gói cước
+            data: Dữ liệu cập nhật
+            
+        Returns:
+            Đối tượng Subscription đã cập nhật hoặc None nếu không tìm thấy
+        """
+        db_plan = await SubscriptionRepository.get_plan_by_id(db, plan_id)
+        
+        if not db_plan:
+            return None
+        
+        # Cập nhật các trường
+        update_data = data.dict(exclude_unset=True)
+        for key, value in update_data.items():
+            setattr(db_plan, key, value)
+        
+        # Lưu thay đổi
+        await db.commit()
+        await db.refresh(db_plan)
+        
+        return db_plan
+    
+    @staticmethod
+    async def delete_plan(db: AsyncSession, plan_id: uuid.UUID) -> bool:
+        """
+        Xóa gói cước.
+        
+        Args:
+            db: Database session
+            plan_id: ID của gói cước
+            
+        Returns:
+            True nếu xóa thành công, False nếu không tìm thấy
+        """
+        db_plan = await SubscriptionRepository.get_plan_by_id(db, plan_id)
+        
+        if not db_plan:
+            return False
+        
+        await db.delete(db_plan)
+        await db.commit()
+        
+        return True
 
     @staticmethod
     async def get_user_subscription_by_id(db: AsyncSession, user_subscription_id: uuid.UUID) -> Optional[UserSubscription]:
@@ -187,7 +300,10 @@ class SubscriptionRepository:
         """
         result = await db.execute(
             select(UserSubscription)
-            .options(selectinload(UserSubscription.subscription_plan))
+            .options(
+                selectinload(UserSubscription.subscription_plan),
+                selectinload(UserSubscription.user)
+            )
             .where(UserSubscription.id == user_subscription_id)
         )
         return result.scalars().first()

@@ -20,7 +20,7 @@ class PlatformPostRepository:
         Đếm số lượng PlatformPost mà người dùng đã tạo trong ngày hôm nay.
         """
         count_posts_today_stmt = select(func.count(PlatformPost.id)).where(
-            PlatformPost.social_account_id.in_(select(SocialAccount.id).where(SocialAccount.user_id == user_id)),
+            PlatformPost.user_id == user_id,
             PlatformPost.created_at >= today_start
         )
         return (await db.execute(count_posts_today_stmt)).scalar_one()
