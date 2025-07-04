@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update, delete
 from datetime import datetime
 import uuid
 
@@ -55,3 +55,43 @@ class PlatformPostRepository:
         new_youtube_metadata = YouTubeMetadata(**youtube_metadata_data)
         db.add(new_youtube_metadata)
         return new_youtube_metadata
+        
+    @staticmethod
+    async def get_platform_post_by_id(db: AsyncSession, post_id: uuid.UUID, user_id: uuid.UUID) -> PlatformPost:
+        """
+        Lấy thông tin một PlatformPost theo ID và user_id.
+        """
+        query = select(PlatformPost).where(
+            PlatformPost.id == post_id,
+            PlatformPost.user_id == user_id
+        )
+        result = await db.execute(query)
+        return result.scalar_one_or_none()
+        
+    @staticmethod
+    async def update_platform_post(db: AsyncSession, post_id: uuid.UUID, user_id: uuid.UUID, update_data: dict) -> bool:
+        """
+        Cập nhật thông tin một PlatformPost.
+        Trả về True nếu cập nhật thành công, False nếu không tìm thấy bản ghi.
+        """
+        stmt = update(PlatformPost).where(
+            PlatformPost.id == post_id,
+            PlatformPost.user_id == user_id
+        ).values(**update_data)
+        
+        result = await db.execute(stmt)
+        return result.rowcount > 0
+        
+    @staticmethod
+    async def delete_platform_post(db: AsyncSession, post_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """
+        Xóa một PlatformPost.
+        Trả về True nếu xóa thành công, False nếu không tìm thấy bản ghi.
+        """
+        stmt = delete(PlatformPost).where(
+            PlatformPost.id == post_id,
+            PlatformPost.user_id == user_id
+        )
+        
+        result = await db.execute(stmt)
+        return result.rowcount > 0
