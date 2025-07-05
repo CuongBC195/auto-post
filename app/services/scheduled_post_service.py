@@ -297,6 +297,7 @@ class ScheduledPostService:
                     platform=post.platform,
                     status=post.status,
                     scheduled_at=post.scheduled_at,
+                    platform_type=post.platform_specific_data.get("platform_type", ""),
                     generated_content=post.generated_content,
                     post_url=post.post_url,
                     created_at=post.created_at,
