@@ -8,7 +8,7 @@ import traceback
 import uuid
 
 # Import models and repositories
-from app.models.youtube_metadata import YouTubeContentType
+from app.models.youtube_metadata import YouTubeContentType, YouTubeMetadata
 from app.repositories.subscription_repository import SubscriptionRepository
 from app.repositories.media_asset_repository import MediaAssetRepository
 from app.repositories.platform_post_repository import PlatformPostRepository
