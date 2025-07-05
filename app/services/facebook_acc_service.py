@@ -440,13 +440,19 @@ class FacebookService:
         )
         result_link = await db.execute(stmt_link)
         media_asset_id = result_link.scalar_one_or_none()
-        if not media_asset_id:
+        # Lấy platform_type để kiểm tra loại post
+        platform_specific_data = platform_post.platform_specific_data or {}
+        platform_type = platform_specific_data.get("platform_type", "").lower()
+        is_facebook_page = platform_type == "facebook-page"
+        if not media_asset_id and not is_facebook_page:
             raise BadRequestException("Không tìm thấy media asset liên kết.")
 
         # 3. Lấy media asset
-        media_asset = await db.get(MediaAsset, media_asset_id)
-        if not media_asset:
-            raise BadRequestException("Không tìm thấy media asset.")
+        media_asset = None
+        if media_asset_id:
+            media_asset = await db.get(MediaAsset, media_asset_id)
+            if not media_asset:
+                raise BadRequestException("Không tìm thấy media asset.")
 
         # 4. Lấy thông tin social_account
         stmt_acc = select(SocialAccount).where(SocialAccount.id == platform_post.social_account_id)
@@ -462,10 +468,14 @@ class FacebookService:
         # 6. Lấy nội dung từ platform_post.generated_content
         content = platform_post.generated_content
 
-        # 7. Lấy url media từ media_asset
-        urls = InstagramService._extract_urls(media_asset.url)
-        image_urls = [u for u in urls if media_asset.file_type.startswith("image")]
-        video_urls = [u for u in urls if media_asset.file_type.startswith("video")]
+        # 7. Lấy url media từ media_asset (chỉ khi có media asset)
+        urls = []
+        image_urls = []
+        video_urls = []
+        if media_asset:
+            urls = InstagramService._extract_urls(media_asset.url)
+            image_urls = [u for u in urls if media_asset.file_type.startswith("image")]
+            video_urls = [u for u in urls if media_asset.file_type.startswith("video")]
 
         # 8. Lấy định dạng post đặc thù từ platform_specific_data
         platform_specific_data = platform_post.platform_specific_data or {}

@@ -88,7 +88,8 @@ async def schedule_post(
             platform_specific_data=platform_specific_data,
             media_files=media_files,
             brand_name=brand_name,
-            posting_purpose=posting_purpose
+            posting_purpose=posting_purpose,
+            publish_immediately=publish_immediately
         )
 
         # 2. Nếu yêu cầu đăng ngay, gọi service để đăng

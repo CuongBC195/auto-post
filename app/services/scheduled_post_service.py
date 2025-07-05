@@ -114,7 +114,8 @@ class ScheduledPostService:
         platform_specific_data: str,
         media_files: Optional[List[UploadFile]],
         brand_name: Optional[str],
-        posting_purpose: Optional[str]
+        posting_purpose: Optional[str],
+        publish_immediately
     ):
         # Lấy thông tin gói đăng ký của người dùng
         user_subscription = await SubscriptionRepository.get_by_user_id(db, current_user_id)
@@ -213,6 +214,16 @@ class ScheduledPostService:
 
             if not platform or not social_account_id:
                 raise HTTPException(status_code=400, detail="Mỗi item trong platform_specific_data phải chứa 'platform' và 'social_account_id'.")
+
+            # --- Kiểm tra media asset khi publish_immediately ---
+            if publish_immediately:
+                # Facebook Page KHÔNG cần media, các loại khác thì cần
+                is_facebook_page = (platform == "facebook" and platform_type == "facebook-page")
+                if not is_facebook_page and not asset:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Bắt buộc phải đính kèm ảnh hoặc video khi đăng ngay với nền tảng này."
+                    )
 
             generated_content = ""
             if platform == "youtube":
