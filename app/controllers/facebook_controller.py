@@ -148,10 +148,20 @@ async def get_social_account(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
-    account = await FacebookService.get_social_account(db, account_id, current_user.id)
-    if not account:
+    account_data = await FacebookService.get_social_account(db, account_id, current_user.id)
+    if not account_data:
         raise HTTPException(404, "Không tìm thấy tài khoản mạng xã hội")
-    return account
+    
+    # Trả về FacebookResponse với dữ liệu từ service
+    return FacebookResponse(
+        id=account_data["id"],
+        platform=account_data["platform"],
+        account_name=account_data["account_name"],
+        account_id=account_data["account_id"],
+        is_active=account_data["is_active"],
+        created_at=account_data["created_at"],
+        thumbnail=account_data["thumbnail"]
+    )
 
 
 @router.delete("/{account_id}")

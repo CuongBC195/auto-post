@@ -28,6 +28,7 @@ class FacebookResponse(BaseModel):
     account_id: str
     is_active: bool
     created_at: datetime  # Changed from str to datetime.datetime
+    thumbnail: Optional[str] = None  # URL của profile picture/thumbnail
     
     class Config:
         from_attributes = True

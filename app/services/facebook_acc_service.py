@@ -246,27 +246,55 @@ class FacebookService:
             raise BadRequestException(f"Không thể kết nối đến Facebook API: {str(e)}")
     
     @staticmethod
-    async def get_user_social_accounts(db: AsyncSession, user_id: uuid.UUID) -> list[SocialAccount]:
+    async def get_user_social_accounts(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
         """
-        Lấy danh sách tài khoản mạng xã hội của người dùng.
+        Lấy danh sách tất cả tài khoản mạng xã hội của người dùng kèm thumbnail.
         
         Args:
             db: Database session (AsyncSession)
             user_id: ID của người dùng
             
         Returns:
-            Danh sách các tài khoản mạng xã hội
+            Danh sách các dictionary chứa thông tin SocialAccount và thumbnail
         """
         stmt = select(SocialAccount).filter(SocialAccount.user_id == user_id)
         result = await db.execute(stmt)
         accounts = result.scalars().all()
         
-        return accounts
+        accounts_with_thumbnails = []
+        for account in accounts:
+            # Lấy thumbnail từ API của nền tảng tương ứng
+            thumbnail = None
+            try:
+                thumbnail = await FacebookService._get_account_thumbnail(
+                    account.platform,
+                    account.account_id,
+                    account.access_token
+                )
+            except Exception as e:
+                print(f"Lỗi khi lấy thumbnail cho {account.platform}: {e}")
+                thumbnail = None
+            
+            # Tạo dictionary với thông tin account và thumbnail
+            account_data = {
+                "id": account.id,
+                "user_id": account.user_id,
+                "platform": account.platform,
+                "account_name": account.account_name,
+                "account_id": account.account_id,
+                "is_active": account.is_active,
+                "created_at": account.created_at,
+                "updated_at": account.updated_at,
+                "thumbnail": thumbnail
+            }
+            accounts_with_thumbnails.append(account_data)
+        
+        return accounts_with_thumbnails
     
     @staticmethod
-    async def get_social_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> Optional[SocialAccount]:
+    async def get_social_account(db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> Optional[dict]:
         """
-        Lấy thông tin một tài khoản mạng xã hội cụ thể.
+        Lấy thông tin một tài khoản mạng xã hội cụ thể kèm thumbnail.
         
         Args:
             db: Database session (AsyncSession)
@@ -274,7 +302,7 @@ class FacebookService:
             user_id: ID của người dùng
             
         Returns:
-            Đối tượng SocialAccount hoặc None nếu không tìm thấy
+            Dictionary chứa thông tin SocialAccount và thumbnail hoặc None nếu không tìm thấy
         """
         stmt = select(SocialAccount).filter(
             SocialAccount.id == account_id,
@@ -283,7 +311,99 @@ class FacebookService:
         result = await db.execute(stmt)
         account = result.scalars().first()
         
-        return account
+        if not account:
+            return None
+        
+        # Lấy thumbnail từ API của nền tảng tương ứng
+        thumbnail = None
+        try:
+            thumbnail = await FacebookService._get_account_thumbnail(
+                account.platform,
+                account.account_id,
+                account.access_token
+            )
+        except Exception as e:
+            print(f"Lỗi khi lấy thumbnail cho {account.platform}: {e}")
+            thumbnail = None
+        
+        # Trả về dictionary với thông tin account và thumbnail
+        return {
+            "id": account.id,
+            "user_id": account.user_id,
+            "platform": account.platform,
+            "account_name": account.account_name,
+            "account_id": account.account_id,
+            "is_active": account.is_active,
+            "created_at": account.created_at,
+            "updated_at": account.updated_at,
+            "thumbnail": thumbnail
+        }
+
+    @staticmethod
+    async def _get_account_thumbnail(platform: str, account_id: str, access_token: str) -> Optional[str]:
+        """
+        Lấy thumbnail từ API của các nền tảng mạng xã hội
+        """
+        import httpx
+
+        try:
+            async with httpx.AsyncClient() as client:
+                if platform == "facebook":
+                    # Facebook API để lấy profile picture
+                    decrypted_token = token_encryption.decrypt(access_token)
+                    url = f"https://graph.facebook.com/v23.0/{account_id}"
+                    params = {
+                        "access_token": decrypted_token,
+                        "fields": "picture{url}"
+                    }
+                    response = await client.get(url, params=params)
+                    response.raise_for_status()
+                    data = response.json()
+
+                    if "picture" in data and "data" in data["picture"]:
+                        return data["picture"]["data"]["url"]
+
+                elif platform == "instagram":
+                    # Instagram API để lấy profile picture
+                    decrypted_token = token_encryption.decrypt(access_token)
+                    url = f"https://graph.facebook.com/v23.0/{account_id}"
+                    params = {
+                        "access_token": decrypted_token,
+                        "fields": "profile_picture_url"
+                    }
+                    response = await client.get(url, params=params)
+                    response.raise_for_status()
+                    data = response.json()
+
+                    if "profile_picture_url" in data:
+                        return data["profile_picture_url"]
+
+                elif platform == "youtube":
+                    # YouTube API để lấy thumbnail channel qua OAuth access token (ya29...)
+                    decrypted_token = token_encryption.decrypt(access_token)
+                    url = "https://www.googleapis.com/youtube/v3/channels"
+                    headers = {
+                        "Authorization": f"Bearer {decrypted_token}"
+                    }
+                    params = {
+                        "part": "snippet",
+                        "mine": "true"  # lấy kênh chính của người dùng
+                    }
+                    response = await client.get(url, headers=headers, params=params)
+                    response.raise_for_status()
+                    data = response.json()
+
+                    if "items" in data and len(data["items"]) > 0:
+                        thumbnails = data["items"][0]["snippet"]["thumbnails"]
+                        # Ưu tiên ảnh chất lượng cao
+                        return thumbnails.get("high", {}).get("url") or thumbnails.get("default", {}).get("url")
+
+        except Exception as e:
+            print(f"Lỗi khi lấy thumbnail cho {platform}: {e}")
+            return None
+
+        return None
+
     
     @classmethod
     async def delete_social_account(cls, db: AsyncSession, account_id: uuid.UUID, user_id: uuid.UUID) -> bool:
