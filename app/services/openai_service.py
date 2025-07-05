@@ -53,38 +53,38 @@ class AIService:
 
             if platform in ["facebook-reels", "instagram-reels"]:
                 system_prompt += (
-                    "\nViết một đoạn mô tả, trung lập cho video ngắn dạng Reels trên mạng xã hội. Nội dung nên tập trung chia sẻ thông tin hữu ích, phù hợp với cộng đồng. "
+                    "\nWrite a neutral caption for a short-form Reels video on social media. The content should focus on sharing useful information that is relevant to the community. "
                 )
                 if brand_name:
-                    system_prompt += f"\nThương hiệu nên có: {brand_name.strip()}"
+                    system_prompt += f"\nBrand should have: {brand_name.strip()}"
                 if posting_purpose:
-                    system_prompt += f"\nMục đích bài đăng: {posting_purpose.strip()}"
+                    system_prompt += f"\nPosting purpose: {posting_purpose.strip()}"
                 if call_to_action:
-                    system_prompt += f"\nCó thể kết thúc bằng một lời kêu gọi: {call_to_action.strip()}"
+                    system_prompt += f"\nA call-to-action can be included: {call_to_action.strip()}"
                 if hashtags:
-                    system_prompt += f"\nHashtags liên quan nên có: {' '.join(hashtags)}"
+                    system_prompt += f"\nHashtags should be included: {' '.join(hashtags)}"
 
             elif platform in ["youtube"]:
                 system_prompt += (
-                    "Trả về kết quả ở định dạng JSON như sau (KHÔNG bọc trong bất kỳ key nào khác):\n"
+                    "Return the result in JSON format as follows (DO NOT include any other keys):\n"
                     '{\n  "title": "",\n  "description": "",\n  "tags": ["", ""]\n}'
-                    "\nMỗi trường phải có giá trị phù hợp, không để trống. Chỉ trả về JSON, không thêm giải thích nào khác."
+                    "\nEach field must have a valid value, do not leave any field empty. Only return JSON, do not add any other explanations."
                 )
 
             elif platform in ["facebook-page", "instagram-feed"]:
                 system_prompt += (
-                    "\nViết một caption trung lập, chia sẻ thông tin hữu ích hoặc cảm hứng phù hợp đăng bài viết thông thường hoặc đăng ảnh trên mạng xã hội. "
+                    "\nWrite a concise and engaging post for a Facebook Page or Instagram Feed. "
                 )
                 if brand_name:
-                    system_prompt += f"\nThương hiệu nên có: {brand_name.strip()}"
+                    system_prompt += f"\nBrand should have: {brand_name.strip()}"
                 if posting_purpose:
-                    system_prompt += f"\nMục đích bài đăng: {posting_purpose.strip()}"
+                    system_prompt += f"\nPosting purpose: {posting_purpose.strip()}"
                 if call_to_action:
-                    system_prompt += f"\nCó thể kết thúc bằng một lời kêu gọi: {call_to_action.strip()}"
+                    system_prompt += f"\nA call-to-action can be included: {call_to_action.strip()}"
                 if hashtags:
-                    system_prompt += f"\nHashtags liên quan: {' '.join(hashtags)}"
+                    system_prompt += f"\nHashtags should be included: {' '.join(hashtags)}"
             full_prompt = ""
-            full_prompt = f"{system_prompt}\n\nĐây là prompt bạn cần trả lời: {prompt}"
+            full_prompt = f"{system_prompt}\n\nRespond in Vietnamese. Here is the prompt you need to answer: {prompt}"
 
             # ==== AI Platform Handling ====
             if ai_platform == "openai":
@@ -114,6 +114,7 @@ class AIService:
                         "required": ["title", "description", "tags"]
                     }
                 }
+                system_prompt += f"{system_prompt.strip()}. Use text formatting suitable for post in social platforms like Facebook, Instagram,..."
                 messages = [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt}
@@ -159,26 +160,42 @@ class AIService:
 
                 if platform == "youtube":
                     full_prompt += (
-                        "Trả về kết quả ở định dạng JSON như sau (KHÔNG bọc trong bất kỳ key nào khác):\n"
+                        "Return the result in JSON format as follows (DO NOT include any other keys):\n"
                         '{\n  "title": "",\n  "description": "",\n  "tags": ["", ""]\n}'
-                        "\nMỗi trường phải có giá trị phù hợp, không để trống. Chỉ trả về JSON, không thêm giải thích nào khác."
                     )
                     config["response_mime_type"] = "application/json"
+                
+                my_safety_settings = [
+                    {
+                        "category": HarmCategory.HARM_CATEGORY_HARASSMENT,
+                        "threshold": HarmBlockThreshold.BLOCK_NONE,
+                    },
+                    {
+                        "category": HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                        "threshold": HarmBlockThreshold.BLOCK_NONE,
+                    },
+                    {
+                        "category": HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                        "threshold": HarmBlockThreshold.BLOCK_NONE,
+                    },
+                    {
+                        "category": HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+                        "threshold": HarmBlockThreshold.BLOCK_NONE,
+                    },
+                ]
+
                 
                 gemini_config = GenerationConfig(**config)
                 model_instance = genai.GenerativeModel(
                     model_name=model_gemini,
-                    generation_config=gemini_config
+                    generation_config=gemini_config,
+                    safety_settings=my_safety_settings
                 )
 
                 chat = model_instance.start_chat(history=[])
                 response = chat.send_message(full_prompt)
-                try:
-                    content = response.text.strip()
-                except Exception:
-                    return {
-                        "error": "Nội dung bị chặn bởi bộ lọc an toàn của Gemini hoặc không thể sinh nội dung phù hợp. Vui lòng thử lại với prompt khác hoặc kiểm tra nội dung."
-                    }
+
+                content = response.text.strip()
 
                 if platform == "youtube":
                     try:
