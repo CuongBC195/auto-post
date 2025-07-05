@@ -184,17 +184,11 @@ async def update_scheduled_post(
     post_id: uuid.UUID,
     preview_content: Optional[str] = Form(None),
     scheduled_at: Optional[str] = Form(None),
-    platform_specific_data: Optional[str] = Form(None),
-    media_files: Optional[List[UploadFile]] = File(None),
-    brand_name: Optional[str] = Form(None),
-    posting_purpose: Optional[str] = Form(None),
     current_user=Depends(check_active_subscription()),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Endpoint để cập nhật thông tin bài đăng đã lên lịch.
-    - Cho phép cập nhật thời gian lên lịch, nội dung, và các thông tin khác.
-    - Chỉ có thể cập nhật bài đăng chưa được xuất bản.
+    Endpoint cho phép cập nhật trường preview_content và scheduled_at của bài đăng đã lên lịch.
     """
     try:
         result = await ScheduledPostService.update_scheduled_post(
@@ -202,20 +196,13 @@ async def update_scheduled_post(
             post_id=post_id,
             current_user_id=current_user.id,
             preview_content=preview_content,
-            scheduled_at=scheduled_at,
-            platform_specific_data=platform_specific_data,
-            media_files=media_files,
-            brand_name=brand_name,
-            posting_purpose=posting_purpose
+            scheduled_at=scheduled_at
         )
         return result
     except HTTPException as e:
-        # Ném lại các lỗi HTTP đã được xử lý từ service
         raise e
     except Exception as e:
-        # Bắt các lỗi không mong muốn khác
         traceback.print_exc()
-        # get_db dependency sẽ tự động rollback
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ khi cập nhật bài đăng: {str(e)}")
 
 
