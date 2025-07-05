@@ -17,6 +17,7 @@ from app.repositories.platform_post_repository import PlatformPostRepository
 from app.services.file_storage_service import FileStorageService
 from app.services.openai_service import AIService
 from app.utils.crypto import token_encryption
+from app.services.publishing_service import PublishingService
 
 # Import schemas for response models
 from app.schemas.schedule_schema import PlatformPostResponse, MediaAssetResponse, YouTubeMetadataResponse
@@ -87,6 +88,21 @@ class ScheduledPostService:
             result[mapped_platform] = {"content": content}
 
         return result
+
+    @staticmethod
+    async def publish_post_immediately(db: AsyncSession, post_id: uuid.UUID, current_user_id: uuid.UUID):
+        """
+        Ngay lập tức đăng một bài đăng đã sẵn sàng.
+        """
+        try:
+            await PublishingService.publish_post(db, post_id, current_user_id)
+        except Exception as e:
+            # Lỗi đã được xử lý và commit trong PublishingService,
+            # ở đây chỉ cần ném lại lỗi để controller xử lý response
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Không thể đăng bài ngay lập tức: {str(e)}"
+            )
 
     @staticmethod
     async def schedule_new_post(
@@ -211,6 +227,7 @@ class ScheduledPostService:
                 generated_content = parsed_preview.get("instagram-feed", {}).get("content")
 
             platform_post = await PlatformPostRepository.create_platform_post(db, {
+                "user_id": current_user_id,
                 "social_account_id": social_account_id,
                 "platform": platform,
                 "scheduled_at": scheduled_at_dt,

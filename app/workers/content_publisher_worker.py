@@ -4,33 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from app.database.database import async_session
 from app.models.platform_post import PlatformPost
-from app.services.facebook_acc_service import FacebookService
-from app.services.instagram_acc_service import InstagramService
-from app.services.youtube_acc_service import YouTubeService
+from app.services.publishing_service import PublishingService
 from zoneinfo import ZoneInfo
 import traceback
-CHECK_INTERVAL_SECONDS = 10  # quét mỗi phút
 
-async def _publish_platform_post(pp: PlatformPost, db):
-    try:
-        if pp.platform == "facebook":
-            await FacebookService.publish_platform_post(db, str(pp.id))
-        elif pp.platform == "instagram":
-            await InstagramService.publish_platform_post(db, str(pp.id))
-        elif pp.platform == "youtube":
-            await YouTubeService.publish_platform_post(db, str(pp.id))
-        # Có thể mở rộng cho các nền tảng khác
-    except Exception as e:
-        pp.status = "failed"
-        pp.platform_specific_data = pp.platform_specific_data or {}
-        pp.platform_specific_data["publish_error"] = str(e)
-        pp.updated_at = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
-        print("DEBUG: about to commit after exception in _publish_platform_post")
-        await db.commit()
-        print("DEBUG: committed after exception in _publish_platform_post")
-        print("DEBUG: about to refresh pp after exception in _publish_platform_post")
-        await db.refresh(pp)
-        print("DEBUG: refreshed pp after exception in _publish_platform_post")
+CHECK_INTERVAL_SECONDS = 10  # quét mỗi 10 giây
 
 async def worker_loop():
     while True:
@@ -44,22 +22,32 @@ async def worker_loop():
                 )
                 result = await db.execute(stmt)
                 to_publish = result.scalars().all()
+                
+                if not to_publish:
+                    # print("No posts to publish, waiting...")
+                    pass
+                else:
+                    print(f"Found {len(to_publish)} posts to publish.")
+
                 for pp in to_publish:
-                    await _publish_platform_post(pp, db)
-                print("DEBUG: about to commit in worker_loop")
-                await db.commit()
-                print("DEBUG: committed in worker_loop")
+                    try:
+                        # Sử dụng user_id từ bài đăng để gọi PublishingService
+                        await PublishingService.publish_post(db, pp.id, pp.user_id)
+                    except Exception as e:
+                        # Lỗi đã được xử lý bên trong publish_post, ở đây chỉ cần ghi log
+                        print(f"Error publishing post {pp.id} from worker. Error already handled. Details: {e}")
+                
+                # Không cần commit ở đây nữa vì mỗi lần publish_post đã tự commit
+                
             except SQLAlchemyError as e:
-                print(f"SQLAlchemyError: {e}")
+                print(f"SQLAlchemyError in worker loop: {e}")
                 traceback.print_exc()
-                print("DEBUG: about to rollback in SQLAlchemyError")
                 await db.rollback()
-                print("DEBUG: rolled back in SQLAlchemyError")
-            except Exception:
+            except Exception as e:
+                print(f"Generic exception in worker loop: {e}")
                 traceback.print_exc()
-                print("DEBUG: about to rollback in Exception")
                 await db.rollback()
-                print("DEBUG: rolled back in Exception")
+                
         await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 
 async def main() -> None:
@@ -69,4 +57,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())  # ✅ chạy đúng coroutine
+    asyncio.run(main())

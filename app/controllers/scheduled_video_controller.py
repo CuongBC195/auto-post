@@ -3,6 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List, Dict
 import traceback
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from app.database.database import get_db
 from app.middlewares.subscription_middleware import check_active_subscription
@@ -58,26 +60,49 @@ async def schedule_post(
     media_files: Optional[List[UploadFile]] = File(None),
     brand_name: Optional[str] = Form(None),
     posting_purpose: Optional[str] = Form(None),
+    publish_immediately: bool = Form(False),
     current_user=Depends(check_active_subscription()),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Endpoint để lên lịch đăng bài mới.
+    Endpoint để lên lịch đăng bài mới hoặc đăng bài ngay lập tức.
+    - Nếu publish_immediately=True: Bài viết sẽ được đăng ngay lập tức.
+    - Nếu publish_immediately=False: Bài viết sẽ được lên lịch đăng vào thời điểm scheduled_at.
     - Logic nghiệp vụ được chuyển sang ScheduledPostService.
     - Controller chỉ chịu trách nhiệm nhận request và gọi service.
     """
     try:
+        effective_scheduled_at = scheduled_at
+        if publish_immediately:
+            # Nếu đăng ngay, ghi đè thời gian hẹn lịch bằng thời gian hiện tại
+            now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+            effective_scheduled_at = now.isoformat()
+
+        # 1. Luôn tạo bản ghi bài đăng trong DB trước
         result = await ScheduledPostService.schedule_new_post(
             db=db,
             current_user_id=current_user.id,
             prompt=prompt,
             preview_content=preview_content,
-            scheduled_at=scheduled_at,
+            scheduled_at=effective_scheduled_at,
             platform_specific_data=platform_specific_data,
             media_files=media_files,
             brand_name=brand_name,
             posting_purpose=posting_purpose
         )
+
+        # 2. Nếu yêu cầu đăng ngay, gọi service để đăng
+        if publish_immediately:
+            post_ids = result.get("post_ids", [])
+            for post_id in post_ids:
+                await ScheduledPostService.publish_post_immediately(
+                    db=db,
+                    post_id=post_id,
+                    current_user_id=current_user.id
+                )
+            return {"message": "Đã đăng bài thành công", "post_ids": post_ids}
+
+        # 3. Nếu chỉ lên lịch, trả về kết quả từ schedule_new_post
         return result
     except HTTPException as e:
         # Ném lại các lỗi HTTP đã được xử lý từ service
@@ -85,8 +110,7 @@ async def schedule_post(
     except Exception as e:
         # Bắt các lỗi không mong muốn khác
         traceback.print_exc()
-        # get_db dependency sẽ tự động rollback
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ khi đặt lịch: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ khi xử lý bài đăng: {str(e)}")
 
 
 @router.get("/platform-posts", response_model=List[PlatformPostResponse])

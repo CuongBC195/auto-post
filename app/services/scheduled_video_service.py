@@ -24,6 +24,7 @@ async def schedule_platform_post(
 
     # Tạo platform_post
     platform_post = PlatformPost(
+        user_id=current_user_id,
         social_account_id=social_account_id,
         platform=platform,
         scheduled_at=scheduled_at,
