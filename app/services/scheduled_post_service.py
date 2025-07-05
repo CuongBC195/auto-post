@@ -248,18 +248,11 @@ class ScheduledPostService:
         limit: int = 100,
         status_filter: Optional[str] = None
     ) -> List[PlatformPostResponse]:
-        result = await db.execute(
-            select(SocialAccount.id).where(SocialAccount.user_id == current_user_id)
-        )
-        social_account_ids = [row[0] for row in result.all()]
-        if not social_account_ids:
-            return []
-
         query = select(PlatformPost).options(
             selectinload(PlatformPost.media_assets),
             selectinload(PlatformPost.youtube_metadata)
         ).where(
-            PlatformPost.social_account_id.in_(social_account_ids)
+            PlatformPost.user_id == current_user_id
         )
 
         if status_filter:
@@ -279,17 +272,10 @@ class ScheduledPostService:
             if post.platform == "youtube" and post.youtube_metadata:
                 youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
             
-            # Lấy post_id từ media_assets nếu có
-            post_id = None
-            if post.media_assets:
-                # Giả sử post_id được lưu trong media_asset đầu tiên, hoặc cần logic khác để xác định
-                # Ở đây ta dùng tạm id của platform_post làm post_id để response không lỗi
-                post_id = post.id 
-
             response.append(
                 PlatformPostResponse(
                     id=post.id,
-                    post_id=post_id, # Sử dụng post_id đã lấy được
+                    user_id=post.user_id,
                     social_account_id=post.social_account_id,
                     platform=post.platform,
                     status=post.status,
@@ -303,3 +289,198 @@ class ScheduledPostService:
                 )
             )
         return response
+
+
+    @staticmethod
+    async def update_scheduled_post(
+        db: AsyncSession,
+        post_id: uuid.UUID,
+        current_user_id: uuid.UUID,
+        preview_content: Optional[str] = None,
+        scheduled_at: Optional[str] = None,
+        platform_specific_data: Optional[str] = None,
+        media_files: Optional[List[UploadFile]] = None,
+        brand_name: Optional[str] = None,
+        posting_purpose: Optional[str] = None
+    ):
+        """Cập nhật thông tin của một platform post đã lên lịch"""
+        # Kiểm tra xem post có tồn tại và thuộc về user hiện tại không
+        platform_post = await PlatformPostRepository.get_platform_post_by_id(db, post_id, current_user_id)
+        if not platform_post:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bài đăng đã lên lịch")
+        
+        # Kiểm tra trạng thái của post, chỉ cho phép cập nhật nếu chưa được đăng
+        if platform_post.status == "published":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Không thể cập nhật bài đăng đã được xuất bản"
+            )
+        
+        update_data = {}
+        
+        # Cập nhật thời gian lên lịch nếu có
+        if scheduled_at:
+            try:
+                scheduled_at_dt = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
+                scheduled_at_dt = scheduled_at_dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+                
+                # Kiểm tra giới hạn max_scheduled_days
+                user_subscription = await SubscriptionRepository.get_by_user_id(db, current_user_id)
+                if not user_subscription or not user_subscription.subscription_plan:
+                    raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Lỗi hệ thống: Không tìm thấy thông tin gói đăng ký của bạn.")
+                
+                subscription_plan = user_subscription.subscription_plan
+                days_diff = (scheduled_at_dt.date() - datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()).days
+                if days_diff > subscription_plan.max_scheduled_days:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Gói của bạn chỉ cho phép lên lịch trước tối đa {subscription_plan.max_scheduled_days} ngày."
+                    )
+                
+                update_data["scheduled_at"] = scheduled_at_dt
+            except Exception as dt_err:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Lỗi định dạng thời gian: {dt_err}")
+        
+        # Cập nhật platform_specific_data nếu có
+        if platform_specific_data:
+            try:
+                data = json.loads(platform_specific_data)
+                update_data["platform_specific_data"] = data
+            except json.JSONDecodeError:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="platform_specific_data phải là một chuỗi JSON hợp lệ.")
+        
+        # Cập nhật nội dung đã sinh nếu có
+        if preview_content:
+            try:
+                parsed_preview = json.loads(preview_content)
+                
+                platform = platform_post.platform
+                platform_type = platform_post.platform_specific_data.get("platform_type", "")
+                
+                generated_content = ""
+                if platform == "youtube":
+                    generated_content = parsed_preview.get("youtube", {}).get("content", {}).get("description", "")
+                elif platform == "facebook" and platform_type == "facebook-reels":
+                    generated_content = parsed_preview.get("facebook-reels", {}).get("content", "")
+                elif platform == "instagram" and platform_type == "instagram-reels":
+                    generated_content = parsed_preview.get("instagram-reels", {}).get("content", "")
+                elif platform == "facebook" and platform_type == "facebook-page":
+                    generated_content = parsed_preview.get("facebook-page", {}).get("content", "")
+                elif platform == "instagram" and platform_type == "instagram-feed":
+                    generated_content = parsed_preview.get("instagram-feed", {}).get("content", "")
+                
+                update_data["generated_content"] = generated_content
+                
+                # Cập nhật YouTube metadata nếu có
+                if platform == "youtube" and platform_post.youtube_metadata:
+                    youtube_data = parsed_preview.get("youtube", {}).get("content", {})
+                    youtube_metadata_update = {}
+                    
+                    if "title" in youtube_data:
+                        title = youtube_data.get("title", "Untitled")
+                        if not title or not str(title).strip():
+                            title = "Untitled"
+                        youtube_metadata_update["title"] = title
+                    
+                    if "description" in youtube_data:
+                        youtube_metadata_update["description"] = youtube_data.get("description", "")
+                    
+                    if "tags" in youtube_data:
+                        youtube_metadata_update["tags"] = youtube_data.get("tags", [])
+                    
+                    if youtube_metadata_update:
+                        # Cập nhật YouTube metadata
+                        await db.execute(
+                            update(YouTubeMetadata)
+                            .where(YouTubeMetadata.platform_post_id == post_id)
+                            .values(**youtube_metadata_update)
+                        )
+            except json.JSONDecodeError:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="preview_content phải là một chuỗi JSON hợp lệ.")
+        
+        # Xử lý media_files nếu có
+        if media_files and len(media_files) > 0:
+            # Kiểm tra giới hạn lưu trữ
+            user_subscription = await SubscriptionRepository.get_by_user_id(db, current_user_id)
+            if not user_subscription or not user_subscription.subscription_plan:
+                raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Lỗi hệ thống: Không tìm thấy thông tin gói đăng ký của bạn.")
+            
+            subscription_plan = user_subscription.subscription_plan
+            new_files_total_size = sum(file.size for file in media_files)
+            current_assets_count, current_storage_bytes = await MediaAssetRepository.get_user_media_asset_counts_and_size(db, current_user_id)
+            
+            if current_assets_count + len(media_files) > subscription_plan.max_stored_videos:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn đã đạt giới hạn {subscription_plan.max_stored_videos} video được lưu trữ của gói đăng ký."
+                )
+            
+            total_storage_bytes_after_upload = current_storage_bytes + new_files_total_size
+            if total_storage_bytes_after_upload > subscription_plan.storage_limit_gb * 1024 * 1024 * 1024:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn đã vượt quá giới hạn {subscription_plan.storage_limit_gb}GB lưu trữ của gói đăng ký."
+                )
+            
+            # Tải lên file mới
+            uploaded_urls, storage_paths, file_names = [], [], []
+            file_type = "image"
+            for file in media_files:
+                meta = await FileStorageService.upload_file_to_cms(file, str(current_user_id))
+                uploaded_urls.append(meta["public_url"])
+                storage_paths.append(meta["storage_path"])
+                file_names.append(meta["file_name"])
+                if "video" in meta["file_type"]:
+                    file_type = "video"
+            
+            # Tạo media asset mới
+            asset = await MediaAssetRepository.create_media_asset(db, {
+                "user_id": current_user_id,
+                "storage_path": ", ".join(storage_paths),
+                "file_name": ", ".join(file_names),
+                "file_type": file_type,
+                "url": uploaded_urls,
+                "size_bytes": new_files_total_size,
+                "uploaded_at": datetime.utcnow(),
+                "updated_at": datetime.utcnow(),
+                "prompt_for_content": platform_post.platform_specific_data.get("prompt", ""),
+                "brand_name": brand_name,
+                "posting_purpose": posting_purpose
+            })
+            
+            # Liên kết media asset mới với platform post
+            await PlatformPostRepository.link_platform_post_with_media_asset(db, post_id, asset.id)
+        
+        # Cập nhật platform post
+        if update_data:
+            success = await PlatformPostRepository.update_platform_post(db, post_id, current_user_id, update_data)
+            if not success:
+                raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Không thể cập nhật bài đăng")
+        
+        return {"message": "Đã cập nhật bài đăng thành công", "post_id": post_id}
+    
+    @staticmethod
+    async def delete_scheduled_post(
+        db: AsyncSession,
+        post_id: uuid.UUID,
+        current_user_id: uuid.UUID
+    ):
+        """Xóa một platform post đã lên lịch"""
+        # Kiểm tra xem post có tồn tại và thuộc về user hiện tại không
+        platform_post = await PlatformPostRepository.get_platform_post_by_id(db, post_id, current_user_id)
+        if not platform_post:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bài đăng đã lên lịch")
+        
+        # Kiểm tra trạng thái của post, chỉ cho phép xóa nếu chưa được đăng
+        if platform_post.status == "published":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Không thể xóa bài đăng đã được xuất bản"
+            )
+        
+        # Xóa platform post
+        success = await PlatformPostRepository.delete_platform_post(db, post_id, current_user_id)
+        if not success:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Không thể xóa bài đăng")
+        
+        return {"message": "Đã xóa bài đăng thành công", "post_id": post_id}

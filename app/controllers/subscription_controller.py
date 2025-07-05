@@ -4,7 +4,7 @@ from typing import List
 import uuid
 
 from app.database.database import get_db
-from app.dto.subscription_dto import SubscriptionCreate, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead
+from app.dto.subscription_dto import SubscriptionCreate, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
 from app.services.user_subscription_service import UserSubscriptionService
 from app.services.subscription_plan_service import SubscriptionPlanService
 from app.middlewares.auth_middleware import get_current_active_superuser, get_current_user
@@ -12,6 +12,87 @@ from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
 
 router = APIRouter()
+
+
+@router.get("/plans", response_model=List[SubscriptionPlanRead])
+async def get_all_subscription_plans(
+    skip: int = 0,
+    limit: int = 100,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_active_superuser)
+):
+    """
+    [ADMIN] Lấy danh sách tất cả các gói cước (plans).
+    """
+    return await SubscriptionPlanService.get_all_subscription_plans(db, skip, limit)
+
+
+@router.post("/plans", response_model=SubscriptionPlanRead, status_code=status.HTTP_201_CREATED)
+async def create_subscription_plan(
+    data: SubscriptionPlanCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_active_superuser)
+):
+    """
+    [ADMIN] Tạo một gói cước mới.
+    
+    **Chức năng:**
+    - API này dành riêng cho quản trị viên (superuser).
+    - Cho phép admin tạo một gói cước mới với các thông tin như tên, giá, thời hạn, v.v.
+    - Gói cước này sau đó có thể được gán cho người dùng thông qua API tạo subscription.
+    """
+    return await SubscriptionPlanService.create_subscription_plan(db, data)
+
+
+@router.get("/plans/{plan_id}", response_model=SubscriptionPlanRead)
+async def get_subscription_plan(
+    plan_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_active_superuser)
+):
+    """
+    [ADMIN] Lấy thông tin chi tiết của một gói cước.
+    
+    **Chức năng:**
+    - API này dành riêng cho quản trị viên (superuser).
+    - Trả về thông tin chi tiết của một gói cước cụ thể.
+    """
+    return await SubscriptionPlanService.get_subscription_plan(db, plan_id)
+
+
+@router.put("/plans/{plan_id}", response_model=SubscriptionPlanRead)
+async def update_subscription_plan(
+    plan_id: uuid.UUID,
+    data: SubscriptionPlanUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_active_superuser)
+):
+    """
+    [ADMIN] Cập nhật thông tin của một gói cước.
+    
+    **Chức năng:**
+    - API này dành riêng cho quản trị viên (superuser).
+    - Cho phép admin cập nhật thông tin của một gói cước đã tồn tại.
+    """
+    return await SubscriptionPlanService.update_subscription_plan(db, plan_id, data)
+
+
+@router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_subscription_plan(
+    plan_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_active_superuser)
+):
+    """
+    [ADMIN] Xóa một gói cước.
+    
+    **Chức năng:**
+    - API này dành riêng cho quản trị viên (superuser).
+    - Xóa một gói cước khỏi hệ thống.
+    - Lưu ý: Chỉ nên xóa các gói cước chưa có người dùng đăng ký.
+    """
+    await SubscriptionPlanService.delete_subscription_plan(db, plan_id)
+    return None
 
 
 @router.post("/", response_model=SubscriptionRead, status_code=status.HTTP_201_CREATED)
@@ -48,6 +129,7 @@ async def get_subscriptions(
     **Chức năng:**
     - API này dành riêng cho quản trị viên (superuser).
     - Trả về một danh sách các bản ghi `UserSubscription` có phân trang.
+    - Bao gồm thông tin chi tiết về người dùng và gói đăng ký.
     - Giúp admin có cái nhìn tổng quan về tình hình đăng ký của tất cả người dùng.
     """
     return await UserSubscriptionService.get_all_subscriptions(db, skip, limit)
@@ -137,4 +219,5 @@ async def delete_subscription(
     - `user_subscription_id` ở đây là ID của bản ghi trong bảng `user_subscriptions`.
     """
     await UserSubscriptionService.delete_subscription(db, user_subscription_id)
-    return {"detail": "Gói đăng ký của người dùng đã được xóa"}
+    # Không trả về body với status code 204 NO_CONTENT
+    return None

@@ -38,7 +38,7 @@ class UserRead(BaseModel):
 class UserUpdate(BaseModel):
     """DTO cho request cập nhật thông tin người dùng."""
     full_name: Optional[str] = None
-    custom_system_prompt: Optional[str] = None
+    is_active: Optional[bool] = None
     custom_system_prompt: Optional[str] = None
     role: Optional[str] = None
     

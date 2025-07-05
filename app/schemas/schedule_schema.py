@@ -54,6 +54,7 @@ class YouTubeMetadataResponse(BaseModel):
 
 class PlatformPostResponse(BaseModel):
     id: UUID
+    user_id: UUID
     social_account_id: UUID
     platform: str
     status: str

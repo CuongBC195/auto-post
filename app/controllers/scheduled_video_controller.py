@@ -153,3 +153,70 @@ async def get_unpublished_platform_posts_by_user(
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Lỗi khi lấy danh sách platform_post chưa đăng: {e}")
+
+
+@router.put("/platform-posts/{post_id}", response_model=dict)
+async def update_scheduled_post(
+    post_id: uuid.UUID,
+    preview_content: Optional[str] = Form(None),
+    scheduled_at: Optional[str] = Form(None),
+    platform_specific_data: Optional[str] = Form(None),
+    media_files: Optional[List[UploadFile]] = File(None),
+    brand_name: Optional[str] = Form(None),
+    posting_purpose: Optional[str] = Form(None),
+    current_user=Depends(check_active_subscription()),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Endpoint để cập nhật thông tin bài đăng đã lên lịch.
+    - Cho phép cập nhật thời gian lên lịch, nội dung, và các thông tin khác.
+    - Chỉ có thể cập nhật bài đăng chưa được xuất bản.
+    """
+    try:
+        result = await ScheduledPostService.update_scheduled_post(
+            db=db,
+            post_id=post_id,
+            current_user_id=current_user.id,
+            preview_content=preview_content,
+            scheduled_at=scheduled_at,
+            platform_specific_data=platform_specific_data,
+            media_files=media_files,
+            brand_name=brand_name,
+            posting_purpose=posting_purpose
+        )
+        return result
+    except HTTPException as e:
+        # Ném lại các lỗi HTTP đã được xử lý từ service
+        raise e
+    except Exception as e:
+        # Bắt các lỗi không mong muốn khác
+        traceback.print_exc()
+        # get_db dependency sẽ tự động rollback
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ khi cập nhật bài đăng: {str(e)}")
+
+
+@router.delete("/platform-posts/{post_id}", response_model=dict)
+async def delete_scheduled_post(
+    post_id: uuid.UUID,
+    current_user=Depends(check_active_subscription()),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Endpoint để xóa bài đăng đã lên lịch.
+    - Chỉ có thể xóa bài đăng chưa được xuất bản.
+    """
+    try:
+        result = await ScheduledPostService.delete_scheduled_post(
+            db=db,
+            post_id=post_id,
+            current_user_id=current_user.id
+        )
+        return result
+    except HTTPException as e:
+        # Ném lại các lỗi HTTP đã được xử lý từ service
+        raise e
+    except Exception as e:
+        # Bắt các lỗi không mong muốn khác
+        traceback.print_exc()
+        # get_db dependency sẽ tự động rollback
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ khi xóa bài đăng: {str(e)}")

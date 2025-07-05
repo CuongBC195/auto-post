@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
+from typing import Optional, List
 import uuid
 from app.models.subscription import Subscription
 from app.dto.user_dto import UserCreate, UserUpdate
@@ -21,7 +21,6 @@ class UserService:
         if not subscription_plan:
             # Xử lý rollback nếu cần, hoặc để transaction tự rollback
             raise BadRequestException("Gói đăng ký không hợp lệ")
-        
         # 1. Tạo người dùng mới
         new_user = await UserRepository.create(db, data)
 
@@ -53,10 +52,23 @@ class UserService:
     
     @staticmethod
     async def update_user(db: AsyncSession, user_id: uuid.UUID, data: UserUpdate) -> User:
-        updated_user = await UserRepository.update(db, user_id, data)
-        if not updated_user:
+        db_user = await UserRepository.get_by_id(db, user_id)
+        if not db_user:
             raise NotFoundException("Không tìm thấy người dùng")
-        return updated_user
+
+        update_data = data.dict(exclude_unset=True)
+        if 'full_name' in update_data:
+            db_user.full_name = update_data['full_name']
+        if 'is_active' in update_data:
+            db_user.is_active = update_data['is_active']
+        if 'custom_system_prompt' in update_data:
+            db_user.custom_system_prompt = update_data['custom_system_prompt']
+        if 'role' in update_data:
+            db_user.role = update_data['role']
+
+        await db.commit()
+        await db.refresh(db_user)
+        return db_user
 
     @staticmethod
     async def authenticate_user(db: AsyncSession, email: str, password: str) -> Optional[User]:
@@ -90,6 +102,14 @@ class UserService:
             "gemini_api_key": gemini_key,
             "openai_api_key": openai_key
         }
+
+    @staticmethod
+    async def get_all_users(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[User]:
+        return await UserRepository.get_all(db, skip, limit)
+
+    @staticmethod
+    async def delete_user(db: AsyncSession, user_id: uuid.UUID) -> bool:
+        return await UserRepository.delete(db, user_id)
 
     @staticmethod
     async def get_api_keys(db: AsyncSession, user_id: uuid.UUID) -> dict:
