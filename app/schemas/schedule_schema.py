@@ -60,6 +60,7 @@ class PlatformPostResponse(BaseModel):
     status: str
     scheduled_at: Optional[datetime] = None
     generated_content: Optional[str] = None
+    platform_type: Optional[str] = None
     post_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
