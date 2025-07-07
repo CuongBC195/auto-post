@@ -3,7 +3,7 @@ import requests
 import httpx  # Thêm thư viện httpx
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, Dict, Any
 
@@ -415,9 +415,18 @@ class FacebookService:
             delete(PlatformPost).where(PlatformPost.social_account_id == account_id)
         )
         await db.commit()
-        account = await cls.get_social_account(db, account_id, user_id)
+        
+        # Lấy SocialAccount object để xóa
+        stmt = select(SocialAccount).filter(
+            SocialAccount.id == account_id,
+            SocialAccount.user_id == user_id
+        )
+        result = await db.execute(stmt)
+        account = result.scalars().first()
+        
         if not account:
             return False
+            
         await db.delete(account)
         await db.commit()
         return True

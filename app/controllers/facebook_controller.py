@@ -121,7 +121,8 @@ async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
-    return await FacebookService.get_user_social_accounts(db, current_user.id)
+    accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
+    return [FacebookResponse(**acc) for acc in accounts]
 
 
 @router.get("/accounts/facebook", response_model=List[FacebookResponse])
@@ -130,7 +131,8 @@ async def get_facebook_accounts(
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
-    return [acc for acc in accounts if acc.platform == "facebook"]
+    facebook_accounts = [acc for acc in accounts if acc["platform"] == "facebook"]
+    return [FacebookResponse(**acc) for acc in facebook_accounts]
 
 
 @router.get("/accounts/instagram", response_model=List[FacebookResponse])
@@ -139,7 +141,17 @@ async def get_instagram_accounts(
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
 ):
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
-    return [acc for acc in accounts if acc.platform == "instagram"]
+    instagram_accounts = [acc for acc in accounts if acc["platform"] == "instagram"]
+    return [FacebookResponse(**acc) for acc in instagram_accounts]
+
+@router.get("/accounts/youtube", response_model=List[FacebookResponse])
+async def get_instagram_accounts(
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
+):
+    accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
+    instagram_accounts = [acc for acc in accounts if acc["platform"] == "youtube"]
+    return [FacebookResponse(**acc) for acc in instagram_accounts]
 
 
 @router.get("/{account_id}", response_model=FacebookResponse)
