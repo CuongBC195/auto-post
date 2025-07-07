@@ -154,7 +154,7 @@ class InstagramService:
                     resp.raise_for_status()
                     container_id = resp.json()["id"]
                     if create_media_payload["media_type"] == "REELS":
-                        await asyncio.sleep(30)
+                        await asyncio.sleep(35)
                 publish_payload = {
                     "access_token": access_token,
                     "creation_id": container_id

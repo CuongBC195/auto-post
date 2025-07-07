@@ -11,6 +11,7 @@ from app.middlewares.subscription_middleware import check_active_subscription
 from app.services.scheduled_post_service import ScheduledPostService
 from app.schemas.schedule_schema import PlatformPostResponse
 from app.utils.crypto import token_encryption
+from app.repositories.platform_post_repository import PlatformPostRepository
 
 router = APIRouter()
 
@@ -206,6 +207,77 @@ async def update_scheduled_post(
         traceback.print_exc()
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ khi cập nhật bài đăng: {str(e)}")
 
+
+@router.patch("/platform-posts/{post_id}/retry", response_model=dict)
+async def retry_failed_post(
+    post_id: uuid.UUID,
+    current_user=Depends(check_active_subscription()),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Chuyển đổi trạng thái bài đăng từ 'failed' thành 'ready' để có thể thử đăng lại.
+    """
+    try:
+        # Lấy thông tin bài đăng
+        platform_post = await PlatformPostRepository.get_platform_post_by_id(db, post_id, current_user.id)
+        if not platform_post:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bài đăng")
+        
+        # Kiểm tra trạng thái hiện tại
+        if platform_post.status != "failed":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Chỉ có thể thử lại các bài đăng có trạng thái 'failed'"
+            )
+        
+        # Cập nhật trạng thái thành 'ready'
+        update_data = {
+            "status": "ready",
+            "updated_at": datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+        }
+        
+        success = await PlatformPostRepository.update_platform_post(db, post_id, current_user.id, update_data)
+        if not success:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Không thể cập nhật trạng thái bài đăng")
+        
+        return {"message": "Đã chuyển trạng thái bài đăng thành 'ready' để thử lại", "post_id": post_id}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ: {str(e)}")
+
+@router.post("/platform-posts/{post_id}/publish", response_model=dict)
+async def publish_post(
+    post_id: uuid.UUID,
+    current_user=Depends(check_active_subscription()),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Đăng lại bài đăng có trạng thái 'ready'.
+    """
+    try:
+        # Lấy thông tin bài đăng
+        platform_post = await PlatformPostRepository.get_platform_post_by_id(db, post_id, current_user.id)
+        if not platform_post:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bài đăng")
+        
+        # Kiểm tra trạng thái hiện tại
+        if platform_post.status != "ready":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Chỉ có thể đăng các bài đăng có trạng thái 'ready'"
+            )
+        
+        # Gọi service để đăng bài
+        await ScheduledPostService.publish_post_immediately(db, post_id, current_user.id)
+        
+        return {"message": "Đã gửi yêu cầu đăng bài", "post_id": post_id}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ: {str(e)}")
 
 @router.delete("/platform-posts/{post_id}", response_model=dict)
 async def delete_scheduled_post(
