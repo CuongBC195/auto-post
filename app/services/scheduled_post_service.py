@@ -300,18 +300,18 @@ class ScheduledPostService:
             if post.platform == "youtube" and post.youtube_metadata:
                 youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
             
-            # Lấy thông tin profile picture từ social account
-            profile_picture = None
-            if post.social_account:
-                try:
-                    profile_picture = await ScheduledPostService._get_profile_picture(
-                        post.social_account.platform,
-                        post.social_account.account_id,
-                        post.social_account.access_token
-                    )
-                except Exception as e:
-                    print(f"Lỗi khi lấy profile picture cho {post.social_account.platform}: {e}")
-                    profile_picture = None
+            # # Lấy thông tin profile picture từ social account
+            # profile_picture = None
+            # if post.social_account:
+            #     try:
+            #         profile_picture = await ScheduledPostService._get_profile_picture(
+            #             post.social_account.platform,
+            #             post.social_account.account_id,
+            #             post.social_account.access_token
+            #         )
+            #     except Exception as e:
+            #         print(f"Lỗi khi lấy profile picture cho {post.social_account.platform}: {e}")
+            #         profile_picture = None
             
             response.append(
                 PlatformPostResponse(
