@@ -137,6 +137,7 @@ class FacebookService:
                     ig_account_id_val = ig_business_account.get("id")
                     ig_username_val = ig_business_account.get("username") # Ưu tiên username
                     ig_name_val = ig_business_account.get("name") # Tên hiển thị, có thể dùng nếu username không có
+                    ig_profile_picture_url = ig_business_account.get("profile_picture_url") # URL ảnh đại diện
 
                     if not ig_account_id_val:
                         raise BadRequestException(f"Không thể lấy được ID của Instagram Business Account từ Page (ID: {first_page_info.get('id')}). Dữ liệu API có thể không đầy đủ.")
@@ -179,11 +180,29 @@ class FacebookService:
         # Mã hóa Page Access Token trước khi lưu
         encrypted_page_token = token_encryption.encrypt(page_access_token_to_add)
         
+        # Lấy thumbnail từ API hoặc từ dữ liệu đã có
+        thumbnail = None
+        if data.platform == PlatformEnum.INSTAGRAM and 'ig_profile_picture_url' in locals():
+            thumbnail = locals()['ig_profile_picture_url']
+        
+        if not thumbnail:
+            try:
+                thumbnail = await FacebookService._get_account_thumbnail(
+                    data.platform.value,
+                    page_id_to_add,
+                    encrypted_page_token
+                )
+            except Exception as e:
+                print(f"Lỗi khi lấy thumbnail cho {data.platform.value}: {e}")
+                thumbnail = None
+        
         if existing_account:
-            # Cập nhật token và tên nếu tài khoản đã tồn tại
+            # Cập nhật token, tên và thumbnail nếu tài khoản đã tồn tại
             existing_account.access_token = encrypted_page_token
             existing_account.account_name = page_name_to_add
             existing_account.is_active = True
+            if thumbnail:
+                existing_account.thumbnail = thumbnail
             existing_account.updated_at = datetime.utcnow()
             await db.commit()
             await db.refresh(existing_account)
@@ -196,6 +215,7 @@ class FacebookService:
                 account_name=page_name_to_add,
                 account_id=page_id_to_add,
                 access_token=encrypted_page_token,
+                thumbnail=thumbnail,
                 is_active=True
             )
             db.add(social_account)
@@ -263,17 +283,8 @@ class FacebookService:
         
         accounts_with_thumbnails = []
         for account in accounts:
-            # Lấy thumbnail từ API của nền tảng tương ứng
-            thumbnail = None
-            try:
-                thumbnail = await FacebookService._get_account_thumbnail(
-                    account.platform,
-                    account.account_id,
-                    account.access_token
-                )
-            except Exception as e:
-                print(f"Lỗi khi lấy thumbnail cho {account.platform}: {e}")
-                thumbnail = None
+            # Chỉ sử dụng thumbnail đã lưu trong cơ sở dữ liệu
+            thumbnail = account.thumbnail
             
             # Tạo dictionary với thông tin account và thumbnail
             account_data = {
@@ -314,17 +325,8 @@ class FacebookService:
         if not account:
             return None
         
-        # Lấy thumbnail từ API của nền tảng tương ứng
-        thumbnail = None
-        try:
-            thumbnail = await FacebookService._get_account_thumbnail(
-                account.platform,
-                account.account_id,
-                account.access_token
-            )
-        except Exception as e:
-            print(f"Lỗi khi lấy thumbnail cho {account.platform}: {e}")
-            thumbnail = None
+        # Chỉ sử dụng thumbnail đã lưu trong cơ sở dữ liệu
+        thumbnail = account.thumbnail
         
         # Trả về dictionary với thông tin account và thumbnail
         return {
@@ -364,19 +366,45 @@ class FacebookService:
                         return data["picture"]["data"]["url"]
 
                 elif platform == "instagram":
-                    # Instagram API để lấy profile picture
                     decrypted_token = token_encryption.decrypt(access_token)
-                    url = f"https://graph.facebook.com/v23.0/{account_id}"
-                    params = {
-                        "access_token": decrypted_token,
-                        "fields": "profile_picture_url"
-                    }
-                    response = await client.get(url, params=params)
-                    response.raise_for_status()
-                    data = response.json()
 
-                    if "profile_picture_url" in data:
-                        return data["profile_picture_url"]
+                    async def get_pic(ig_id: str) -> Optional[str]:
+                        url = f"https://graph.facebook.com/v18.0/{ig_id}"
+                        params = {"fields": "profile_picture_url", "access_token": decrypted_token}
+                        r = await client.get(url, params=params)
+                        r.raise_for_status()
+                        return r.json().get("profile_picture_url")
+
+                    try:
+                        # Nếu ID trông như IG (bắt đầu 178) → hỏi thẳng ảnh
+                        if str(account_id).startswith("178"):
+                            return await get_pic(account_id)
+
+                        # Còn lại coi là Page ID
+                        page_url = f"https://graph.facebook.com/v18.0/{account_id}"
+                        page_params = {
+                            "fields": "instagram_business_account",
+                            "access_token": decrypted_token
+                        }
+                        page_resp = await client.get(page_url, params=page_params)
+                        page_resp.raise_for_status()
+
+                        ig_id = page_resp.json().get("instagram_business_account", {}).get("id")
+                        if not ig_id:
+                            print("⚠️ Page chưa liên kết IG Business.")
+                            return None
+
+                        return await get_pic(ig_id)
+
+                    except httpx.HTTPStatusError as e:
+                        print(f"❌ Facebook trả {e.response.status_code}: {e.response.text}")
+                        return None
+                    except Exception as e:
+                        print(f"❌ Lỗi bất ngờ: {e}")
+                        return None
+
+
+
 
                 elif platform == "youtube":
                     # YouTube API để lấy thumbnail channel qua OAuth access token (ya29...)
@@ -790,9 +818,21 @@ class FacebookService:
                             if ig_account_id:
                                 # Lưu Instagram Business Account
                                 ig_account_name = ig_username if ig_username else ig_name
+                                
+                                # Lấy thumbnail từ profile_picture_url nếu có
+                                ig_thumbnail = ig_business_account.get("profile_picture_url")
+                                
+                                # Tạo hoặc cập nhật tài khoản Instagram
                                 ig_account = await FacebookService._save_or_update_account(
                                     db, user_id, "instagram", ig_account_id, ig_account_name, page_access_token
                                 )
+                                
+                                # Cập nhật thumbnail nếu có và chưa được lưu
+                                if ig_account and ig_thumbnail and not ig_account.thumbnail:
+                                    ig_account.thumbnail = ig_thumbnail
+                                    await db.commit()
+                                    await db.refresh(ig_account)
+                                
                                 if ig_account:
                                     saved_accounts.append(ig_account)
                                     print(f"Lưu Instagram Account: {ig_account_name} (ID: {ig_account_id}) liên kết với Page: {page_name}")
@@ -857,12 +897,17 @@ class FacebookService:
         # Mã hóa Access Token trước khi lưu
         encrypted_token = token_encryption.encrypt(access_token)
         
+        # Lấy thumbnail từ API
+        thumbnail = await FacebookService._get_account_thumbnail(platform, account_id, encrypted_token)
+        
         if existing_account:
-            # Cập nhật token và tên nếu tài khoản đã tồn tại
+            # Cập nhật token, tên và thumbnail nếu tài khoản đã tồn tại
             existing_account.access_token = encrypted_token
             existing_account.account_name = account_name
             existing_account.is_active = True
             existing_account.updated_at = datetime.utcnow()
+            if thumbnail:
+                existing_account.thumbnail = thumbnail
             await db.commit()
             await db.refresh(existing_account)
             return existing_account
@@ -874,6 +919,7 @@ class FacebookService:
                 account_name=account_name,
                 account_id=account_id,
                 access_token=encrypted_token,
+                thumbnail=thumbnail,
                 is_active=True
             )
             db.add(social_account)

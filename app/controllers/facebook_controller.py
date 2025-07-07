@@ -22,7 +22,7 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://autodangbai.doiquanai.vn/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://8fbf-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
@@ -186,27 +186,3 @@ async def delete_social_account(
     if not deleted:
         raise HTTPException(404, "Không tìm thấy tài khoản để xóa")
     return {"message": "Xóa tài khoản thành công"}
-
-
-# ========================
-# 4. Đăng bài lên Facebook
-# ========================
-# @router.post("/publish", status_code=200)
-# async def publish_platform_post(
-#     platform_post_id: UUID = Body(..., embed=True),
-#     db: AsyncSession = Depends(get_db),
-#     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
-# ):
-#     from app.models.platform_post import PlatformPost
-#     from app.models.post import Post
-
-#     platform_post = await db.get(PlatformPost, platform_post_id)
-#     if not platform_post:
-#         raise HTTPException(404, "Không tìm thấy bản ghi platform_post.")
-
-#     post = await db.get(Post, platform_post.post_id)
-#     if not post or post.user_id != current_user.id:
-#         raise HTTPException(403, "Bạn không có quyền đăng bài này.")
-
-#     result = await FacebookService.publish_platform_post(db=db, platform_post_id=platform_post_id)
-#     return {"success": True, "data": result}

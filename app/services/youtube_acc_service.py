@@ -150,16 +150,27 @@ class YouTubeService(ISocialAccountService):
             
             if existing_account:
                 # Cập nhật token và thông tin nếu tài khoản đã tồn tại
-                existing_account.access_token = encrypted_access_token
-                existing_account.refresh_token = encrypted_refresh_token
-                existing_account.token_expires_at = expires_at
-                existing_account.account_name = channel_info['channel_name']
-                existing_account.is_active = True
-                existing_account.updated_at = datetime.utcnow()
+                # Lấy thumbnail từ YouTube API
+                thumbnail_url = await YouTubeService._get_account_thumbnail(access_token=token_info['access_token'])
+                
+                # Cập nhật thông tin tài khoản
+                setattr(existing_account, 'access_token', encrypted_access_token)
+                setattr(existing_account, 'refresh_token', encrypted_refresh_token)
+                setattr(existing_account, 'token_expires_at', expires_at)
+                setattr(existing_account, 'account_name', channel_info['channel_name'])
+                setattr(existing_account, 'is_active', True)
+                setattr(existing_account, 'updated_at', datetime.utcnow())
+                
+                # Cập nhật thumbnail nếu có
+                if thumbnail_url:
+                    setattr(existing_account, 'thumbnail', thumbnail_url)
                 await db.commit()
                 await db.refresh(existing_account)
                 return existing_account
             else:
+                # Lấy thumbnail từ YouTube API
+                thumbnail_url = await YouTubeService._get_account_thumbnail(access_token=token_info['access_token'])
+                
                 # Tạo mới tài khoản nếu chưa tồn tại
                 social_account = SocialAccount(
                     user_id=user_id,
@@ -169,6 +180,7 @@ class YouTubeService(ISocialAccountService):
                     access_token=encrypted_access_token,
                     refresh_token=encrypted_refresh_token,
                     token_expires_at=expires_at,
+                    thumbnail=thumbnail_url,
                     is_active=True
                 )
                 db.add(social_account)
@@ -271,27 +283,37 @@ class YouTubeService(ISocialAccountService):
         account = await YouTubeService.get_social_account(db=db, user_id=user_id, account_id=account_id)
         logger.info(f"Account info: {account}")
         
-        if not account or not account.access_token:
+        if not account:
+            return None
+            
+        # Kiểm tra xem access_token có tồn tại không
+        if not getattr(account, 'access_token', None):
             return None
         
         # Giải mã token
         try:
-            access_token = token_encryption.decrypt(account.access_token)
+            access_token_value = getattr(account, 'access_token', None)
+            if not access_token_value:
+                return None
+            access_token = token_encryption.decrypt(access_token_value)
         except Exception:
             return None
         
         # Kiểm tra token còn hạn không
-        if account.token_expires_at and datetime.utcnow() < account.token_expires_at:
+        token_expires_at = getattr(account, 'token_expires_at', None)
+        if token_expires_at and datetime.utcnow() < token_expires_at:
             return {
                 'access_token': access_token,
                 'channel_name': account.account_name,
-                'channel_id': account.account_id
+                'channel_id': account.account_id,
+                'thumbnail': getattr(account, 'thumbnail', None)
             }
         
         # Thử refresh token nếu có
-        if account.refresh_token:
+        refresh_token_value = getattr(account, 'refresh_token', None)
+        if refresh_token_value:
             try:
-                refresh_token = token_encryption.decrypt(account.refresh_token)
+                refresh_token = token_encryption.decrypt(refresh_token_value)
                 new_token_info = await YouTubeService._refresh_access_token(refresh_token)
                 
                 if new_token_info:
@@ -299,20 +321,56 @@ class YouTubeService(ISocialAccountService):
                     encrypted_access_token = token_encryption.encrypt(new_token_info['access_token'])
                     expires_at = datetime.utcnow() + timedelta(seconds=new_token_info.get('expires_in', 3600))
                     
-                    account.access_token = encrypted_access_token
-                    account.token_expires_at = expires_at
-                    account.updated_at = datetime.utcnow()
+                    # Cập nhật các thuộc tính của account
+                    setattr(account, 'access_token', encrypted_access_token)
+                    setattr(account, 'token_expires_at', expires_at)
+                    setattr(account, 'updated_at', datetime.utcnow())
                     await db.commit()
                     
                     return {
                         'access_token': new_token_info['access_token'],
                         'channel_name': account.account_name,
-                        'channel_id': account.account_id
+                        'channel_id': account.account_id,
+                        'thumbnail': getattr(account, 'thumbnail', None)
                     }
             except Exception:
                 pass
         
         return None
+    
+    @staticmethod
+    async def _get_account_thumbnail(access_token: str) -> Optional[str]:
+        """
+        Lấy thumbnail từ YouTube API sử dụng access token.
+        
+        Args:
+            access_token: YouTube access token
+            
+        Returns:
+            URL của thumbnail hoặc None nếu không lấy được
+        """
+        try:
+            async with httpx.AsyncClient() as client:
+                url = "https://www.googleapis.com/youtube/v3/channels"
+                headers = {
+                    "Authorization": f"Bearer {access_token}"
+                }
+                params = {
+                    "part": "snippet",
+                    "mine": "true"  # lấy kênh chính của người dùng
+                }
+                response = await client.get(url, headers=headers, params=params)
+                response.raise_for_status()
+                data = response.json()
+
+                if "items" in data and len(data["items"]) > 0:
+                    thumbnails = data["items"][0]["snippet"]["thumbnails"]
+                    # Ưu tiên ảnh chất lượng cao
+                    return thumbnails.get("high", {}).get("url") or thumbnails.get("default", {}).get("url")
+                return None
+        except Exception as e:
+            print(f"Lỗi khi lấy thumbnail cho YouTube: {e}")
+            return None
     
     @staticmethod
     async def _refresh_access_token(refresh_token: str) -> Optional[Dict[str, Any]]:
@@ -344,6 +402,7 @@ class YouTubeService(ISocialAccountService):
     async def get_user_social_accounts(db: AsyncSession, user_id: uuid.UUID) -> list[SocialAccount]:
         """
         Lấy danh sách tài khoản YouTube của người dùng.
+        Chỉ lấy thumbnail từ cơ sở dữ liệu, không gọi API.
         
         Args:
             db: Database session (AsyncSession)
@@ -367,6 +426,7 @@ class YouTubeService(ISocialAccountService):
                                  account_id: uuid.UUID=None) -> Optional[SocialAccount]:
         """
         Lấy thông tin một tài khoản YouTube cụ thể.
+        Chỉ lấy thumbnail từ cơ sở dữ liệu, không gọi API.
         
         Args:
             db: Database session (AsyncSession)
