@@ -18,11 +18,15 @@ router = APIRouter()
 async def get_all_subscription_plans(
     skip: int = 0,
     limit: int = 100,
-    db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_active_superuser)
+    db: AsyncSession = Depends(get_db)
 ):
     """
-    [ADMIN] Lấy danh sách tất cả các gói cước (plans).
+    [PUBLIC] Lấy danh sách tất cả các gói cước (plans).
+    
+    **Chức năng:**
+    - API này cho phép tất cả mọi người truy cập, không yêu cầu đăng nhập.
+    - Trả về danh sách tất cả các gói cước có sẵn trong hệ thống.
+    - Giúp người dùng xem và so sánh các gói cước trước khi đăng ký.
     """
     return await SubscriptionPlanService.get_all_subscription_plans(db, skip, limit)
 
@@ -47,15 +51,15 @@ async def create_subscription_plan(
 @router.get("/plans/{plan_id}", response_model=SubscriptionPlanRead)
 async def get_subscription_plan(
     plan_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_active_superuser)
+    db: AsyncSession = Depends(get_db)
 ):
     """
-    [ADMIN] Lấy thông tin chi tiết của một gói cước.
+    [PUBLIC] Lấy thông tin chi tiết của một gói cước.
     
     **Chức năng:**
-    - API này dành riêng cho quản trị viên (superuser).
+    - API này cho phép tất cả mọi người truy cập, không yêu cầu đăng nhập.
     - Trả về thông tin chi tiết của một gói cước cụ thể.
+    - Giúp người dùng xem chi tiết về một gói cước trước khi đăng ký.
     """
     return await SubscriptionPlanService.get_subscription_plan(db, plan_id)
 
