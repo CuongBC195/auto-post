@@ -15,11 +15,18 @@ from app.models import (
     User, 
     MediaAsset, 
     SocialAccount, 
-    Post, 
-    PostMedia, 
+    platform_post_media_asset,
     PlatformPost, 
-    YouTubeMetadata
+    YouTubeMetadata,
+    user_subscription,
+    subscription 
 )
+
+# ensure JSONB type works with SQLite fallback
+try:
+    from sqlalchemy.dialects.postgresql import JSONB  # noqa: F401
+except ImportError:
+    pass
 
 async def create_tables():
     print(f"Kết nối đến database: {settings.DATABASE_URL}")

@@ -402,12 +402,10 @@
     },
     {
       "id": 5,
-      "title": "Soạn thảo, quản lý nội dung bài đăng và tích hợp OpenAI (Backend)// lưu ý phải cho chọn mô hình ai, và phải có chỗ để cho người dùng chỉnh prompt, mỗi nền tảng phải có nội dung đăng bài khác nhau người dùng có thể tùy chỉnh",
+      "title": "Soạn thảo, quản lý nội dung bài đăng và tích hợp gemini (Backend)// lưu ý phải cho chọn các mô hình ai như gemini opentai mô hình ai, và phải có chỗ để cho người dùng chỉnh prompt, mỗi nền tảng phải có nội dung đăng bài khác nhau người dùng có thể tùy chỉnh ví dụ như facebook thì facebook reel đăng nội dung kiểu khác, facebook trên page kiểu khác và youtube hay intagram cũng vậy",
       "status": "pending",
       "description": "Triển khai API backend cho phép người dùng quản lý thông tin chi tiết của từng kế hoạch đăng bài trong một bảng cơ sở dữ liệu. Tích hợp API của OpenAI để tự động tạo nội dung bài đăng từ prompt do người dùng nhập vào.",
-      "details": "1.  **Thiết kế/Cập nhật mô hình dữ liệu cho bảng `posts_management`**: Bảng này sẽ lưu trữ toàn bộ thông tin cho một kế hoạch đăng bài, bao gồm:\n    * `id` (UUID, PK), `user_id` (FK đến `users`, NOT NULL)\n    * `image_media_id` (FK đến `media_assets`, nullable, nếu đăng ảnh)\n    * `video_media_id` (FK đến `media_assets`, nullable, nếu đăng video)\n    * `thumbnail_media_id` (FK đến `media_assets`, nullable, ảnh nền cho video)\n    * `prompt_for_content` (TEXT, prompt người dùng nhập để AI tạo nội dung)\n    * `generated_content` (TEXT, nội dung do AI tạo, người dùng có thể chỉnh sửa)\n    * `final_content` (TEXT NOT NULL, nội dung cuối cùng sẽ được đăng, có thể là `generated_content` đã chỉnh sửa hoặc nội dung tự nhập)\n    * `brand_name` (VARCHAR, nullable)\n    * `target_social_account_ids` (JSONB hoặc TEXT ARRAY, chứa IDs từ bảng `social_accounts` mà bài này sẽ đăng lên, ví dụ: `[{platform: 'facebook', account_id: 'social_acc_fb_uuid'}, {platform: 'youtube', account_id: 'social_acc_yt_uuid'}]`)\n    * `facebook_post_format` (VARCHAR, ví dụ: 'reel', 'video', 'image', 'text', nullable)\n    * `youtube_title` (TEXT, nullable)\n    * `youtube_description` (TEXT, nullable)\n    * `youtube_tags` (TEXT ARRAY, nullable)\n    * `created_at` (TIMESTAMPZ, default NOW()), `updated_at` (TIMESTAMPZ, default NOW())\n    * (Các trường về lịch đăng và trạng thái đăng sẽ được quản lý trong Task 6 và Task 10, nhưng có thể có một trường `status` cơ bản ở đây như 'draft', 'ready_to_schedule')\n2.  **Triển khai API CRUD cho bảng `posts_management`**: \n    * `POST /api/v1/posts-management/`: Tạo một kế hoạch đăng bài mới.\n    * `GET /api/v1/posts-management/`: Liệt kê các kế hoạch (có phân trang, lọc theo user, brand).\n    * `GET /api/v1/posts-management/{post_id}`: Lấy chi tiết một kế hoạch.\n    * `PUT /api/v1/posts-management/{post_id}`: Cập nhật thông tin một kế hoạch.\n    * `DELETE /api/v1/posts-management/{post_id}`: Xóa một kế hoạch.\n3.  **Triển khai API endpoint để gọi OpenAI tạo nội dung**: \n    * `POST /api/v1/content-generation/openai`: Nhận `prompt_for_content` (và có thể là `brand_name`, `target_platform` để tùy chỉnh prompt ngầm). \n    * Backend sẽ xây dựng một prompt hoàn chỉnh hơn, gọi API OpenAI (ví dụ: GPT-3.5-turbo, GPT-4) và trả về `generated_content`.\n    * Người dùng sau đó có thể quyết định sử dụng nội dung này (cập nhật vào `final_content` của một kế hoạch đăng bài cụ thể thông qua API PUT ở trên).\n4.  **Lưu trữ OpenAI API key an toàn**: Đã thực hiện trong Task 1 (biến môi trường).",
       "priority": "medium",
-      "testStrategy": "1.  Kiểm tra các API CRUD cho bảng `posts_management` (tạo, đọc, cập nhật, xóa kế hoạch đăng bài).\n2.  Kiểm tra API gọi OpenAI: gửi prompt, nhận nội dung được tạo, xử lý lỗi từ OpenAI (API key sai, hết quota).\n3.  Kiểm tra việc lưu trữ và cập nhật các trường dữ liệu trong `posts_management` chính xác.\n4.  Xác minh cấu trúc bảng trong DB khớp với thiết kế và các mối quan hệ FK với `users`, `media_assets` hoạt động đúng.",
       "dependencies": [
         1,
         4
@@ -416,18 +414,8 @@
       "affected_files": [],
       "subtasks": [
         {
-          "id": 1,
-          "title": "Thiết kế và triển khai mô hình dữ liệu `PostsManagement`",
-          "description": "Định nghĩa SQLAlchemy model cho bảng `posts_management` với các trường chi tiết đã liệt kê, bao gồm cả các FK đến `users` và `media_assets`.",
-          "dependencies": [],
-          "details": "Tạo model `PostsManagement` trong `app/models/`. Bao gồm các kiểu dữ liệu phù hợp (UUID, TEXT, VARCHAR, JSONB/ARRAY, TIMESTAMPZ). Tạo migration mới với Alembic để tạo bảng này.",
-          "status": "pending",
-          "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
-          "affected_files": []
-        },
-        {
           "id": 2,
-          "title": "Triển khai API Backend (CRUD) để quản lý các bản ghi `PostsManagement`",
+          "title": "Triển khai API Backend (CRUD) để quản lý các bản ghi `Posts`",
           "description": "Xây dựng các API endpoints cho phép tạo, đọc, cập nhật, xóa các kế hoạch đăng bài.",
           "dependencies": [
             "5.1"
@@ -440,9 +428,9 @@
         {
           "id": 3,
           "title": "Tích hợp OpenAI API: Xây dựng API endpoint để tạo nội dung",
-          "description": "Tạo API endpoint nhận prompt từ người dùng, gọi đến API của OpenAI và trả về nội dung được tạo.",
+          "description": "Tạo API endpoint nhận prompt từ người dùng, gọi đến API của gemini và trả về nội dung được tạo.",
           "dependencies": [],
-          "details": "Tạo service `app/services/openai_service.py` chứa logic gọi API OpenAI (sử dụng thư viện `openai`). Endpoint `POST /api/v1/content-generation/openai` sẽ nhận `prompt` (và các thông tin tùy chọn khác), gọi service này và trả về text. Cấu hình timeout, error handling.",
+          "details": "Tạo service `app/services/gemini_service.py` chứa logic gọi API gemini. Endpoint `POST /api/v1/content-generation/openai` sẽ nhận `prompt` (và các thông tin tùy chọn khác), gọi service này và trả về text. Cấu hình timeout, error handling.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
           "affected_files": []
@@ -469,7 +457,7 @@
             "5.3",
             "5.4"
           ],
-          "details": "Sử dụng `pytest`. Viết test cho các trường hợp thành công, lỗi của API CRUD `PostsManagement`. Mock API call đến OpenAI để test endpoint tạo nội dung mà không tốn chi phí thật.",
+          "details": "Sử dụng `pytest`. Viết test cho các trường hợp thành công, lỗi của API CRUD `Posts`. Mock API call đến OpenAI để test endpoint tạo nội dung mà không tốn chi phí thật.",
           "status": "pending",
           "affected_files_note": "Khi làm xong task này, bắt buộc phải ghi tên các file đã tạo hoặc chỉnh sửa vào đây.",
           "affected_files": []

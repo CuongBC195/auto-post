@@ -22,6 +22,7 @@ class SocialAccount(Base):
     access_token = Column(String, nullable=True)  # Token để truy cập API (được mã hóa)
     refresh_token = Column(String, nullable=True)
     token_expires_at = Column(DateTime, nullable=True)
+    thumbnail = Column(String, nullable=True)  # URL của ảnh đại diện
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

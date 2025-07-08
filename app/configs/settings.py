@@ -1,10 +1,11 @@
 import os
 from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from dotenv import load_dotenv
+from pathlib import Path
 
-# Load .env file
-load_dotenv()
+# Xác định đường dẫn đến thư mục gốc của dự án
+# Điều này đảm bảo file .env luôn được tìm thấy, bất kể bạn chạy ứng dụng từ đâu
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 class Settings(BaseSettings):
     # Application settings
@@ -12,40 +13,53 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/v1"
     
     # Security settings
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "your-secret-key-for-development-only")
-    ENCRYPTION_KEY: str = os.getenv("ENCRYPTION_KEY", "your-encryption-key-for-development-only") 
+    SECRET_KEY: str
+    ENCRYPTION_KEY: str 
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     
     # Database settings
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql+asyncpg://postgres:root@localhost:5432/dangbaitudong")
+    DATABASE_URL: str
     
     # CORS settings
     CORS_ORIGINS: List[str] = ["*"]
     
     # Social media API settings
-    FACEBOOK_API_VERSION: str = "v22.0"
+    FACEBOOK_API_VERSION: str = "v23.0"
     FACEBOOK_API_BASE_URL: str = f"https://graph.facebook.com/{FACEBOOK_API_VERSION}"
+    FACEBOOK_APP_ID: str
+    FACEBOOK_APP_SECRET: str
     
     YOUTUBE_API_VERSION: str = "v3"
     YOUTUBE_API_BASE_URL: str = "https://www.googleapis.com/youtube/v3"
-    
+    YOUTUBE_CLIENT_ID: str
+    YOUTUBE_CLIENT_SECRET: str
+
     # OpenAI settings
-    OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
+    OPENAI_API_KEY: Optional[str] = None
     
     # Cloud storage settings
-    CLOUD_STORAGE_PROVIDER: str = os.getenv("CLOUD_STORAGE_PROVIDER", "local")  # local, s3, gcs
-    S3_ACCESS_KEY: Optional[str] = os.getenv("S3_ACCESS_KEY")
-    S3_SECRET_KEY: Optional[str] = os.getenv("S3_SECRET_KEY")
-    S3_BUCKET_NAME: Optional[str] = os.getenv("S3_BUCKET_NAME")
-    S3_REGION: Optional[str] = os.getenv("S3_REGION")
-    GCS_PROJECT_ID: Optional[str] = os.getenv("GCS_PROJECT_ID")
-    GCS_BUCKET_NAME: Optional[str] = os.getenv("GCS_BUCKET_NAME")
+    CLOUD_STORAGE_PROVIDER: str = "local"
+    S3_ACCESS_KEY: Optional[str] = None
+    S3_SECRET_KEY: Optional[str] = None
+    S3_BUCKET_NAME: Optional[str] = None
+    S3_REGION: Optional[str] = None
+    GCS_PROJECT_ID: Optional[str] = None
+    GCS_BUCKET_NAME: Optional[str] = None
     
-    # Local file storage settings (for development)
-    LOCAL_STORAGE_PATH: str = os.getenv("LOCAL_STORAGE_PATH", "./uploads")
+    # Local file storage settings
+    LOCAL_STORAGE_PATH: str = "./uploads"
     
-    model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
+    # Supabase settings
+    SUPABASE_URL: Optional[str] = None
+    SUPABASE_SERVICE_KEY: Optional[str] = None
+    SUPABASE_ANON_KEY: Optional[str] = None
+    SUPABASE_STORAGE_BUCKET: str = "media"
+    SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
+    
+    class Config:
+        env_file = BASE_DIR / ".env"
+        env_file_encoding = 'utf-8'
+        case_sensitive = True
 
-# Initialize settings
 settings = Settings()

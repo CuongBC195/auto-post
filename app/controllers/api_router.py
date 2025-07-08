@@ -1,52 +1,19 @@
 from fastapi import APIRouter
 
-from app.configs.settings import settings
-from app.controllers import (
-    auth_controller,
-    user_controller,
-    social_account_controller
-    # media_controller,
-    # post_controller,
-    # schedule_controller
-)
+from app.controllers import auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller
 
-# Tạo API router chính
+
 api_router = APIRouter()
 
-# Đăng ký các router con
+# Các router hiện có
+api_router.include_router(auth_controller.router, prefix="/auth", tags=["auth"])
+api_router.include_router(user_controller.router, prefix="/users", tags=["users"])
+api_router.include_router(facebook_controller.router, prefix="/facebook", tags=["facebook"])
+api_router.include_router(instagram_controller.router, prefix="/instagram", tags=["instagram"])
+api_router.include_router(youtube_controller.router, prefix="/youtube", tags=["youtube"])
+api_router.include_router(scheduled_video_controller.router, prefix="/scheduled-videos", tags=["scheduled-videos"])
 
-api_router.include_router(
-    auth_controller.router,
-    prefix=f"{settings.API_V1_PREFIX}/auth",
-    tags=["Authentication"]
-)
+# Thêm các router mới
 
-api_router.include_router(
-    user_controller.router,
-    prefix=f"{settings.API_V1_PREFIX}/users",
-    tags=["Users"]
-)
-
-api_router.include_router(
-    social_account_controller.router,
-    prefix=f"{settings.API_V1_PREFIX}/social-accounts",
-    tags=["Social Accounts"]
-)
-
-# api_router.include_router(
-#     media_controller.router,
-#     prefix=f"{settings.API_V1_PREFIX}/media",
-#     tags=["Media"]
-# )
-
-# api_router.include_router(
-#     post_controller.router,
-#     prefix=f"{settings.API_V1_PREFIX}/posts",
-#     tags=["Posts"]
-# )
-
-# api_router.include_router(
-#     schedule_controller.router,
-#     prefix=f"{settings.API_V1_PREFIX}/schedules",
-#     tags=["Schedules"]
-# )
+api_router.include_router(subscription_controller.router, prefix="/subscriptions", tags=["subscriptions"])
+api_router.include_router(admin_controller.router, prefix="/admin", tags=["admin"])

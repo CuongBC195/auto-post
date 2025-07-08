@@ -7,13 +7,14 @@ from app.database.database import get_db
 from app.services.user_service import UserService
 from app.middlewares.auth_middleware import create_access_token, get_current_user
 from app.configs.settings import settings
-
+from fastapi import Form
 router = APIRouter()
 
 
 @router.post("/login")
 async def login(
-    form_data: OAuth2PasswordRequestForm = Depends(),
+    username:str= Form(...),
+    password:str= Form(...),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -25,8 +26,8 @@ async def login(
     # Xác thực người dùng với email/password
     user = await UserService.authenticate_user(
         db=db,
-        email=form_data.username,
-        password=form_data.password
+        email=username,
+        password=password
     )
     
     if not user:
