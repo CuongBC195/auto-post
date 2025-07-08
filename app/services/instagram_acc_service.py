@@ -14,6 +14,9 @@ import json
 from fastapi import HTTPException
 from app.models.platform_post_media_asset import platform_post_media_asset
 from app.exceptions.api_exceptions import BadRequestException
+from sqlalchemy.orm import selectinload
+from typing import List
+from sqlalchemy import join
 
 INSTAGRAM_GRAPH_API_URL = "https://graph.facebook.com/v23.0"
 
@@ -42,184 +45,210 @@ class InstagramService:
         return [url_field]
 
     @staticmethod
-    async def publish_platform_post(
-        db: AsyncSession,
-        platform_post_id: str
-    ) -> dict:
-        # 1. Lấy thông tin platform_post
-        stmt_pp = select(PlatformPost).where(PlatformPost.id == platform_post_id)
-        result_pp = await db.execute(stmt_pp)
-        platform_post: PlatformPost = result_pp.scalars().first()
-        if not platform_post:
-            raise BadRequestException("Không tìm thấy bản ghi platform_post.")
+    async def publish_platform_post(db: AsyncSession, platform_post_id: str) -> dict:
+        """Publish a queued platform_post to Instagram with async polling and timeout-safe publish."""
 
-        # 2. Lấy media_asset_id từ bảng liên kết
-        stmt_link = select(platform_post_media_asset.c.media_asset_id).where(
-            platform_post_media_asset.c.platform_post_id == platform_post_id
+        stmt_pp = (
+            select(PlatformPost)
+            .where(PlatformPost.id == platform_post_id)
+            .options(selectinload(PlatformPost.social_account))
         )
-        result_link = await db.execute(stmt_link)
-        media_asset_id = result_link.scalar_one_or_none()
-        if not media_asset_id:
-            raise BadRequestException("Không tìm thấy media asset liên kết.")
+        platform_post: PlatformPost | None = (await db.execute(stmt_pp)).scalars().first()
+        if not platform_post:
+            raise BadRequestException("Không tìm thấy platform_post.")
 
-        # 3. Lấy media asset
-        media_asset = await db.get(MediaAsset, media_asset_id)
+        social_account: SocialAccount | None = platform_post.social_account
+        if not social_account or social_account.platform != platform_post.platform:
+            raise BadRequestException("Account IG mismatch.")
+
+        stmt_media = (
+            select(MediaAsset)
+            .select_from(
+                join(
+                    platform_post_media_asset,
+                    MediaAsset,
+                    platform_post_media_asset.c.media_asset_id == MediaAsset.id,
+                )
+            )
+            .where(platform_post_media_asset.c.platform_post_id == platform_post_id)
+        )
+        media_asset: MediaAsset | None = (await db.execute(stmt_media)).scalars().first()
         if not media_asset:
             raise BadRequestException("Không tìm thấy media asset.")
 
-        # 4. Lấy thông tin social_account
-        stmt_acc = select(SocialAccount).where(SocialAccount.id == platform_post.social_account_id)
-        result_acc = await db.execute(stmt_acc)
-        social_account: SocialAccount = result_acc.scalars().first()
-        if not social_account or social_account.platform != platform_post.platform:
-            raise BadRequestException("Không tìm thấy tài khoản Instagram hợp lệ.")
+        access_token: str = token_encryption.decrypt(social_account.access_token)
+        ig_user_id: str = social_account.account_id
+        caption: str = platform_post.generated_content or ""
 
-        # 5. Giải mã access_token và lấy IG_USER_ID
-        access_token = token_encryption.decrypt(social_account.access_token)
-        ig_user_id = social_account.account_id
-
-        # 6. Lấy nội dung từ platform_post.generated_content
-        caption = platform_post.generated_content or ""
-
-        # 7. Lấy url media từ media_asset
         urls = InstagramService._extract_urls(media_asset.url)
         image_urls = [u for u in urls if media_asset.file_type.startswith("image")]
         video_urls = [u for u in urls if media_asset.file_type.startswith("video")]
-
-        # 8. Lấy định dạng post đặc thù từ platform_specific_data
-        platform_specific_data = platform_post.platform_specific_data or {}
-        platform_type = platform_specific_data.get("platform_type", "").strip().lower()  # ví dụ: "instagram-reels", "instagram-feed"
-
         total_media = len(image_urls) + len(video_urls)
+
+        psd = platform_post.platform_specific_data or {}
+        platform_type = (psd.get("platform_type") or "").strip().lower()
 
         if platform_type == "instagram-reels":
             media_type = "REELS"
         elif platform_type == "instagram-feed":
             if total_media > 1:
-                media_type = "CAROUSEL"  # override nếu người dùng chọn instagram-feed nhưng nhiều ảnh
+                media_type = "CAROUSEL"
             elif image_urls:
                 media_type = "PHOTO"
             else:
-                raise BadRequestException("Không có ảnh nào để đăng Instagram Feed.")
+                raise BadRequestException("Không có ảnh để đăng IG Feed.")
+        else:
+            media_type = "CAROUSEL" if total_media > 1 else ("REELS" if video_urls else "PHOTO")
 
-
-        # 9. Đăng bài lên Instagram
-        timeout_config = httpx.Timeout(60.0, connect=10.0, read=50.0, write=50.0)
-        async with httpx.AsyncClient(timeout=timeout_config) as client:
+        timeout = httpx.Timeout(timeout=60.0, connect=10.0, read=60.0, write=30.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             try:
                 if media_type == "CAROUSEL":
-                    children_ids = []
-                    for url in image_urls + video_urls:
-                        is_video = url in video_urls
-                        create_media_payload = {
+                    async def create_child(url: str, is_video: bool, is_first: bool) -> str:
+                        payload = {
                             "access_token": access_token,
-                            "caption": caption if not children_ids else "",
-                            "is_carousel_item": True
+                            "is_carousel_item": True,
+                            "caption": caption if is_first else "",
+                            "media_type": "VIDEO" if is_video else "IMAGE",
+                            ("video_url" if is_video else "image_url"): url,
                         }
-                        if is_video:
-                            create_media_payload["media_type"] = "VIDEO"
-                            create_media_payload["video_url"] = url
-                        else:
-                            create_media_payload["media_type"] = "IMAGE"
-                            create_media_payload["image_url"] = url
-                        resp = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=create_media_payload)
-                        resp.raise_for_status()
-                        children_ids.append(resp.json()["id"])
-                    carousel_payload = {
+                        r = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=payload)
+                        r.raise_for_status()
+                        return r.json()["id"]
+
+                    tasks = [
+                        create_child(u, u in video_urls, i == 0)
+                        for i, u in enumerate(image_urls + video_urls)
+                    ]
+                    children_ids: List[str] = await asyncio.gather(*tasks)
+
+                    # Wait for each child to be ready
+                    for media_id in children_ids:
+                        for _ in range(10):
+                            status_resp = await client.get(
+                                f"{INSTAGRAM_GRAPH_API_URL}/{media_id}",
+                                params={"fields": "status_code", "access_token": access_token},
+                            )
+                            status_resp.raise_for_status()
+                            status = status_resp.json().get("status_code")
+                            if status in ["FINISHED", "PUBLISHED"]:
+                                break
+                            await asyncio.sleep(2)
+
+                    create_media_payload = {
                         "access_token": access_token,
                         "media_type": "CAROUSEL",
                         "children": ",".join(children_ids),
-                        "caption": caption
+                        "caption": caption,
                     }
-                    resp = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=carousel_payload)
+                    resp = await client.post(
+                        f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=create_media_payload
+                    )
                     resp.raise_for_status()
                     container_id = resp.json()["id"]
                 else:
                     create_media_payload = {
                         "access_token": access_token,
-                        "caption": caption
+                        "caption": caption,
                     }
                     if media_type == "PHOTO":
-                        create_media_payload["image_url"] = image_urls[0]
-                        create_media_payload["media_type"] = "IMAGE"
-                    elif media_type == "VIDEO":
-                        create_media_payload["video_url"] = video_urls[0]
-                        create_media_payload["media_type"] = "REELS"
-                    elif media_type == "REELS":
-                        create_media_payload["video_url"] = video_urls[0]
-                        create_media_payload["media_type"] = "REELS"
-                    else:
-                        raise BadRequestException("media_type không hợp lệ cho Instagram")
-                    resp = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=create_media_payload)
+                        create_media_payload.update({
+                            "media_type": "IMAGE",
+                            "image_url": image_urls[0],
+                        })
+                    elif media_type in ("REELS", "VIDEO"):
+                        create_media_payload.update({
+                            "media_type": "REELS",
+                            "video_url": video_urls[0],
+                        })
+                    resp = await client.post(
+                        f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media", json=create_media_payload
+                    )
                     resp.raise_for_status()
                     container_id = resp.json()["id"]
-                    if create_media_payload["media_type"] == "REELS":
-                        await asyncio.sleep(35)
-                publish_payload = {
-                    "access_token": access_token,
-                    "creation_id": container_id
-                }
-                resp = await client.post(f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media_publish", json=publish_payload)
-                resp.raise_for_status()
-                media_id = resp.json()["id"]
-                status_code = None
-                for _ in range(10):
-                    await asyncio.sleep(6)
-                    status_resp = await client.get(f"{INSTAGRAM_GRAPH_API_URL}/{container_id}?fields=status_code&access_token={access_token}")
+
+                # Wait until container ready
+                for _ in range(20):
+                    status_resp = await client.get(
+                        f"{INSTAGRAM_GRAPH_API_URL}/{container_id}",
+                        params={"fields": "status_code", "access_token": access_token},
+                    )
                     status_resp.raise_for_status()
                     status_code = status_resp.json().get("status_code")
-                    if status_code in ("PUBLISHED", "ERROR", "FINISHED", "EXPIRED"):
+                    if status_code in {"FINISHED", "PUBLISHED", "ERROR", "EXPIRED"}:
                         break
+                    await asyncio.sleep(3)
+
+                # Try publishing
+                publish_payload = {
+                    "access_token": access_token,
+                    "creation_id": container_id,
+                }
+                try:
+                    resp = await client.post(
+                        f"{INSTAGRAM_GRAPH_API_URL}/{ig_user_id}/media_publish", json=publish_payload
+                    )
+                    resp.raise_for_status()
+                    media_id = resp.json().get("id")
+                except httpx.ReadTimeout:
+                    # Fallback: check if IG already published
+                    status_check = await client.get(
+                        f"{INSTAGRAM_GRAPH_API_URL}/{container_id}",
+                        params={"fields": "status_code", "access_token": access_token},
+                    )
+                    status_check.raise_for_status()
+                    status_code = status_check.json().get("status_code")
+                    if status_code != "PUBLISHED":
+                        raise HTTPException(status_code=504, detail="IG không phản hồi kịp khi publish.")
+                    media_id = container_id
+
                 permalink = None
                 if status_code == "PUBLISHED":
                     try:
-                        permalink_resp = await client.get(f"{INSTAGRAM_GRAPH_API_URL}/{media_id}?fields=permalink&access_token={access_token}")
-                        permalink_resp.raise_for_status()
-                        permalink = permalink_resp.json().get("permalink")
+                        pp_resp = await client.get(
+                            f"{INSTAGRAM_GRAPH_API_URL}/{media_id}",
+                            params={"fields": "permalink", "access_token": access_token},
+                        )
+                        pp_resp.raise_for_status()
+                        permalink = pp_resp.json().get("permalink")
                     except Exception:
                         permalink = None
+
                 platform_post.platform_post_id = media_id
                 platform_post.status = "published" if status_code == "PUBLISHED" else "failed"
                 platform_post.post_url = permalink if status_code == "PUBLISHED" else None
-                platform_post.platform_specific_data = platform_post.platform_specific_data or {}
-                platform_post.platform_specific_data["status_code"] = status_code
+                psd["status_code"] = status_code
                 if permalink:
-                    platform_post.platform_specific_data["permalink"] = permalink
+                    psd["permalink"] = permalink
+                platform_post.platform_specific_data = psd
                 platform_post.published_at = datetime.utcnow() if status_code == "PUBLISHED" else None
                 platform_post.updated_at = datetime.utcnow()
+
                 await db.commit()
                 await db.refresh(platform_post)
+
                 return {
                     "media_id": media_id,
                     "status_code": status_code,
-                    "post_url": permalink
+                    "post_url": permalink,
                 }
+
             except Exception as e:
-                error_response = None
-                error_json = None
-                if isinstance(e, httpx.HTTPStatusError) and hasattr(e, 'response'):
+                await db.rollback()
+                error_text = None
+                if isinstance(e, httpx.HTTPStatusError) and e.response is not None:
                     try:
-                        error_response = e.response.text
-                        import json
-                        try:
-                            error_json = json.loads(error_response)
-                        except Exception:
-                            error_json = None
+                        error_text = e.response.text
                     except Exception:
-                        error_response = str(e)
+                        error_text = str(e.response)
+
+                psd = platform_post.platform_specific_data or {}
+                psd.update({"error": str(e), "error_response": error_text})
                 platform_post.status = "failed"
-                platform_post.platform_specific_data = platform_post.platform_specific_data or {}
-                platform_post.platform_specific_data["error"] = str(e)
-                if error_response:
-                    platform_post.platform_specific_data["error_response"] = error_response
-                if error_json:
-                    platform_post.platform_specific_data["error_json"] = error_json
+                platform_post.platform_specific_data = psd
                 platform_post.updated_at = datetime.utcnow()
                 await db.commit()
                 await db.refresh(platform_post)
-                if error_json:
-                    raise HTTPException(status_code=400, detail=error_json)
-                elif error_response:
-                    raise HTTPException(status_code=400, detail=error_response)
-                else:
-                    raise HTTPException(status_code=400, detail=str(e))
+
+                raise HTTPException(status_code=400, detail=error_text or str(e)) from e
+
