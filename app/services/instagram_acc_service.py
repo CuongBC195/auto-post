@@ -215,13 +215,13 @@ class InstagramService:
                         permalink = None
 
                 platform_post.platform_post_id = media_id
-                platform_post.status = "published" if status_code == "PUBLISHED" else "failed"
+                platform_post.status = "published" if status_code == "FINISHED" else "failed"
                 platform_post.post_url = permalink if status_code == "PUBLISHED" else None
                 psd["status_code"] = status_code
                 if permalink:
                     psd["permalink"] = permalink
                 platform_post.platform_specific_data = psd
-                platform_post.published_at = datetime.utcnow() if status_code == "PUBLISHED" else None
+                platform_post.published_at = datetime.utcnow() if status_code == "FINISHED" else None
                 platform_post.updated_at = datetime.utcnow()
 
                 await db.commit()
