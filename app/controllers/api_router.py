@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.controllers import auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller
+from app.controllers import auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller, task_controller
 
 
 api_router = APIRouter()
@@ -17,3 +17,4 @@ api_router.include_router(scheduled_video_controller.router, prefix="/scheduled-
 
 api_router.include_router(subscription_controller.router, prefix="/subscriptions", tags=["subscriptions"])
 api_router.include_router(admin_controller.router, prefix="/admin", tags=["admin"])
+api_router.include_router(task_controller.task_router, prefix="/tasks", tags=["tasks"])

@@ -203,12 +203,9 @@ class InstagramService:
                     media_id = container_id
 
                 permalink = None
-                if status_code == "PUBLISHED":
+                if status_code == "FINISHED":
                     try:
-                        pp_resp = await client.get(
-                            f"{INSTAGRAM_GRAPH_API_URL}/{media_id}",
-                            params={"fields": "permalink", "access_token": access_token},
-                        )
+                        pp_resp = await client.get(f"{INSTAGRAM_GRAPH_API_URL}/{media_id}?fields=permalink&access_token={access_token}")
                         pp_resp.raise_for_status()
                         permalink = pp_resp.json().get("permalink")
                     except Exception:
@@ -216,7 +213,7 @@ class InstagramService:
 
                 platform_post.platform_post_id = media_id
                 platform_post.status = "published" if status_code == "FINISHED" else "failed"
-                platform_post.post_url = permalink if status_code == "PUBLISHED" else None
+                platform_post.post_url = permalink if status_code == "FINISHED" else None
                 psd["status_code"] = status_code
                 if permalink:
                     psd["permalink"] = permalink

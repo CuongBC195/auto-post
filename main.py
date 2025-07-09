@@ -2,10 +2,12 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import traceback
+import os
 
 from app.configs.settings import settings
 from app.middlewares.error_handler import ErrorHandlerMiddleware
 from app.controllers.api_router import api_router
+from app.celery_app import celery_app
 
 app = FastAPI(
     title=settings.APP_NAME,

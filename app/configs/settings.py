@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     APP_NAME: str = "Đăng Bài Tự Động"
     API_V1_PREFIX: str = "/v1"
     
+    # Celery settings
+    CELERY_BROKER_URL: str = "redis://localhost:6379/0"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/0"
+    CELERY_TASK_ALWAYS_EAGER: bool = False
+    
     # Security settings
     SECRET_KEY: str
     ENCRYPTION_KEY: str 

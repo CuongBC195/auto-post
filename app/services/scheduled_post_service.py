@@ -92,13 +92,19 @@ class ScheduledPostService:
     @staticmethod
     async def publish_post_immediately(db: AsyncSession, post_id: uuid.UUID, current_user_id: uuid.UUID):
         """
-        Ngay lập tức đăng một bài đăng đã sẵn sàng.
+        Ngay lập tức đăng một bài đăng đã sẵn sàng sử dụng Celery task.
         """
         try:
-            await PublishingService.publish_post(db, post_id, current_user_id)
+            # Sử dụng Celery task để đăng bài thay vì gọi trực tiếp
+            from app.tasks.content_publisher_tasks import publish_single_post
+            
+            # Gọi task Celery để xử lý bất đồng bộ
+            task_result = publish_single_post.delay(str(post_id), str(current_user_id))
+            
+            # Trả về task_id để có thể theo dõi trạng thái task nếu cần
+            return {"task_id": task_result.id, "status": "processing"}
         except Exception as e:
-            # Lỗi đã được xử lý và commit trong PublishingService,
-            # ở đây chỉ cần ném lại lỗi để controller xử lý response
+            # Xử lý lỗi khi gọi Celery task
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Không thể đăng bài ngay lập tức: {str(e)}"
