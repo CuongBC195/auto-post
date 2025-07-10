@@ -13,7 +13,8 @@ Cách sử dụng:
 celery_app.conf.beat_schedule = {
     'check-scheduled-posts-every-minute': {
         'task': 'publish_scheduled_posts',
-        'schedule': 60.0,  # Chạy mỗi 60 giây
+        'schedule': 10.0,  # Chạy mỗi 60 giây
+        'options': {'queue': 'default'},  # Đảm bảo task được đưa vào queue mặc định
     },
 }
 
