@@ -39,5 +39,10 @@ celery_app.conf.beat_schedule = {
         'schedule': 10.0,
         'options': {'queue': 'default'},
     },
+    'cleanup-old-media-daily': {
+        'task': 'cleanup_old_media',
+        'schedule': 86400.0,  # Chạy mỗi 24 giờ (86400 giây)
+        'options': {'queue': 'default'},
+    },
 }
 # celery -A app.celery_app beat --loglevel=info

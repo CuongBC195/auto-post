@@ -13,8 +13,13 @@ Cách sử dụng:
 celery_app.conf.beat_schedule = {
     'check-scheduled-posts-every-minute': {
         'task': 'publish_scheduled_posts',
-        'schedule': 10.0,  # Chạy mỗi 60 giây
+        'schedule': 10.0,  # Chạy mỗi 10 giây
         'options': {'queue': 'default'},  # Đảm bảo task được đưa vào queue mặc định
+    },
+    'cleanup-old-media-daily': {
+        'task': 'cleanup_old_media',
+        'schedule': 86400.0,  # Chạy mỗi 24 giờ (86400 giây)
+        'options': {'queue': 'default'},
     },
 }
 

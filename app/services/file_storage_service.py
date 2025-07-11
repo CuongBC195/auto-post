@@ -3,6 +3,7 @@ from uuid import uuid4
 import boto3
 import os
 import requests
+from datetime import datetime, timedelta
 
 # Cấu hình S3 (lấy từ biến môi trường hoặc settings)
 # Nên chuyển các giá trị này vào file settings.py để quản lý tập trung
@@ -17,9 +18,31 @@ BUCKET_NAME = "dangbai"
 ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-matroska"}
 
-MAX_VIDEO_SIZE = 5 * 1024 * 1024 * 1024  # 5GB
+MAX_VIDEO_SIZE = 2 * 1024 * 1024 * 1024  # 5GB
 
 class FileStorageService:
+    @staticmethod
+    def get_s3_client():
+        """Khởi tạo và trả về S3 client"""
+        return boto3.client(
+            "s3",
+            aws_access_key_id=AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
+            region_name=AWS_REGION_NAME,
+            endpoint_url=AWS_S3_ENDPOINT_URL
+        )
+    
+    @staticmethod
+    async def delete_file_from_s3(storage_path: str):
+        """Xóa file từ S3 storage"""
+        try:
+            s3 = FileStorageService.get_s3_client()
+            s3.delete_object(Bucket=BUCKET_NAME, Key=storage_path)
+            return True
+        except Exception as e:
+            print(f"Error deleting file {storage_path} from S3: {e}")
+            return False
+    
     @staticmethod
     async def upload_file_to_cms(file: UploadFile, user_id: str):
         # 1. Kiểm tra content_type hợp lệ
@@ -45,13 +68,7 @@ class FileStorageService:
         storage_path = f"{user_id}/{new_filename}"
 
         # 6. Khởi tạo S3 client
-        s3 = boto3.client(
-            "s3",
-            aws_access_key_id=AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
-            region_name=AWS_REGION_NAME,
-            endpoint_url=AWS_S3_ENDPOINT_URL
-        )
+        s3 = FileStorageService.get_s3_client()
 
         try:
             # 7. Tạo presigned PUT URL

@@ -9,11 +9,11 @@ Quản lý pipeline đăng bài đa nền tảng bằng Celery + SQLAlchemy (asy
 
 import asyncio
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from celery import chain
-from sqlalchemy import select
+from sqlalchemy import select, update, or_, and_
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.celery_app import celery_app
@@ -21,6 +21,8 @@ from app.database.database import async_session
 from app.models.platform_post import PlatformPost
 from app.models.media_asset import MediaAsset
 from app.models.platform_post_media_asset import platform_post_media_asset
+from app.services.file_storage_service import FileStorageService
+from app.repositories.media_asset_repository import MediaAssetRepository
 from app.services.facebook_acc_service import FacebookService
 from app.services.instagram_acc_service import InstagramService
 from app.services.youtube_acc_service import YouTubeService
@@ -291,3 +293,92 @@ def _process_post_publishing(post_id: str, user_id: str):
         call_platform_api.s(),
         update_post_status.s(),
     ).apply_async(queue="default")
+
+
+# ============================================================
+# 8. Xóa video đã đăng sau 3 ngày
+# ============================================================
+
+@celery_app.task(name="cleanup_old_media")
+def cleanup_old_media():
+    """Celery task: tìm và xóa media (video và hình ảnh) đã đăng quá 3 ngày.
+    
+    Sau khi xóa, cập nhật size_bytes = 0 để giảm dung lượng lưu trữ của người dùng.
+    """
+    loop = _get_loop()
+    try:
+        return loop.run_until_complete(_cleanup_old_media())
+    except Exception as e:
+        traceback.print_exc()
+        return {"status": "error", "message": str(e)}
+
+
+async def _cleanup_old_media():
+    """Tìm và xóa media (video và hình ảnh) đã đăng sau 3 ngày."""
+    deleted_count = 0
+    error_count = 0
+    
+    async with async_session() as db:
+        # Tính thời điểm 3 ngày trước
+        three_days_ago = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None) - timedelta(days=3)
+        
+        # Tìm tất cả các bài đăng đã published trước 3 ngày
+        stmt = select(PlatformPost).where(
+            PlatformPost.status == "published",
+            PlatformPost.published_at != None,
+            PlatformPost.published_at <= three_days_ago
+        )
+        old_posts = (await db.execute(stmt)).scalars().all()
+        
+        if not old_posts:
+            print("[Cleanup] No old posts found")
+            return {"status": "success", "message": "No old media files to delete", "deleted": 0, "errors": 0}
+        
+        print(f"[Cleanup] Found {len(old_posts)} old posts to process")
+        
+        for post in old_posts:
+            # Lấy media_asset_id liên kết với post
+            stmt_link = select(platform_post_media_asset.c.media_asset_id).where(
+                platform_post_media_asset.c.platform_post_id == post.id
+            )
+            media_asset_id = (await db.execute(stmt_link)).scalar_one_or_none()
+            
+            if not media_asset_id:
+                continue  # Không có media, bỏ qua
+            
+            # Lấy thông tin MediaAsset
+            media_asset = await db.get(MediaAsset, media_asset_id)
+            if not media_asset:
+                continue  # Không tìm thấy media, bỏ qua
+                
+            # Kiểm tra xem media đã bị xóa chưa
+            if media_asset.size_bytes == 0 or (isinstance(media_asset.url, dict) and media_asset.url.get("deleted")):
+                print(f"[Cleanup] Media {media_asset_id} already deleted, skipping")
+                continue  # Media đã bị xóa trước đó, bỏ qua
+            
+            # Xóa file từ S3
+            success = await FileStorageService.delete_file_from_s3(media_asset.storage_path)
+            
+            if success:
+                # Cập nhật thông tin trong database và đặt size_bytes = 0
+                deleted_at = datetime.now().isoformat()
+                update_success = await MediaAssetRepository.mark_media_asset_deleted(db, media_asset_id, deleted_at)
+                
+                if update_success:
+                    await db.commit()
+                    deleted_count += 1
+                    print(f"[Cleanup] Deleted {media_asset.file_type} for post {post.id}, media {media_asset_id}, path {media_asset.storage_path}")
+                else:
+                    await db.rollback()
+                    error_count += 1
+                    print(f"[Cleanup] Failed to update database for video {media_asset_id}")
+            else:
+                error_count += 1
+                print(f"[Cleanup] Failed to delete {media_asset.file_type} for post {post.id}, media {media_asset_id}, path {media_asset.storage_path}")
+    
+    return {
+        "status": "success",
+        "message": f"Deleted {deleted_count} media files with {error_count} errors",
+        "deleted": deleted_count,
+        "errors": error_count
+    }
