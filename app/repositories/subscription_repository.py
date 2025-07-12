@@ -131,6 +131,8 @@ class SubscriptionRepository:
         # Cập nhật các trường
         if data.subscription_id is not None:
             db_subscription.subscription_id = data.subscription_id
+        if data.start_date is not None:
+            db_subscription.start_date = data.start_date
         if data.end_date is not None:
             db_subscription.end_date = data.end_date
         if data.is_active is not None:

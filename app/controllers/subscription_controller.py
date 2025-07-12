@@ -2,14 +2,17 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import uuid
+from datetime import datetime
 
 from app.database.database import get_db
-from app.dto.subscription_dto import SubscriptionCreate, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
+from app.dto.subscription_dto import SubscriptionCreate, SubscriptionCreateSimple, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
 from app.services.user_subscription_service import UserSubscriptionService
 from app.services.subscription_plan_service import SubscriptionPlanService
 from app.middlewares.auth_middleware import get_current_active_superuser, get_current_user
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
+from app.models.subscription import Subscription
+from app.repositories.subscription_repository import SubscriptionRepository
 
 router = APIRouter()
 
@@ -101,23 +104,78 @@ async def delete_subscription_plan(
 
 @router.post("/", response_model=SubscriptionRead, status_code=status.HTTP_201_CREATED)
 async def create_subscription(
-    data: SubscriptionCreate,
+    data: SubscriptionCreateSimple,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_active_superuser)
+    current_user: User = Depends(get_current_user)
 ):
     """
-    [ADMIN] Tạo và gán thủ công một gói đăng ký cho người dùng.
+    [USER] Tạo một gói đăng ký cho người dùng.
 
     **Chức năng:**
-    - API này dành riêng cho quản trị viên (superuser).
-    - Cho phép admin tạo một bản ghi `UserSubscription` mới và liên kết nó với một `user_id` và `subscription_id` (gói cước) cụ thể.
-    - Đây là một hành động quản trị, không nằm trong luồng đăng ký thông thường của người dùng.
-    - Hữu ích khi cần gán gói, nâng cấp, hoặc sửa lỗi đăng ký cho người dùng theo cách thủ công.
+    - API này cho phép người dùng đã đăng nhập đăng ký gói dịch vụ có giá tiền lớn hơn 0.
+    - Cho phép người dùng tạo một bản ghi `UserSubscription` mới và liên kết nó với `subscription_id` (gói cước) cụ thể.
+    - Người dùng chỉ có thể đăng ký cho chính mình.
+    - Người dùng chỉ có thể đăng ký gói có giá tiền lớn hơn gói hiện tại hoặc khi gói hiện tại đã hết hạn.
+    - Hữu ích trong luồng đăng ký thông thường của người dùng.
 
     **Tham số:**
-    - `data`: Chứa `user_id` và `subscription_id` cần gán.
+    - `data`: Chứa `subscription_id` cần gán.
     """
-    return await UserSubscriptionService.create_subscription(db, data)
+    # Kiểm tra xem gói đăng ký mới có tồn tại không
+    new_subscription_plan = await db.get(Subscription, data.subscription_id)
+    if not new_subscription_plan:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy gói đăng ký"
+        )
+    
+    # Không cho đăng ký gói có giá nhỏ hơn 0
+    if new_subscription_plan.price <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Gói đăng ký miễn phí chỉ có thể được gán bởi quản trị viên"
+        )
+    
+    # Kiểm tra gói đăng ký hiện tại của người dùng
+    existing_subscription = await SubscriptionRepository.get_by_user_id(db, current_user.id)
+    
+    # Nếu người dùng đã có gói đăng ký
+    if existing_subscription:
+        # Lấy thông tin gói cước hiện tại
+        current_plan = existing_subscription.subscription_plan
+        
+        # Kiểm tra xem gói hiện tại có hết hạn chưa
+        is_expired = False
+        if existing_subscription.end_date and existing_subscription.end_date < datetime.utcnow():
+            is_expired = True
+        
+        # Nếu gói chưa hết hạn và đang hoạt động, kiểm tra giá tiền
+        if not is_expired and existing_subscription.is_active and new_subscription_plan.price <= current_plan.price:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn chỉ có thể đăng ký gói có giá tiền cao hơn gói hiện tại hoặc khi gói hiện tại đã hết hạn"
+            )
+        
+        # Cập nhật gói đăng ký hiện có thay vì tạo mới
+        update_data = SubscriptionUpdate(
+            subscription_id=data.subscription_id,
+            start_date=datetime.utcnow(),
+            end_date=None,
+            is_active=False  # Đặt là False để chờ xác nhận thanh toán
+        )
+        
+        return await UserSubscriptionService.update_subscription(db, existing_subscription.id, update_data)
+    
+    # Nếu người dùng chưa có gói đăng ký, tạo mới
+    full_data = SubscriptionCreate(
+        user_id=current_user.id,
+        subscription_id=data.subscription_id,
+        start_date=datetime.utcnow(),
+        end_date=None,
+        is_active=False  # Đặt là False để chờ xác nhận thanh toán
+    )
+
+    return await UserSubscriptionService.create_subscription(db, full_data)
 
 
 @router.get("/", response_model=List[SubscriptionRead])
