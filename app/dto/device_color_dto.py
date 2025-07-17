@@ -1,0 +1,43 @@
+from pydantic import BaseModel, Field
+from typing import Optional, List
+from datetime import datetime
+import uuid
+
+from app.dto.color_dto import ColorRead
+from app.dto.device_info_dto import DeviceInfoRead
+
+
+class DeviceColorCreate(BaseModel):
+    """
+    DTO cho request tạo liên kết giữa thiết bị và màu sắc.
+    """
+    device_info_id: uuid.UUID = Field(..., description="ID của thông tin máy")
+    color_id: uuid.UUID = Field(..., description="ID của màu sắc")
+
+
+class DeviceColorRead(BaseModel):
+    """
+    DTO cho response trả về thông tin liên kết giữa thiết bị và màu sắc.
+    """
+    id: uuid.UUID
+    device_info_id: uuid.UUID
+    color_id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True
+
+
+class DeviceColorWithColorRead(BaseModel):
+    """
+    DTO cho response trả về thông tin liên kết giữa thiết bị và màu sắc kèm thông tin màu sắc và model thiết bị.
+    """
+    id: uuid.UUID
+    device_info: DeviceInfoRead
+    color: ColorRead
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True

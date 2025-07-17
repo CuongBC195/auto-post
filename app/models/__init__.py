@@ -7,3 +7,8 @@ from app.models.social_account import SocialAccount
 from app.models.platform_post import PlatformPost
 from app.models.youtube_metadata import YouTubeMetadata
 from app.models.platform_post_media_asset import platform_post_media_asset
+from app.models.device_info import DeviceInfo
+from app.models.color import Color
+from app.models.user_device import UserDevice
+from app.models.device_color import DeviceColor
+from app.models.device_storage import DeviceStorage

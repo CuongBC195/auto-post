@@ -1,0 +1,199 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional, List
+import uuid
+
+from app.models.user_device import UserDevice
+from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
+from app.repositories.user_device_repository import UserDeviceRepository
+from app.repositories.device_info_repository import DeviceInfoRepository
+from app.repositories.color_repository import ColorRepository
+from app.repositories.device_storage_repository import DeviceStorageRepository
+from app.repositories.device_color_repository import DeviceColorRepository
+from app.exceptions.api_exceptions import BadRequestException, NotFoundException
+
+
+class UserDeviceService:
+    """
+    Service xử lý các thao tác liên quan đến thiết bị người dùng.
+    """
+    
+    @staticmethod
+    async def create_user_device(db: AsyncSession, data: UserDeviceCreate) -> UserDevice:
+        """
+        Tạo một thiết bị người dùng mới.
+        
+        Args:
+            db: Database session
+            data: Dữ liệu tạo thiết bị người dùng
+            
+        Returns:
+            Đối tượng UserDevice đã tạo
+        """
+        # Kiểm tra màu sắc tồn tại
+        color = await ColorRepository.get_by_id(db, data.color_id)
+        if not color:
+            raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
+            
+        # Kiểm tra màu sắc có phù hợp với thiết bị không
+        device_colors = await DeviceColorRepository.get_colors_by_device_info_id(db, data.device_info_id)
+        if device_colors and data.color_id not in [color.id for color in device_colors]:
+            raise ValueError(f"Màu sắc không phù hợp với thiết bị này. Vui lòng chọn một trong các màu sắc có sẵn của thiết bị.")
+        
+        # Kiểm tra dung lượng có phù hợp với thiết bị không
+        device_storage = await DeviceStorageRepository.get_by_id(db, data.device_storage_id)
+        if not device_storage:
+            raise NotFoundException(f"Không tìm thấy dung lượng với ID: {data.device_storage_id}")
+        
+        if device_storage.device_info_id != data.device_info_id:
+            raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
+        
+        # Tạo thiết bị người dùng mới
+        return await UserDeviceRepository.create(db, data)
+    
+    @staticmethod
+    async def get_user_device(db: AsyncSession, device_id: uuid.UUID, with_details: bool = False) -> UserDevice:
+        """
+        Lấy thông tin thiết bị người dùng bằng ID.
+        
+        Args:
+            db: Database session
+            device_id: ID của thiết bị người dùng
+            with_details: Có lấy thông tin chi tiết không
+            
+        Returns:
+            Đối tượng UserDevice
+        """
+        if with_details:
+            user_device = await UserDeviceRepository.get_by_id_with_details(db, device_id)
+        else:
+            user_device = await UserDeviceRepository.get_by_id(db, device_id)
+            
+        if not user_device:
+            raise NotFoundException("Không tìm thấy thiết bị người dùng")
+        return user_device
+    
+    @staticmethod
+    async def get_user_devices_by_user_id(db: AsyncSession, user_id: uuid.UUID, with_details: bool = False) -> List[UserDevice]:
+        """
+        Lấy danh sách thiết bị của một người dùng.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            with_details: Có lấy thông tin chi tiết không
+            
+        Returns:
+            Danh sách các đối tượng UserDevice
+        """
+        if with_details:
+            return await UserDeviceRepository.get_by_user_id_with_details(db, user_id)
+        else:
+            return await UserDeviceRepository.get_by_user_id(db, user_id)
+    
+    @staticmethod
+    async def update_user_device(db: AsyncSession, device_id: uuid.UUID, data: UserDeviceUpdate) -> UserDevice:
+        """
+        Cập nhật thông tin thiết bị người dùng.
+        
+        Args:
+            db: Database session
+            device_id: ID của thiết bị người dùng
+            data: Dữ liệu cập nhật
+            
+        Returns:
+            Đối tượng UserDevice đã cập nhật
+        """
+        # Kiểm tra xem thiết bị người dùng có tồn tại không
+        user_device = await UserDeviceRepository.get_by_id(db, device_id)
+        if not user_device:
+            raise NotFoundException("Không tìm thấy thiết bị người dùng")
+        
+        # Nếu có cập nhật màu sắc và thiết bị
+        if data.color_id and data.device_info_id:
+            # Kiểm tra màu sắc tồn tại
+            color = await ColorRepository.get_by_id(db, data.color_id)
+            if not color:
+                raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
+                
+            # Kiểm tra màu sắc có phù hợp với thiết bị không
+            device_colors = await DeviceColorRepository.get_colors_by_device_info_id(db, data.device_info_id)
+            if device_colors and data.color_id not in [color.id for color in device_colors]:
+                raise ValueError(f"Màu sắc không phù hợp với thiết bị này. Vui lòng chọn một trong các màu sắc có sẵn của thiết bị.")
+                
+            # Nếu cũng cập nhật dung lượng
+            if data.device_storage_id:
+                # Kiểm tra dung lượng tồn tại
+                device_storage = await DeviceStorageRepository.get_by_id(db, data.device_storage_id)
+                if not device_storage:
+                    raise NotFoundException(f"Không tìm thấy dung lượng với ID: {data.device_storage_id}")
+                
+                # Kiểm tra dung lượng có phù hợp với thiết bị mới không
+                if device_storage.device_info_id != data.device_info_id:
+                    raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
+        # Nếu chỉ cập nhật màu sắc
+        elif data.color_id:
+            # Kiểm tra màu sắc tồn tại
+            color = await ColorRepository.get_by_id(db, data.color_id)
+            if not color:
+                raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
+                
+            # Kiểm tra màu sắc có phù hợp với thiết bị hiện tại không
+            device_colors = await DeviceColorRepository.get_colors_by_device_info_id(db, user_device.device_info_id)
+            if device_colors and data.color_id not in [color.id for color in device_colors]:
+                raise ValueError(f"Màu sắc không phù hợp với thiết bị này. Vui lòng chọn một trong các màu sắc có sẵn của thiết bị.")
+        
+        # Nếu chỉ cập nhật dung lượng
+        if data.device_storage_id and not data.device_info_id:
+            # Kiểm tra dung lượng tồn tại
+            device_storage = await DeviceStorageRepository.get_by_id(db, data.device_storage_id)
+            if not device_storage:
+                raise NotFoundException(f"Không tìm thấy dung lượng với ID: {data.device_storage_id}")
+            
+            # Kiểm tra dung lượng có phù hợp với thiết bị hiện tại không
+            if device_storage.device_info_id != user_device.device_info_id:
+                raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
+        
+        updated_user_device = await UserDeviceRepository.update(db, device_id, data)
+        return updated_user_device
+    
+    @staticmethod
+    async def delete_user_device(db: AsyncSession, device_id: uuid.UUID) -> bool:
+        """
+        Xóa thiết bị người dùng.
+        
+        Args:
+            db: Database session
+            device_id: ID của thiết bị người dùng
+            
+        Returns:
+            True nếu xóa thành công
+        """
+        # Kiểm tra xem thiết bị người dùng có tồn tại không
+        user_device = await UserDeviceRepository.get_by_id(db, device_id)
+        if not user_device:
+            raise NotFoundException("Không tìm thấy thiết bị người dùng")
+        
+        success = await UserDeviceRepository.delete(db, device_id)
+        if not success:
+            raise BadRequestException("Không thể xóa thiết bị người dùng")
+        
+        return True
+    
+    @staticmethod
+    async def get_all_user_devices(db: AsyncSession, skip: int = 0, limit: int = 100, with_details: bool = False) -> List[UserDevice]:
+        """
+        Lấy danh sách thiết bị người dùng với phân trang.
+        
+        Args:
+            db: Database session
+            skip: Số lượng bản ghi bỏ qua
+            limit: Số lượng bản ghi tối đa trả về
+            with_details: Có lấy thông tin chi tiết không
+            
+        Returns:
+            Danh sách các đối tượng UserDevice
+        """
+        if with_details:
+            return await UserDeviceRepository.get_all_with_details(db, skip, limit)
+        else:
+            return await UserDeviceRepository.get_all(db, skip, limit)

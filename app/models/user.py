@@ -32,3 +32,4 @@ class User(Base):
     subscription = relationship("UserSubscription", back_populates="user", uselist=False, cascade="all, delete-orphan")
     media_assets = relationship("MediaAsset", back_populates="user", cascade="all, delete-orphan")
     social_accounts = relationship("SocialAccount", back_populates="user", cascade="all, delete-orphan")
+    user_devices = relationship("UserDevice", back_populates="user", cascade="all, delete-orphan")

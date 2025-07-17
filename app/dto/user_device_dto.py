@@ -1,0 +1,88 @@
+from pydantic import BaseModel, Field
+from typing import Optional
+from datetime import datetime
+import uuid
+
+from app.dto.device_info_dto import DeviceInfoRead
+from app.dto.color_dto import ColorRead
+from app.dto.storage_dto import StorageRead
+from app.dto.user_dto import UserRead
+
+
+class UserDeviceCreate(BaseModel):
+    """
+    DTO cho request tạo thông tin thiết bị của người dùng mới.
+    """
+    user_id: uuid.UUID = Field(..., description="ID của người dùng")
+    device_info_id: uuid.UUID = Field(..., description="ID của thông tin máy")
+    color_id: uuid.UUID = Field(..., description="ID của màu sắc")
+    storage_id: uuid.UUID = Field(..., description="ID của dung lượng")
+    warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
+    device_condition: str = Field(..., description="Tình trạng máy")
+    device_type: str = Field(..., description="Loại máy (mới hay cũ)")
+    battery_condition: Optional[str] = Field(None, description="Tình trạng pin")
+    price: float = Field(..., description="Giá")
+    inventory: int = Field(0, description="Tồn kho")
+    notes: Optional[str] = Field(None, description="Ghi chú")
+
+
+class UserDeviceUpdate(BaseModel):
+    """
+    DTO cho request cập nhật thông tin thiết bị của người dùng.
+    """
+    device_info_id: Optional[uuid.UUID] = Field(None, description="ID của thông tin máy")
+    color_id: Optional[uuid.UUID] = Field(None, description="ID của màu sắc")
+    storage_id: Optional[uuid.UUID] = Field(None, description="ID của dung lượng")
+    warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
+    device_condition: Optional[str] = Field(None, description="Tình trạng máy")
+    device_type: Optional[str] = Field(None, description="Loại máy (mới hay cũ)")
+    battery_condition: Optional[str] = Field(None, description="Tình trạng pin")
+    price: Optional[float] = Field(None, description="Giá")
+    inventory: Optional[int] = Field(None, description="Tồn kho")
+    notes: Optional[str] = Field(None, description="Ghi chú")
+
+
+class UserDeviceRead(BaseModel):
+    """
+    DTO cho response trả về thông tin thiết bị của người dùng.
+    """
+    id: uuid.UUID
+    user_id: uuid.UUID
+    device_info_id: uuid.UUID
+    color_id: uuid.UUID
+    storage_id: uuid.UUID
+    warranty: Optional[str] = None
+    device_condition: str
+    device_type: str
+    battery_condition: Optional[str] = None
+    price: float
+    inventory: int
+    notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class UserDeviceDetailRead(BaseModel):
+    """
+    DTO cho response trả về thông tin chi tiết thiết bị của người dùng.
+    """
+    id: uuid.UUID
+    user_id: uuid.UUID
+    warranty: Optional[str] = None
+    device_condition: str
+    device_type: str
+    battery_condition: Optional[str] = None
+    price: float
+    inventory: int
+    notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    device_info: DeviceInfoRead
+    color: ColorRead
+    storage: StorageRead
+    
+    class Config:
+        from_attributes = True

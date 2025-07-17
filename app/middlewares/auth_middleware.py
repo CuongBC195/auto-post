@@ -67,6 +67,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tài khoản đã bị vô hiệu hóa",
         )
+    
+    # Thêm thuộc tính is_admin dựa trên role
+    user.is_admin = user.role == 'admin'
+    
     return user
 
 
@@ -79,6 +83,37 @@ async def get_current_active_superuser(current_user: User = Depends(get_current_
         )
     
     return current_user
+
+
+async def get_current_user_optional(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security), 
+                                  db: AsyncSession = Depends(get_db)) -> Optional[User]:
+    """Xác thực và lấy thông tin người dùng hiện tại từ token, nhưng không bắt buộc."""
+    if not credentials or not credentials.credentials:
+        return None
+        
+    token = credentials.credentials
+    
+    try:
+        # Giải mã token
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        user_id: str = payload.get("sub")
+        
+        if user_id is None:
+            return None
+        
+    except JWTError:
+        return None
+    
+    # Lấy thông tin người dùng từ database
+    user = await UserRepository.get_by_id(db, uuid.UUID(user_id))
+    
+    if user is None or not user.is_active:
+        return None
+    
+    # Thêm thuộc tính is_admin dựa trên role
+    user.is_admin = user.role == 'admin'
+    
+    return user
 
 
 

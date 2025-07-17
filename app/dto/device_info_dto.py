@@ -1,0 +1,58 @@
+from pydantic import BaseModel, Field
+from typing import Optional
+from datetime import datetime
+import uuid
+
+
+class DeviceInfoCreate(BaseModel):
+    """
+    DTO cho request tạo thông tin máy mới.
+    """
+    model: str = Field(..., description="Tên model của thiết bị")
+    release_date: Optional[str] = Field(None, description="Ngày ra mắt của thiết bị")
+    screen: Optional[str] = Field(None, description="Thông tin màn hình của thiết bị")
+    chip_ram: Optional[str] = Field(None, description="Thông tin chip và RAM của thiết bị")
+    camera: Optional[str] = Field(None, description="Thông tin camera của thiết bị")
+    battery: Optional[str] = Field(None, description="Thông tin pin của thiết bị (mAh)")
+    connectivity_os: Optional[str] = Field(None, description="Thông tin kết nối và hệ điều hành")
+    color_english: Optional[str] = Field(None, description="Tên màu bằng tiếng Anh")
+    dimensions_weight: Optional[str] = Field(None, description="Kích thước và trọng lượng")
+    warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
+
+
+class DeviceInfoUpdate(BaseModel):
+    """
+    DTO cho request cập nhật thông tin máy.
+    """
+    model: Optional[str] = Field(None, description="Tên model của thiết bị")
+    release_date: Optional[str] = Field(None, description="Ngày ra mắt của thiết bị")
+    screen: Optional[str] = Field(None, description="Thông tin màn hình của thiết bị")
+    chip_ram: Optional[str] = Field(None, description="Thông tin chip và RAM của thiết bị")
+    camera: Optional[str] = Field(None, description="Thông tin camera của thiết bị")
+    battery: Optional[str] = Field(None, description="Thông tin pin của thiết bị (mAh)")
+    connectivity_os: Optional[str] = Field(None, description="Thông tin kết nối và hệ điều hành")
+    color_english: Optional[str] = Field(None, description="Tên màu bằng tiếng Anh")
+    dimensions_weight: Optional[str] = Field(None, description="Kích thước và trọng lượng")
+    warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
+
+
+class DeviceInfoRead(BaseModel):
+    """
+    DTO cho response trả về thông tin máy.
+    """
+    id: uuid.UUID
+    model: str
+    release_date: Optional[str] = None
+    screen: Optional[str] = None
+    chip_ram: Optional[str] = None
+    camera: Optional[str] = None
+    battery: Optional[str] = None
+    connectivity_os: Optional[str] = None
+    color_english: Optional[str] = None
+    dimensions_weight: Optional[str] = None
+    warranty: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True

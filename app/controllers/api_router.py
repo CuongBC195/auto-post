@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.controllers import auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller, task_controller
+from app.controllers import auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller, task_controller, device_info_controller, color_controller, user_device_controller, device_color_controller, device_storage_controller
 
 
 api_router = APIRouter()
@@ -18,3 +18,10 @@ api_router.include_router(scheduled_video_controller.router, prefix="/scheduled-
 api_router.include_router(subscription_controller.router, prefix="/subscriptions", tags=["subscriptions"])
 api_router.include_router(admin_controller.router, prefix="/admin", tags=["admin"])
 api_router.include_router(task_controller.task_router, prefix="/tasks", tags=["tasks"])
+
+# Router cho các bảng mới
+api_router.include_router(device_info_controller.router, tags=["device-info"])
+api_router.include_router(color_controller.router, tags=["colors"])
+api_router.include_router(user_device_controller.router, tags=["user-devices"])
+api_router.include_router(device_color_controller.router, tags=["device-colors"])
+api_router.include_router(device_storage_controller.router, tags=["device-storages"])
