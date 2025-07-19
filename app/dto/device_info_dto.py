@@ -18,6 +18,7 @@ class DeviceInfoCreate(BaseModel):
     color_english: Optional[str] = Field(None, description="Tên màu bằng tiếng Anh")
     dimensions_weight: Optional[str] = Field(None, description="Kích thước và trọng lượng")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
+    user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng tạo thiết bị (chỉ admin truyền)")
 
 
 class DeviceInfoUpdate(BaseModel):
@@ -51,6 +52,7 @@ class DeviceInfoRead(BaseModel):
     color_english: Optional[str] = None
     dimensions_weight: Optional[str] = None
     warranty: Optional[str] = None
+    user_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
     

@@ -25,12 +25,34 @@ class UserDeviceRepository:
         Returns:
             Đối tượng UserDevice đã tạo
         """
+        # Tạo mã sản phẩm tự động nếu không được cung cấp
+        product_code = data.product_code
+        if not product_code:
+            # Lấy mã sản phẩm lớn nhất hiện tại
+            result = await db.execute(
+                select(UserDevice.product_code)
+                .where(UserDevice.product_code.like("SP%"))
+                .order_by(UserDevice.product_code.desc())
+                .limit(1)
+            )
+            last_code = result.scalar_one_or_none()
+            
+            if last_code:
+                # Trích xuất số từ mã sản phẩm cuối cùng và tăng lên 1
+                last_number = int(last_code[2:])
+                new_number = last_number + 1
+                product_code = f"SP{new_number:06d}"  # Format với 6 chữ số, ví dụ: SP000001
+            else:
+                # Nếu chưa có mã sản phẩm nào, bắt đầu từ SP000001
+                product_code = "SP000001"
+        
         # Tạo đối tượng UserDevice
         db_user_device = UserDevice(
             user_id=data.user_id,
             device_info_id=data.device_info_id,
             color_id=data.color_id,
-            storage_id=data.storage_id,
+            device_storage_id=data.device_storage_id,
+            product_code=product_code,
             warranty=data.warranty,
             device_condition=data.device_condition,
             device_type=data.device_type,
@@ -82,7 +104,7 @@ class UserDeviceRepository:
             .options(
                 joinedload(UserDevice.device_info),
                 joinedload(UserDevice.color),
-                joinedload(UserDevice.storage)
+                joinedload(UserDevice.device_storage)
             )
             .where(UserDevice.id == user_device_id)
         )
@@ -129,7 +151,7 @@ class UserDeviceRepository:
             .options(
                 joinedload(UserDevice.device_info),
                 joinedload(UserDevice.color),
-                joinedload(UserDevice.storage)
+                joinedload(UserDevice.device_storage)
             )
             .where(UserDevice.user_id == user_id)
             .offset(skip)
@@ -226,9 +248,29 @@ class UserDeviceRepository:
             .options(
                 joinedload(UserDevice.device_info),
                 joinedload(UserDevice.color),
-                joinedload(UserDevice.storage)
+                joinedload(UserDevice.device_storage)
             )
             .offset(skip)
             .limit(limit)
         )
         return result.scalars().all()
+    
+    @staticmethod
+    async def get_by_product_code_and_user_id(db: AsyncSession, product_code: str, user_id: uuid.UUID) -> Optional[UserDevice]:
+        """
+        Lấy thông tin thiết bị của người dùng bằng product_code và user_id.
+        
+        Args:
+            db: Database session
+            product_code: Mã sản phẩm
+            user_id: ID của người dùng
+            
+        Returns:
+            Đối tượng UserDevice hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(
+            select(UserDevice)
+            .where(UserDevice.product_code == product_code)
+            .where(UserDevice.user_id == user_id)
+        )
+        return result.scalars().first()

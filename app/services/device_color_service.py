@@ -17,29 +17,14 @@ class DeviceColorService:
     """
     
     @staticmethod
-    async def get_all_device_colors(db: AsyncSession, skip: int = 0, limit: int = 10, search: Optional[str] = None) -> tuple[List[DeviceColor], int]:
-        """
-        Lấy tất cả các liên kết giữa thiết bị và màu sắc với phân trang và tìm kiếm.
-        
-        Args:
-            db: Database session
-            skip: Số lượng bản ghi bỏ qua
-            limit: Số lượng bản ghi lấy ra
-            search: Từ khóa tìm kiếm (tìm theo tên thiết bị hoặc tên màu sắc)
-            
-        Returns:
-            Tuple[List[DeviceColor], int]: Danh sách các đối tượng DeviceColor và tổng số bản ghi
-        """
-        return await DeviceColorRepository.get_all(db, skip, limit, search)
-    
-    @staticmethod
-    async def create_device_color(db: AsyncSession, data: DeviceColorCreate) -> DeviceColor:
+    async def create_device_color(db: AsyncSession, data: DeviceColorCreate, current_user) -> DeviceColor:
         """
         Tạo một liên kết giữa thiết bị và màu sắc mới.
         
         Args:
             db: Database session
             data: Dữ liệu để tạo liên kết
+            current_user: Người dùng hiện tại
             
         Returns:
             DeviceColor: Đối tượng DeviceColor đã được tạo
@@ -47,26 +32,29 @@ class DeviceColorService:
         Raises:
             NotFoundException: Nếu không tìm thấy thiết bị hoặc màu sắc
         """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, data.device_info_id)
+        # Kiểm tra thiết bị tồn tại (chỉ thiết bị của user hoặc thiết bị mặc định)
+        user_id = None if current_user.is_admin else current_user.id
+        device_info = await DeviceInfoRepository.get_by_id(db, data.device_info_id, user_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {data.device_info_id}")
         
-        # Kiểm tra màu sắc tồn tại
-        color = await ColorRepository.get_by_id(db, data.color_id)
+        # Kiểm tra màu sắc tồn tại (chỉ màu sắc của user hoặc màu sắc mặc định)
+        color = await ColorRepository.get_by_id(db, data.color_id, user_id)
         if not color:
             raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
         
-        return await DeviceColorRepository.create(db, data)
+        # Truyền user_id vào repository nếu là user thường
+        return await DeviceColorRepository.create(db, data, user_id)
     
     @staticmethod
-    async def get_device_color(db: AsyncSession, device_color_id: uuid.UUID) -> DeviceColor:
+    async def get_device_color(db: AsyncSession, device_color_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> DeviceColor:
         """
         Lấy thông tin liên kết giữa thiết bị và màu sắc theo ID.
         
         Args:
             db: Database session
             device_color_id: ID của liên kết cần lấy
+            user_id: ID của người dùng (tùy chọn, để lọc theo user)
             
         Returns:
             DeviceColor: Đối tượng DeviceColor
@@ -74,19 +62,20 @@ class DeviceColorService:
         Raises:
             NotFoundException: Nếu không tìm thấy liên kết
         """
-        device_color = await DeviceColorRepository.get_by_id(db, device_color_id)
+        device_color = await DeviceColorRepository.get_by_id(db, device_color_id, user_id)
         if not device_color:
             raise NotFoundException(f"Không tìm thấy liên kết với ID: {device_color_id}")
         return device_color
     
     @staticmethod
-    async def get_device_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID) -> List[DeviceColor]:
+    async def get_device_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[DeviceColor]:
         """
         Lấy tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị.
         
         Args:
             db: Database session
             device_info_id: ID của thiết bị cần lấy các liên kết
+            user_id: ID của người dùng (tùy chọn, để lọc theo user)
             
         Returns:
             List[DeviceColor]: Danh sách các đối tượng DeviceColor
@@ -94,21 +83,22 @@ class DeviceColorService:
         Raises:
             NotFoundException: Nếu không tìm thấy thiết bị
         """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
+        # Kiểm tra thiết bị tồn tại (chỉ thiết bị của user hoặc thiết bị mặc định)
+        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
         
-        return await DeviceColorRepository.get_by_device_info_id(db, device_info_id)
+        return await DeviceColorRepository.get_by_device_info_id(db, device_info_id, user_id)
     
     @staticmethod
-    async def get_device_colors_with_color_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID) -> List[DeviceColor]:
+    async def get_device_colors_with_color_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[DeviceColor]:
         """
         Lấy tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị kèm thông tin màu sắc.
         
         Args:
             db: Database session
             device_info_id: ID của thiết bị cần lấy các liên kết
+            user_id: ID của người dùng (tùy chọn, để lọc theo user)
             
         Returns:
             List[DeviceColor]: Danh sách các đối tượng DeviceColor kèm thông tin màu sắc
@@ -116,63 +106,52 @@ class DeviceColorService:
         Raises:
             NotFoundException: Nếu không tìm thấy thiết bị
         """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
+        # Kiểm tra thiết bị tồn tại (chỉ thiết bị của user hoặc thiết bị mặc định)
+        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
         
-        return await DeviceColorRepository.get_by_device_info_id_with_color(db, device_info_id)
+        return await DeviceColorRepository.get_by_device_info_id_with_color(db, device_info_id, user_id)
     
     @staticmethod
-    async def delete_device_color(db: AsyncSession, device_color_id: uuid.UUID) -> bool:
+    async def delete_device_color(db: AsyncSession, device_color_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> bool:
         """
         Xóa một liên kết giữa thiết bị và màu sắc.
-        
-        Args:
-            db: Database session
-            device_color_id: ID của liên kết cần xóa
-            
-        Returns:
-            bool: True nếu xóa thành công
-        
-        Raises:
-            NotFoundException: Nếu không tìm thấy liên kết
         """
-        result = await DeviceColorRepository.delete(db, device_color_id)
-        if not result:
-            raise NotFoundException(f"Không tìm thấy liên kết với ID: {device_color_id}")
+        from app.repositories.device_color_repository import DeviceColorRepository
+        device_color = await DeviceColorRepository.get_by_id(db, device_color_id, user_id)
+        if not device_color:
+            return False
+        # Nếu là user thường, chỉ xóa nếu user_id trùng
+        if user_id and getattr(device_color, 'user_id', None) != user_id:
+            return False
+        return await DeviceColorRepository.delete(db, device_color_id, user_id)
+    
+    @staticmethod
+    async def delete_device_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> bool:
+        """
+        Xóa tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị.
+        """
+        from app.repositories.device_color_repository import DeviceColorRepository
+        device_colors = await DeviceColorRepository.get_by_device_info_id(db, device_info_id, user_id)
+        if not device_colors:
+            return False
+        # Nếu là user thường, chỉ xóa các liên kết của mình
+        if user_id:
+            device_colors = [dc for dc in device_colors if getattr(dc, 'user_id', None) == user_id]
+        for device_color in device_colors:
+            await DeviceColorRepository.delete(db, device_color.id, user_id)
         return True
     
     @staticmethod
-    async def delete_device_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID) -> bool:
-        """
-        Xóa tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị.
-        
-        Args:
-            db: Database session
-            device_info_id: ID của thiết bị cần xóa các liên kết
-            
-        Returns:
-            bool: True nếu xóa thành công
-        
-        Raises:
-            NotFoundException: Nếu không tìm thấy thiết bị
-        """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
-        if not device_info:
-            raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
-        
-        return await DeviceColorRepository.delete_by_device_info_id(db, device_info_id)
-    
-    @staticmethod
-    async def get_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID) -> List[Color]:
+    async def get_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[Color]:
         """
         Lấy tất cả các màu sắc của một thiết bị theo ID của thiết bị.
         
         Args:
             db: Database session
             device_info_id: ID của thiết bị cần lấy các màu sắc
+            user_id: ID của người dùng (tùy chọn, để lọc theo user)
             
         Returns:
             List[Color]: Danh sách các đối tượng Color
@@ -180,9 +159,41 @@ class DeviceColorService:
         Raises:
             NotFoundException: Nếu không tìm thấy thiết bị
         """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
+        # Kiểm tra thiết bị tồn tại (chỉ thiết bị của user hoặc thiết bị mặc định)
+        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
         
-        return await DeviceColorRepository.get_colors_by_device_info_id(db, device_info_id)
+        return await DeviceColorRepository.get_colors_by_device_info_id(db, device_info_id, user_id)
+    
+    @staticmethod
+    async def get_all_device_colors(db: AsyncSession, skip: int = 0, limit: int = 10, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[DeviceColor]:
+        """
+        Lấy tất cả các liên kết giữa thiết bị và màu sắc với phân trang và tìm kiếm.
+        
+        Args:
+            db: Database session
+            skip: Số lượng bản ghi bỏ qua
+            limit: Số lượng bản ghi tối đa trả về
+            search: Từ khóa tìm kiếm (tùy chọn)
+            user_id: ID của người dùng (tùy chọn, để lọc theo user)
+            
+        Returns:
+            List[DeviceColor]: Danh sách các đối tượng DeviceColor kèm thông tin màu sắc
+        """
+        return await DeviceColorRepository.get_all_with_color(db, skip, limit, search, user_id)
+    
+    @staticmethod
+    async def count_device_colors(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
+        """
+        Đếm tổng số liên kết giữa thiết bị và màu sắc phù hợp với điều kiện tìm kiếm.
+        
+        Args:
+            db: Database session
+            search: Từ khóa tìm kiếm (tùy chọn)
+            user_id: ID của người dùng (tùy chọn, để lọc theo user)
+            
+        Returns:
+            int: Tổng số liên kết
+        """
+        return await DeviceColorRepository.count_all(db, search, user_id)

@@ -27,18 +27,12 @@ async def import_user_devices(
     """
     Import danh sách thiết bị người dùng từ file Excel.
     """
-    # Chỉ admin mới có quyền import
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
+    # Tất cả người dùng đều có quyền import thiết bị của họ
     try:
         # Đọc nội dung file
         file_content = await file.read()
         
-        # Import dữ liệu
+        # Import dữ liệu với user_id của người dùng hiện tại
         result = await ExcelService.import_user_devices(db, file_content, current_user.id)
         return ResponseModel.success(
             data=result,
@@ -138,13 +132,7 @@ async def get_import_template(
     """
     Tải xuống template Excel để import thiết bị người dùng.
     """
-    # Chỉ admin mới có quyền tải template
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
+    # Tất cả người dùng đều có quyền tải template
     try:
         # Tạo template Excel
         excel_data, _ = await ExcelService.generate_template(db)
@@ -163,25 +151,56 @@ async def get_import_template(
 
 @router.post("", response_model=ResponseModel[UserDeviceRead])
 async def create_user_device(
-    data: UserDeviceCreate,
+    data: dict,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
     Tạo thiết bị người dùng mới.
     """
-    # Nếu không phải admin, chỉ có thể tạo thiết bị cho chính mình
-    if not current_user.is_admin and data.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
     try:
-        user_device = await UserDeviceService.create_user_device(db, data)
+        # Tự động sử dụng ID của người dùng hiện tại từ token
+        # Chuyển đổi dữ liệu từ dict sang UserDeviceCreate
+        device_data = UserDeviceCreate(
+            user_id=current_user.id,  # Lấy user_id từ token
+            device_info_id=data.get("device_info_id"),
+            color_id=data.get("color_id"),
+            device_storage_id=data.get("storage_id"),
+            product_code=data.get("product_code"),  # Mã sản phẩm (tự động tạo nếu không cung cấp)
+            warranty=data.get("warranty"),
+            device_condition=data.get("device_condition"),
+            device_type=data.get("device_type"),
+            battery_condition=data.get("battery_condition"),
+            price=data.get("price"),
+            inventory=data.get("inventory"),
+            notes=data.get("notes")
+        )
+        
+        user_device = await UserDeviceService.create_user_device(db, device_data)
         return ResponseModel.success(
             data=user_device,
             message="Tạo thiết bị người dùng thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
+@router.get("/my-devices", response_model=ResponseModel[List[UserDeviceDetailRead]])
+async def get_my_devices(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách thiết bị của người dùng hiện tại với đầy đủ chi tiết.
+    """
+    try:
+        user_devices = await UserDeviceService.get_user_devices_by_user_id(db, current_user.id, with_details=True)
+        return ResponseModel.success(
+            data=user_devices,
+            message="Lấy danh sách thiết bị người dùng thành công"
         )
     except Exception as e:
         raise HTTPException(
@@ -228,6 +247,7 @@ async def get_user_devices_by_user_id(
 ):
     """
     Lấy danh sách thiết bị của một người dùng với đầy đủ chi tiết.
+    Chỉ admin hoặc chính người dùng đó mới có quyền xem.
     """
     # Nếu không phải admin, chỉ có thể xem thiết bị của chính mình
     if not current_user.is_admin and user_id != current_user.id:

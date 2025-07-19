@@ -26,15 +26,9 @@ async def create_color(
     """
     Tạo màu sắc mới.
     """
-    # Chỉ admin mới có quyền tạo màu sắc
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
     try:
-        color = await ColorService.create_color(db, data)
+        # Sử dụng current_user để phân quyền admin
+        color = await ColorService.create_color(db, data, current_user)
         return ResponseModel.success(
             data=color,
             message="Tạo màu sắc thành công"
@@ -56,7 +50,8 @@ async def get_color(
     Lấy thông tin màu sắc theo ID.
     """
     try:
-        color = await ColorService.get_color(db, color_id)
+        # Chỉ lấy màu sắc của user hiện tại hoặc màu sắc mặc định
+        color = await ColorService.get_color(db, color_id, current_user)
         return ResponseModel.success(
             data=color,
             message="Lấy thông tin màu sắc thành công"
@@ -78,7 +73,8 @@ async def get_devices_by_color_id(
     Lấy danh sách thiết bị theo ID của màu sắc.
     """
     try:
-        devices = await ColorService.get_devices_by_color_id(db, color_id)
+        # Chỉ lấy thiết bị của user hiện tại hoặc thiết bị mặc định
+        devices = await ColorService.get_devices_by_color_id(db, color_id, current_user)
         return ResponseModel(
             data=devices,
             message="Lấy danh sách thiết bị theo màu sắc thành công"
@@ -107,25 +103,11 @@ async def get_all_colors(
     Lấy danh sách màu sắc với phân trang và tìm kiếm.
     """
     try:
-        # Kiểm tra xem đã có màu sắc mặc định chưa
-        colors = await ColorService.get_all_colors(db, 0, 1)
+        # Lấy tổng số màu sắc để phân trang (chỉ màu sắc của user hoặc mặc định)
+        total = await ColorService.count_colors(db, search, current_user)
         
-        # Nếu chưa có màu sắc nào, tạo các màu sắc mặc định
-        if not colors:
-            default_colors = [
-                "Đen", "Trắng", "Xám", "Bạc", "Vàng", "Đỏ", "Xanh lá", 
-                "Xanh dương", "Hồng", "Tím", "Cam", "Nâu"
-            ]
-            
-            for color_name in default_colors:
-                color_data = ColorCreate(name=color_name)
-                await ColorService.create_color(db, color_data)
-        
-        # Lấy tổng số màu sắc để phân trang
-        total = await ColorService.count_colors(db, search)
-        
-        # Lấy danh sách màu sắc với phân trang và tìm kiếm
-        colors = await ColorService.get_all_colors(db, skip, limit, search)
+        # Lấy danh sách màu sắc với phân trang và tìm kiếm (chỉ màu sắc của user hoặc mặc định)
+        colors = await ColorService.get_all_colors(db, skip, limit, search, current_user)
         
         return ResponseModel(
             data=colors,
@@ -154,15 +136,9 @@ async def update_color(
     """
     Cập nhật thông tin màu sắc.
     """
-    # Chỉ admin mới có quyền cập nhật màu sắc
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
     try:
-        color = await ColorService.update_color(db, color_id, data)
+        # Chỉ cho phép cập nhật màu sắc của chính mình
+        color = await ColorService.update_color(db, color_id, data, current_user)
         return ResponseModel.success(
             data=color,
             message="Cập nhật màu sắc thành công"
@@ -183,15 +159,13 @@ async def delete_color(
     """
     Xóa màu sắc.
     """
-    # Chỉ admin mới có quyền xóa màu sắc
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
     try:
-        result = await ColorService.delete_color(db, color_id)
+        result = await ColorService.delete_color(db, color_id, current_user)
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Xóa màu sắc không thành công"
+            )
         return ResponseModel.success(
             data=result,
             message="Xóa màu sắc thành công"

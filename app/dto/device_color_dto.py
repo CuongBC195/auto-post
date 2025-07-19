@@ -22,11 +22,12 @@ class DeviceColorRead(BaseModel):
     id: uuid.UUID
     device_info_id: uuid.UUID
     color_id: uuid.UUID
+    user_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 class DeviceColorWithColorRead(BaseModel):
@@ -34,10 +35,13 @@ class DeviceColorWithColorRead(BaseModel):
     DTO cho response trả về thông tin liên kết giữa thiết bị và màu sắc kèm thông tin màu sắc và model thiết bị.
     """
     id: uuid.UUID
+    device_info_id: uuid.UUID
+    color_id: uuid.UUID
+    user_id: Optional[uuid.UUID] = None
     device_info: DeviceInfoRead
     color: ColorRead
     created_at: datetime
     updated_at: datetime
 
     class Config:
-        orm_mode = True
+        from_attributes = True

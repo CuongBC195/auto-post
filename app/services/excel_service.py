@@ -1,12 +1,15 @@
 import pandas as pd
 import io
-from typing import List, Dict, Any, Tuple
+import logging
+import traceback
+from typing import List, Dict, Any, Tuple, Optional
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dto.excel_dto import UserDeviceExcelImport, ImportResult
-from app.dto.user_device_dto import UserDeviceCreate, UserDeviceDetailRead
-from app.services.user_device_service import UserDeviceService
+from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
+from app.repositories.user_device_repository import UserDeviceRepository
+from app.dto.user_device_dto import UserDeviceDetailRead
+from app.dto.excel_dto import ImportResult
 from app.repositories.device_info_repository import DeviceInfoRepository
 from app.repositories.color_repository import ColorRepository
 from app.repositories.device_storage_repository import DeviceStorageRepository
@@ -22,87 +25,258 @@ class ExcelService:
     async def import_user_devices(db: AsyncSession, file_content: bytes, user_id: uuid.UUID) -> ImportResult:
         """
         Import danh sách thiết bị người dùng từ file Excel.
+        Nếu file chứa product_code, sẽ cập nhật thiết bị hiện có thay vì tạo mới.
+        Chỉ cập nhật thiết bị thuộc về người dùng hiện tại (dựa vào user_id từ token).
         
         Args:
             db: Database session
             file_content: Nội dung file Excel
-            user_id: ID của người dùng thực hiện import
+            user_id: ID của người dùng thực hiện import (lấy từ token)
             
         Returns:
-            Kết quả import
+            Kết quả import bao gồm số lượng tạo mới và cập nhật
         """
+        # Khởi tạo kết quả mặc định
+        default_result = ImportResult(
+            total=0,
+            success=0,
+            error=1,
+            errors=[],
+            updated_count=0,
+            created_count=0
+        )
+        
         # Đọc file Excel
         try:
             df = pd.read_excel(io.BytesIO(file_content))
+            
+            # Kiểm tra file rỗng
+            if df.empty:
+                default_result.errors = ["File Excel không có dữ liệu"]
+                return default_result
+                
         except Exception as e:
-            return ImportResult(
-                total_records=0,
-                success_count=0,
-                error_count=1,
-                errors=[f"Lỗi đọc file Excel: {str(e)}"]
-            )
+            default_result.errors = [f"Lỗi đọc file Excel: {str(e)}"]
+            return default_result
         
-        # Kiểm tra các cột bắt buộc
-        required_columns = [
-            "device_info_id", "color_id", "storage_id", "device_condition", 
-            "device_type", "price"
+        # Kiểm tra các cột bắt buộc cho tất cả các trường hợp
+        basic_required_columns = [
+            "Tình trạng máy", "Loại máy", "Giá", "Tồn kho"
         ]
         
-        missing_columns = [col for col in required_columns if col not in df.columns]
+        # Kiểm tra các cột bắt buộc
+        missing_columns = [col for col in basic_required_columns if col not in df.columns]
         if missing_columns:
-            return ImportResult(
-                total_records=0,
-                success_count=0,
-                error_count=1,
-                errors=[f"Thiếu các cột bắt buộc: {', '.join(missing_columns)}"]
-            )
+            default_result.errors = [f"Thiếu các cột bắt buộc: {', '.join(missing_columns)}"]
+            return default_result
+        
+        # Kiểm tra xem có cột product_code không
+        has_product_code_column = "product_code" in df.columns
+        
+        # Kiểm tra định dạng dữ liệu
+        invalid_rows = []
+        for index, row in df.iterrows():
+            row_num = index + 2  # +2 vì Excel bắt đầu từ 1 và có header
+            
+            # Kiểm tra giá trị Giá
+            try:
+                if not pd.isna(row["Giá"]):
+                    float(row["Giá"])
+            except (ValueError, TypeError):
+                invalid_rows.append(f"Dòng {row_num}: Giá không phải là số hợp lệ")
+            
+            # Kiểm tra giá trị Tồn kho
+            try:
+                if not pd.isna(row["Tồn kho"]):
+                    int(float(row["Tồn kho"]))
+            except (ValueError, TypeError):
+                invalid_rows.append(f"Dòng {row_num}: Tồn kho không phải là số hợp lệ")
+        
+        if invalid_rows:
+            default_result.errors = invalid_rows
+            return default_result
         
         # Xử lý từng dòng dữ liệu
-        total_records = len(df)
-        success_count = 0
-        error_count = 0
+        total = len(df)
+        success = 0
+        error = 0
         errors = []
+        updated_count = 0
+        created_count = 0
+        
+        # Repository
+        user_device_repository = UserDeviceRepository
         
         for index, row in df.iterrows():
             try:
-                # Tạo đối tượng UserDeviceCreate từ dữ liệu Excel
-                device_data = UserDeviceCreate(
-                    user_id=user_id,
-                    device_info_id=uuid.UUID(str(row["device_info_id"])),
-                    color_id=uuid.UUID(str(row["color_id"])),
-                    storage_id=uuid.UUID(str(row["storage_id"])),
-                    warranty=row.get("warranty"),
-                    device_condition=row["device_condition"],
-                    device_type=row["device_type"],
-                    battery_condition=row.get("battery_condition"),
-                    price=float(row["price"]),
-                    inventory=int(row.get("inventory", 0)),
-                    notes=row.get("notes")
-                )
+                # Lấy dòng hiện tại để hiển thị trong thông báo lỗi
+                current_row = index + 2  # +2 vì Excel bắt đầu từ 1 và có header
                 
-                # Tạo thiết bị người dùng mới
-                await UserDeviceService.create_user_device(db, device_data)
-                success_count += 1
+                # Kiểm tra xem có product_code không và xử lý để đảm bảo tính nhất quán
+                product_code = None
+                if has_product_code_column and not pd.isna(row.get("product_code")):
+                    product_code = str(row.get("product_code")).strip()
+                    if not product_code:  # Nếu sau khi strip mà rỗng
+                        product_code = None
+                
+                # Xác thực dữ liệu cơ bản
+                price = 0
+                inventory = 0
+                
+                # Đã kiểm tra ở trên, nhưng vẫn xử lý để đảm bảo an toàn
+                if not pd.isna(row["Giá"]):
+                    price = float(row["Giá"])
+                
+                if not pd.isna(row["Tồn kho"]):
+                    inventory = int(float(row["Tồn kho"]))
+                
+                # Kiểm tra các trường bắt buộc
+                device_condition = None
+                device_type = None
+                
+                if not pd.isna(row["Tình trạng máy"]):
+                    device_condition = str(row["Tình trạng máy"]).strip()
+                
+                if not pd.isna(row["Loại máy"]):
+                    device_type = str(row["Loại máy"]).strip()
+                
+                if not device_condition or not device_type:
+                    error += 1
+                    errors.append(f"Lỗi ở dòng {current_row}: Thiếu thông tin bắt buộc (Tình trạng máy, Loại máy)")
+                    continue
+                
+                if product_code:
+                    # Tìm thiết bị hiện có dựa trên product_code và user_id từ token
+                    existing_device = await user_device_repository.get_by_product_code_and_user_id(db, product_code, user_id)
+                    
+                    if existing_device:
+                        # Cập nhật thiết bị hiện có - chỉ cập nhật các thông tin cơ bản
+                        battery_condition = None
+                        if not pd.isna(row.get("Tình trạng pin")):
+                            battery_condition = str(row.get("Tình trạng pin")).strip()
+                        
+                        warranty = None
+                        if not pd.isna(row.get("Bảo hành")):
+                            warranty = str(row.get("Bảo hành")).strip()
+                        
+                        notes = None
+                        if not pd.isna(row.get("Ghi chú")):
+                            notes = str(row.get("Ghi chú")).strip()
+                        
+                        update_data = UserDeviceUpdate(
+                            device_condition=device_condition,
+                            device_type=device_type,
+                            battery_condition=battery_condition,
+                            price=price,
+                            inventory=inventory,
+                            warranty=warranty,
+                            notes=notes
+                            # Không cập nhật device_info_id, color_id, device_storage_id
+                            # Không cập nhật user_id - luôn giữ nguyên user_id ban đầu
+                        )
+                        
+                        await user_device_repository.update(db, existing_device.id, update_data)
+                        updated_count += 1
+                        success += 1
+                        logging.info(f"Cập nhật thiết bị thành công: {product_code} (ID: {existing_device.id})")
+                    else:
+                        # Không tìm thấy thiết bị với product_code này và user_id hiện tại
+                        error += 1
+                        errors.append(f"Lỗi ở dòng {current_row}: Không tìm thấy thiết bị với mã sản phẩm {product_code} thuộc người dùng hiện tại")
+                        logging.warning(f"Không tìm thấy thiết bị: {product_code} cho user_id: {user_id}")
+                else:
+                    # Tạo thiết bị mới nếu có đủ thông tin
+                    required_fields_for_new = ["device_info_id", "color_id", "device_storage_id"]
+                    missing_fields = [field for field in required_fields_for_new if field not in row or pd.isna(row[field])]
+                    if missing_fields:
+                        error += 1
+                        errors.append(f"Lỗi ở dòng {current_row}: Thiếu thông tin bắt buộc ({', '.join(missing_fields)}) để tạo thiết bị mới")
+                        continue
+                    # Đoạn xử lý tạo thiết bị mới phải nằm trong else này, không thụt lề thừa
+                    try:
+                        device_info_id = uuid.UUID(str(row["device_info_id"]).strip())
+                    except (ValueError, TypeError, AttributeError):
+                        error += 1
+                        errors.append(f"Lỗi ở dòng {current_row}: ID thiết bị không hợp lệ")
+                        continue
+                    try:
+                        color_id = uuid.UUID(str(row["color_id"]).strip())
+                    except (ValueError, TypeError, AttributeError):
+                        error += 1
+                        errors.append(f"Lỗi ở dòng {current_row}: ID màu sắc không hợp lệ")
+                        continue
+                    try:
+                        device_storage_id = uuid.UUID(str(row["device_storage_id"]).strip())
+                    except (ValueError, TypeError, AttributeError):
+                        error += 1
+                        errors.append(f"Lỗi ở dòng {current_row}: ID dung lượng không hợp lệ")
+                        continue
+                    # Xử lý các trường còn lại
+                    battery_condition = None
+                    if not pd.isna(row.get("Tình trạng pin")):
+                        battery_condition = str(row.get("Tình trạng pin")).strip()
+                    warranty = None
+                    if not pd.isna(row.get("Bảo hành")):
+                        warranty = str(row.get("Bảo hành")).strip()
+                    notes = None
+                    if not pd.isna(row.get("Ghi chú")):
+                        notes = str(row.get("Ghi chú")).strip()
+                    # Tạo đối tượng UserDeviceCreate từ dữ liệu Excel
+                    device_data = UserDeviceCreate(
+                        user_id=user_id,  # Luôn sử dụng user_id từ token
+                        device_info_id=device_info_id,
+                        color_id=color_id,
+                        device_storage_id=device_storage_id,
+                        warranty=warranty,
+                        device_condition=device_condition,
+                        device_type=device_type,
+                        battery_condition=battery_condition,
+                        price=price,
+                        inventory=inventory,
+                        notes=notes,
+                        product_code=product_code  # Có thể None, sẽ được tạo tự động
+                    )
+                    try:
+                        # Tạo thiết bị người dùng mới
+                        new_device = await user_device_repository.create(db, device_data)
+                        created_count += 1
+                        success += 1
+                        logging.info(f"Tạo thiết bị mới thành công: ID={new_device.id}")
+                    except Exception as create_error:
+                        error += 1
+                        error_message = f"Lỗi ở dòng {current_row} khi tạo thiết bị mới: {str(create_error)}"
+                        errors.append(error_message)
+                        logging.error(error_message)
+                        logging.error(f"Chi tiết: {traceback.format_exc()}")
                 
             except Exception as e:
-                error_count += 1
-                errors.append(f"Lỗi ở dòng {index + 2}: {str(e)}")
+                error += 1
+                error_message = f"Lỗi ở dòng {index + 2}: {str(e)}"
+                errors.append(error_message)
+                # Ghi log chi tiết hơn để debug
+                logging.error(error_message)
+                logging.error(f"Row data: {row.to_dict() if hasattr(row, 'to_dict') else row}")
+                logging.error(traceback.format_exc())
         
         return ImportResult(
-            total_records=total_records,
-            success_count=success_count,
-            error_count=error_count,
-            errors=errors
+            total=total,
+            success=success,
+            error=error,
+            errors=errors,
+            updated_count=updated_count,
+            created_count=created_count
         )
     
     @staticmethod
     async def export_user_devices(db: AsyncSession, user_devices: List[UserDeviceDetailRead]) -> bytes:
         """
-        Export danh sách thiết bị người dùng ra file Excel.
+        Xuất danh sách thiết bị người dùng ra file Excel.
+        File xuất ra sẽ bao gồm product_code để có thể sử dụng cho việc cập nhật thiết bị.
+        Các ID nội bộ khác được loại bỏ để tránh việc sửa đổi dữ liệu quan trọng.
         
         Args:
             db: Database session
-            user_devices: Danh sách thiết bị người dùng
+            user_devices: Danh sách thiết bị người dùng cần xuất
             
         Returns:
             Nội dung file Excel dưới dạng bytes
@@ -111,10 +285,14 @@ class ExcelService:
         data = []
         for device in user_devices:
             data.append({
-                "ID": str(device.id),
-                "Tên thiết bị": device.device_info.name,
+                # Trường dùng cho import/update - Bắt buộc
+                "product_code": device.product_code,  # Dùng để cập nhật thiết bị hiện có
+                
+                # Thông tin hiển thị cho người dùng
+                # "Mã sản phẩm": device.product_code,
+                "Tên thiết bị": device.device_info.model,
                 "Màu sắc": device.color.name,
-                "Dung lượng": device.storage.name,
+                "Dung lượng": device.device_storage.capacity if device.device_storage else None,
                 "Tình trạng máy": device.device_condition,
                 "Loại máy": device.device_type,
                 "Tình trạng pin": device.battery_condition,
@@ -136,6 +314,33 @@ class ExcelService:
             # Định dạng cột
             workbook = writer.book
             worksheet = writer.sheets["Thiết bị người dùng"]
+            
+            # Định dạng cho tiêu đề hướng dẫn
+            header_format = workbook.add_format({
+                'bold': True,
+                'font_size': 12,
+                'bg_color': '#D9EAD3',
+                'border': 1
+            })
+            
+            # Định dạng cho nội dung
+            content_format = workbook.add_format({
+                'text_wrap': True,
+                'valign': 'top'
+            })
+            
+            # Thêm hướng dẫn sử dụng chi tiết về product_code
+            last_col = len(df.columns)
+            worksheet.write(0, last_col + 1, "HƯỚNG DẪN SỬ DỤNG PRODUCT_CODE:", header_format)
+            worksheet.write(1, last_col + 1, "1. Cột 'product_code' dùng để cập nhật thiết bị hiện có", content_format)
+            worksheet.write(2, last_col + 1, "2. Khi import lại, hệ thống sẽ tìm thiết bị dựa vào product_code", content_format)
+            worksheet.write(3, last_col + 1, "3. Chỉ có thể cập nhật thiết bị thuộc về người dùng hiện tại", content_format)
+            worksheet.write(4, last_col + 1, "4. Không thay đổi giá trị product_code để tránh lỗi khi import", content_format)
+            worksheet.write(5, last_col + 1, "5. Nếu muốn tạo thiết bị mới, hãy để trống product_code", content_format)
+            worksheet.write(6, last_col + 1, "6. Khi cập nhật, chỉ các trường device_condition, device_type, battery_condition, price, inventory, warranty và notes được cập nhật", content_format)
+            
+            # Điều chỉnh độ rộng cột hướng dẫn
+            worksheet.set_column(last_col + 1, last_col + 1, 60)
             
             # Định dạng tiền tệ cho cột giá
             money_format = workbook.add_format({'num_format': '#,##0 ₫'})
@@ -173,16 +378,17 @@ class ExcelService:
         
         # Tạo DataFrame cho template
         template_data = {
+            "product_code": [""],  # Thêm trường product_code để cập nhật thiết bị hiện có
             "device_info_id": [""],
             "color_id": [""],
-            "storage_id": [""],
-            "device_condition": [""],
-            "device_type": [""],
-            "battery_condition": [""],
-            "price": [""],
-            "inventory": [0],
-            "warranty": [""],
-            "notes": [""]
+            "device_storage_id": [""],
+            "Tình trạng máy": [""],
+            "Loại máy": [""],
+            "Tình trạng pin": [""],
+            "Giá": [""],
+            "Tồn kho": [0],
+            "Bảo hành": [""],
+            "Ghi chú": [""]
         }
         
         df_template = pd.DataFrame(template_data)
@@ -226,18 +432,79 @@ class ExcelService:
                 column_width = max(len(col) + 2, 15)
                 worksheet.set_column(i, i, column_width)
             
+            # Định dạng cho tiêu đề
+            header_format = workbook.add_format({
+                'bold': True,
+                'font_size': 12,
+                'bg_color': '#D9EAD3',
+                'border': 1
+            })
+            
+            # Định dạng cho nội dung
+            content_format = workbook.add_format({
+                'text_wrap': True,
+                'valign': 'top'
+            })
+            
+            # Định dạng cho tiêu đề phụ
+            subheader_format = workbook.add_format({
+                'bold': True,
+                'font_size': 11,
+                'bg_color': '#E6F4EA'
+            })
+            
             # Thêm chú thích
-            worksheet.write(0, len(df_template.columns) + 1, "Chú thích:")
-            worksheet.write(1, len(df_template.columns) + 1, "- device_info_id: ID của thiết bị (xem sheet Thiết bị)")
-            worksheet.write(2, len(df_template.columns) + 1, "- color_id: ID của màu sắc (xem sheet Màu sắc)")
-            worksheet.write(3, len(df_template.columns) + 1, "- storage_id: ID của dung lượng (xem sheet Dung lượng)")
-            worksheet.write(4, len(df_template.columns) + 1, "- device_condition: Tình trạng máy (ví dụ: Mới, Đã qua sử dụng)")
-            worksheet.write(5, len(df_template.columns) + 1, "- device_type: Loại máy (ví dụ: Mới, Cũ)")
-            worksheet.write(6, len(df_template.columns) + 1, "- battery_condition: Tình trạng pin (ví dụ: 100%, 90%)")
-            worksheet.write(7, len(df_template.columns) + 1, "- price: Giá (số)")
-            worksheet.write(8, len(df_template.columns) + 1, "- inventory: Tồn kho (số)")
-            worksheet.write(9, len(df_template.columns) + 1, "- warranty: Thông tin bảo hành")
-            worksheet.write(10, len(df_template.columns) + 1, "- notes: Ghi chú")
+            note_col = len(df_template.columns) + 1
+            worksheet.write(0, note_col, "HƯỚNG DẪN SỬ DỤNG TEMPLATE", header_format)
+            
+            # Phần 1: Cập nhật thiết bị hiện có
+            row = 2
+            worksheet.write(row, note_col, "1. CÁCH CẬP NHẬT THIẾT BỊ HIỆN CÓ:", subheader_format)
+            row += 1
+            worksheet.write(row, note_col, "- Điền product_code của thiết bị cần cập nhật", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- Chỉ cập nhật được thiết bị thuộc về tài khoản của bạn", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- Các trường ID (device_info_id, color_id, device_storage_id) sẽ không được cập nhật", content_format)
+            row += 2
+            
+            # Phần 2: Tạo thiết bị mới
+            worksheet.write(row, note_col, "2. CÁCH TẠO THIẾT BỊ MỚI:", subheader_format)
+            row += 1
+            worksheet.write(row, note_col, "- Để trống product_code", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- Bắt buộc điền đầy đủ: device_info_id, color_id, device_storage_id", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- Thiết bị mới sẽ tự động được gán cho tài khoản của bạn", content_format)
+            row += 2
+            
+            # Phần 3: Mô tả các trường
+            worksheet.write(row, note_col, "3. MÔ TẢ CÁC TRƯỜNG:", subheader_format)
+            row += 1
+            worksheet.write(row, note_col, "- product_code: Mã sản phẩm (dùng để cập nhật thiết bị hiện có)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- device_info_id: ID của thiết bị (xem sheet Thiết bị)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- color_id: ID của màu sắc (xem sheet Màu sắc)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- device_storage_id: ID của dung lượng (xem sheet Dung lượng)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- device_condition: Tình trạng máy (ví dụ: Mới, Đã qua sử dụng)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- device_type: Loại máy (ví dụ: Mới, Cũ)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- battery_condition: Tình trạng pin (ví dụ: 100%, 90%)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- price: Giá (số)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- inventory: Tồn kho (số)", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- warranty: Thông tin bảo hành", content_format)
+            row += 1
+            worksheet.write(row, note_col, "- notes: Ghi chú", content_format)
+            
+            # Điều chỉnh độ rộng cột chú thích
+            worksheet.set_column(note_col, note_col, 60)
         
         # Lấy nội dung file Excel
         output.seek(0)

@@ -17,6 +17,7 @@ class DeviceStorage(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     device_info_id = Column(UUID(as_uuid=True), ForeignKey("device_info.id"), nullable=False)
     capacity = Column(Integer, nullable=False)  # Số dung lượng (GB)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)  # ID của người dùng tạo dung lượng, null cho dung lượng mặc định
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     

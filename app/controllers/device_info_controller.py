@@ -26,15 +26,15 @@ async def create_device_info(
     """
     Tạo thông tin thiết bị mới.
     """
-    # Chỉ admin mới có quyền tạo thông tin thiết bị
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
+    # # Chỉ admin mới có quyền tạo thông tin thiết bị
+    # if not current_user.is_admin:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_403_FORBIDDEN,
+    #         detail="Không có quyền thực hiện hành động này"
+    #     )
     
     try:
-        device_info = await DeviceInfoService.create_device_info(db, data)
+        device_info = await DeviceInfoService.create_device_info(db, data, current_user)
         return ResponseModel.success(
             data=device_info,
             message="Tạo thông tin thiết bị thành công"
@@ -109,13 +109,6 @@ async def update_device_info(
     """
     Cập nhật thông tin thiết bị.
     """
-    # Chỉ admin mới có quyền cập nhật thông tin thiết bị
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
     try:
         device_info = await DeviceInfoService.update_device_info(db, device_info_id, data, current_user)
         return ResponseModel.success(
@@ -139,12 +132,6 @@ async def delete_device_info(
     Xóa thông tin thiết bị.
     """
     # Chỉ admin mới có quyền xóa thông tin thiết bị
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không có quyền thực hiện hành động này"
-        )
-    
     try:
         result = await DeviceInfoService.delete_device_info(db, device_info_id, current_user)
         return ResponseModel.success(
@@ -169,7 +156,7 @@ async def add_color_to_device(
     Thêm một màu sắc cho thiết bị.
     """
     try:
-        result = await DeviceInfoService.add_color_to_device(db, device_info_id, color_id)
+        result = await DeviceInfoService.add_color_to_device(db, device_info_id, color_id, current_user)
         return ResponseModel(
             data=result,
             message="Thêm màu sắc cho thiết bị thành công"
@@ -197,7 +184,7 @@ async def remove_color_from_device(
     Xóa một màu sắc khỏi thiết bị.
     """
     try:
-        result = await DeviceInfoService.remove_color_from_device(db, device_info_id, color_id)
+        result = await DeviceInfoService.remove_color_from_device(db, device_info_id, color_id, current_user)
         return ResponseModel(
             data=result,
             message="Xóa màu sắc khỏi thiết bị thành công"

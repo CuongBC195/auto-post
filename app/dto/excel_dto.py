@@ -10,7 +10,7 @@ class UserDeviceExcelImport(BaseModel):
     user_id: uuid.UUID = Field(..., description="ID của người dùng")
     device_info_id: uuid.UUID = Field(..., description="ID của thông tin máy")
     color_id: uuid.UUID = Field(..., description="ID của màu sắc")
-    storage_id: uuid.UUID = Field(..., description="ID của dung lượng")
+    device_storage_id: uuid.UUID = Field(..., description="ID của dung lượng")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
     device_condition: str = Field(..., description="Tình trạng máy")
     device_type: str = Field(..., description="Loại máy (mới hay cũ)")
@@ -24,7 +24,9 @@ class ImportResult(BaseModel):
     """
     DTO cho kết quả import từ Excel.
     """
-    total_records: int = Field(..., description="Tổng số bản ghi")
-    success_count: int = Field(..., description="Số bản ghi thành công")
-    error_count: int = Field(..., description="Số bản ghi lỗi")
+    total: int = Field(..., description="Tổng số bản ghi")
+    success: int = Field(..., description="Số bản ghi thành công")
+    error: int = Field(..., description="Số bản ghi lỗi")
     errors: List[str] = Field(default_factory=list, description="Danh sách lỗi")
+    updated_count: int = Field(0, description="Số bản ghi đã cập nhật")
+    created_count: int = Field(0, description="Số bản ghi đã tạo mới")

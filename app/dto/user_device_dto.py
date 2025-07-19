@@ -16,7 +16,8 @@ class UserDeviceCreate(BaseModel):
     user_id: uuid.UUID = Field(..., description="ID của người dùng")
     device_info_id: uuid.UUID = Field(..., description="ID của thông tin máy")
     color_id: uuid.UUID = Field(..., description="ID của màu sắc")
-    storage_id: uuid.UUID = Field(..., description="ID của dung lượng")
+    device_storage_id: uuid.UUID = Field(..., description="ID của dung lượng")
+    product_code: Optional[str] = Field(None, description="Mã sản phẩm (tự động tạo nếu không cung cấp)")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
     device_condition: str = Field(..., description="Tình trạng máy")
     device_type: str = Field(..., description="Loại máy (mới hay cũ)")
@@ -32,7 +33,8 @@ class UserDeviceUpdate(BaseModel):
     """
     device_info_id: Optional[uuid.UUID] = Field(None, description="ID của thông tin máy")
     color_id: Optional[uuid.UUID] = Field(None, description="ID của màu sắc")
-    storage_id: Optional[uuid.UUID] = Field(None, description="ID của dung lượng")
+    device_storage_id: Optional[uuid.UUID] = Field(None, description="ID của dung lượng")
+    product_code: Optional[str] = Field(None, description="Mã sản phẩm")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
     device_condition: Optional[str] = Field(None, description="Tình trạng máy")
     device_type: Optional[str] = Field(None, description="Loại máy (mới hay cũ)")
@@ -50,7 +52,8 @@ class UserDeviceRead(BaseModel):
     user_id: uuid.UUID
     device_info_id: uuid.UUID
     color_id: uuid.UUID
-    storage_id: uuid.UUID
+    device_storage_id: uuid.UUID
+    product_code: Optional[str] = None
     warranty: Optional[str] = None
     device_condition: str
     device_type: str
@@ -71,6 +74,7 @@ class UserDeviceDetailRead(BaseModel):
     """
     id: uuid.UUID
     user_id: uuid.UUID
+    product_code: Optional[str] = None
     warranty: Optional[str] = None
     device_condition: str
     device_type: str
@@ -82,7 +86,8 @@ class UserDeviceDetailRead(BaseModel):
     updated_at: datetime
     device_info: DeviceInfoRead
     color: ColorRead
-    storage: StorageRead
+    device_storage: StorageRead
+    device_storage_id: uuid.UUID
     
     class Config:
         from_attributes = True

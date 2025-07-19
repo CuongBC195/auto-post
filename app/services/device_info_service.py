@@ -22,9 +22,9 @@ class DeviceInfoService:
     """
     
     @staticmethod
-    async def create_device_info(db: AsyncSession, data: DeviceInfoCreate, is_admin: bool = False, current_user = None) -> DeviceInfo:
+    async def create_device_info(db: AsyncSession, data: DeviceInfoCreate, current_user) -> DeviceInfo:
         """
-        Tạo một thông tin máy mới.
+        Tạo thông tin máy mới.
         
         Args:
             db: Database session
@@ -35,21 +35,25 @@ class DeviceInfoService:
         Returns:
             Đối tượng DeviceInfo đã tạo
         """
-        # Nếu là admin, kiểm tra xem model đã tồn tại chưa (tránh trùng lặp thiết bị mặc định)
-        # Nếu là người dùng thường, cho phép tạo thiết bị riêng của họ
-        if is_admin:
-            existing_device_info = await DeviceInfoRepository.get_by_model(db, data.model)
-            if existing_device_info:
-                raise BadRequestException(f"Model '{data.model}' đã tồn tại")
-            # Thiết bị mặc định do admin tạo không có user_id
-            data.user_id = None
-        else:
-            # Thiết bị do người dùng tạo có user_id
-            if current_user:
-                data.user_id = current_user.id
-        
-        # Tạo thiết bị mới
-        return await DeviceInfoRepository.create(db, data)
+        # Nếu là admin thì không lưu user_id, nếu là user thường thì lưu user_id
+        user_id = None if current_user.is_admin else current_user.id
+        db_device_info = DeviceInfo(
+            model=data.model,
+            release_date=data.release_date,
+            screen=data.screen,
+            chip_ram=data.chip_ram,
+            camera=data.camera,
+            battery=data.battery,
+            connectivity_os=data.connectivity_os,
+            color_english=data.color_english,
+            dimensions_weight=data.dimensions_weight,
+            warranty=data.warranty,
+            user_id=user_id
+        )
+        db.add(db_device_info)
+        await db.commit()
+        await db.refresh(db_device_info)
+        return db_device_info
     
     @staticmethod
     async def get_device_info(db: AsyncSession, device_info_id: uuid.UUID) -> DeviceInfo:
@@ -82,38 +86,19 @@ class DeviceInfoService:
         Returns:
             Đối tượng DeviceInfo đã cập nhật
         """
-        # Kiểm tra xem thông tin máy có tồn tại không
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
             raise NotFoundException("Không tìm thấy thông tin máy")
-        
-        # Kiểm tra quyền: admin có thể cập nhật bất kỳ thiết bị nào
-        # Người dùng thông thường chỉ có thể cập nhật thiết bị do họ tạo
-        if not current_user.is_admin:
-            # Kiểm tra xem thiết bị có thuộc về người dùng không
-            if device_info.user_id != current_user.id:
-                # Nếu thiết bị không có user_id (thiết bị mặc định) hoặc thuộc về người dùng khác
-                if device_info.user_id is None:
-                    # Thiết bị mặc định do admin tạo, người dùng không thể cập nhật
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Không có quyền cập nhật thiết bị mặc định của hệ thống"
-                    )
-                else:
-                    # Thiết bị thuộc về người dùng khác
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Không có quyền cập nhật thiết bị của người dùng khác"
-                    )
-        
-        # Kiểm tra xem model mới đã tồn tại chưa (nếu có thay đổi model)
-        if data.model is not None and data.model != device_info.model:
-            existing_device_info = await DeviceInfoRepository.get_by_model(db, data.model)
-            if existing_device_info:
-                raise BadRequestException(f"Model '{data.model}' đã tồn tại")
-        
-        updated_device_info = await DeviceInfoRepository.update(db, device_info_id, data)
-        return updated_device_info
+        # Nếu là user thường, chỉ cho phép sửa thiết bị của mình
+        if not current_user.is_admin and getattr(device_info, 'user_id', None) != current_user.id:
+            raise Exception("Bạn chỉ được phép sửa thiết bị của mình")
+        # Cập nhật các trường
+        update_data = data.dict(exclude_unset=True)
+        for key, value in update_data.items():
+            setattr(device_info, key, value)
+        await db.commit()
+        await db.refresh(device_info)
+        return device_info
     
     @staticmethod
     async def delete_device_info(db: AsyncSession, device_info_id: uuid.UUID, current_user) -> bool:
@@ -128,41 +113,19 @@ class DeviceInfoService:
         Returns:
             True nếu xóa thành công
         """
-        # Kiểm tra xem thông tin máy có tồn tại không
+        # Nếu là user thường, chỉ xóa thiết bị của mình
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
-            raise NotFoundException("Không tìm thấy thông tin máy")
-        
-        # Kiểm tra quyền: admin có thể xóa bất kỳ thiết bị nào
-        # Người dùng thông thường chỉ có thể xóa thiết bị do họ tạo
-        if not current_user.is_admin:
-            # Kiểm tra xem thiết bị có thuộc về người dùng không
-            if device_info.user_id != current_user.id:
-                # Nếu thiết bị không có user_id (thiết bị mặc định) hoặc thuộc về người dùng khác
-                if device_info.user_id is None:
-                    # Thiết bị mặc định do admin tạo, người dùng không thể xóa
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Không có quyền xóa thiết bị mặc định của hệ thống"
-                    )
-                else:
-                    # Thiết bị thuộc về người dùng khác
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Không có quyền xóa thiết bị của người dùng khác"
-                    )
-        
-        # Xóa tất cả các liên kết màu sắc của thiết bị này
-        await DeviceColorRepository.delete_by_device_info_id(db, device_info_id)
-        
-        # Xóa tất cả các tùy chọn dung lượng của thiết bị này
+            return False
+        if not current_user.is_admin and getattr(device_info, 'user_id', None) != current_user.id:
+            return False
+        # Xóa các liên kết liên quan (device_color, device_storage, ...)
+        from app.repositories.device_color_repository import DeviceColorRepository
+        from app.repositories.device_storage_repository import DeviceStorageRepository
+        await DeviceColorRepository.delete_by_device_info_id(db, device_info_id, current_user.id if not current_user.is_admin else None)
         await DeviceStorageRepository.delete_by_device_info_id(db, device_info_id)
-        
-        success = await DeviceInfoRepository.delete(db, device_info_id)
-        if not success:
-            raise BadRequestException("Không thể xóa thông tin máy")
-        
-        return True
+        # Xóa device_info
+        return await DeviceInfoRepository.delete(db, device_info_id)
     
     @staticmethod
     async def get_all_device_infos(db: AsyncSession, skip: int = 0, limit: int = 100, current_user = None, search: str = None, brand: str = None) -> List[DeviceInfo]:
@@ -235,7 +198,7 @@ class DeviceInfoService:
         return await DeviceInfoRepository.get_by_user_id(db, user_id, skip, limit, search, brand)
     
     @staticmethod
-    async def add_color_to_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID) -> bool:
+    async def add_color_to_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID, current_user) -> bool:
         """
         Thêm một màu sắc cho thiết bị.
         
@@ -253,12 +216,13 @@ class DeviceInfoService:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
         
         # Kiểm tra màu sắc tồn tại
-        color = await ColorRepository.get_by_id(db, color_id)
+        user_id = None if current_user.is_admin else current_user.id
+        color = await ColorRepository.get_by_id(db, color_id, user_id)
         if not color:
             raise NotFoundException(f"Không tìm thấy màu sắc với ID: {color_id}")
         
         # Kiểm tra xem đã có liên kết này chưa
-        device_colors = await DeviceColorRepository.get_by_device_info_id(db, device_info_id)
+        device_colors = await DeviceColorRepository.get_by_device_info_id(db, device_info_id, user_id)
         for device_color in device_colors:
             if device_color.color_id == color_id:
                 return True  # Đã có liên kết này rồi
@@ -268,40 +232,26 @@ class DeviceInfoService:
             device_info_id=device_info_id,
             color_id=color_id
         )
-        await DeviceColorRepository.create(db, data)
+        await DeviceColorRepository.create(db, data, user_id)
         return True
     
     @staticmethod
-    async def remove_color_from_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID) -> bool:
+    async def remove_color_from_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID, current_user) -> bool:
         """
         Xóa một màu sắc khỏi thiết bị.
-        
-        Args:
-            db: Database session
-            device_info_id: ID của thiết bị
-            color_id: ID của màu sắc
-            
-        Returns:
-            True nếu xóa thành công
         """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
-        if not device_info:
-            raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
-        
-        # Kiểm tra màu sắc tồn tại
-        color = await ColorRepository.get_by_id(db, color_id)
-        if not color:
-            raise NotFoundException(f"Không tìm thấy màu sắc với ID: {color_id}")
-        
-        # Tìm liên kết cần xóa
-        device_colors = await DeviceColorRepository.get_by_device_info_id(db, device_info_id)
+        user_id = None if current_user.is_admin else current_user.id
+        # Lấy tất cả liên kết device_color cho thiết bị này
+        from app.repositories.device_color_repository import DeviceColorRepository
+        device_colors = await DeviceColorRepository.get_by_device_info_id(db, device_info_id, user_id)
+        # Tìm liên kết đúng màu
         for device_color in device_colors:
             if device_color.color_id == color_id:
-                await DeviceColorRepository.delete(db, device_color.id)
+                # Nếu là user thường, chỉ xóa nếu user_id trùng
+                if not current_user.is_admin and device_color.user_id != current_user.id:
+                    continue
+                await DeviceColorRepository.delete(db, device_color.id, user_id)
                 return True
-        
-        # Không tìm thấy liên kết
         return False
     
     @staticmethod
@@ -324,7 +274,7 @@ class DeviceInfoService:
         return await DeviceColorRepository.get_colors_by_device_info_id(db, device_info_id)
     
     @staticmethod
-    async def add_storage_to_device(db: AsyncSession, device_info_id: uuid.UUID, capacity: int) -> DeviceStorage:
+    async def add_storage_to_device(db: AsyncSession, device_info_id: uuid.UUID, capacity: int, current_user) -> DeviceStorage:
         """
         Thêm một tùy chọn dung lượng cho thiết bị.
         
@@ -340,50 +290,36 @@ class DeviceInfoService:
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
-        
-        # Kiểm tra xem đã có dung lượng này cho thiết bị chưa
-        existing_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info_id, capacity)
-        if existing_storage:
-            return existing_storage  # Đã có dung lượng này rồi
-        
-        # Tạo dung lượng mới cho thiết bị
-        data = DeviceStorageCreate(
-            device_info_id=device_info_id,
-            capacity=capacity
-        )
+        # Nếu là user thường, chỉ cho phép thêm bộ nhớ cho thiết bị của mình
+        if not current_user.is_admin and getattr(device_info, 'user_id', None) != current_user.id:
+            raise Exception("Bạn chỉ được phép thêm bộ nhớ cho thiết bị của mình")
+        # Kiểm tra xem đã có dung lượng này chưa
+        from app.repositories.device_storage_repository import DeviceStorageRepository
+        existing = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info_id, capacity)
+        if existing:
+            return existing
+        # Tạo mới
+        from app.dto.device_storage_dto import DeviceStorageCreate
+        data = DeviceStorageCreate(device_info_id=device_info_id, capacity=capacity)
         return await DeviceStorageRepository.create(db, data)
     
     @staticmethod
-    async def remove_storage_from_device(db: AsyncSession, device_info_id: uuid.UUID, storage_id: uuid.UUID) -> bool:
+    async def remove_storage_from_device(db: AsyncSession, device_info_id: uuid.UUID, device_storage_id: uuid.UUID, current_user) -> bool:
         """
         Xóa một tùy chọn dung lượng khỏi thiết bị.
-        
-        Args:
-            db: Database session
-            device_info_id: ID của thiết bị
-            storage_id: ID của dung lượng
-            
-        Returns:
-            True nếu xóa thành công
         """
-        # Kiểm tra thiết bị tồn tại
-        device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
-        if not device_info:
-            raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
-        
-        # Kiểm tra dung lượng tồn tại và thuộc về thiết bị này
-        device_storage = await DeviceStorageRepository.get_by_id(db, storage_id)
+        # Chỉ admin mới được xóa dung lượng (theo controller), nhưng nếu muốn cho user xóa của mình thì kiểm tra user_id ở đây
+        from app.repositories.device_storage_repository import DeviceStorageRepository
+        device_storage = await DeviceStorageRepository.get_by_id(db, device_storage_id)
         if not device_storage:
-            raise NotFoundException(f"Không tìm thấy dung lượng với ID: {storage_id}")
-        
-        if device_storage.device_info_id != device_info_id:
-            raise BadRequestException(f"Dung lượng này không thuộc về thiết bị với ID: {device_info_id}")
-        
-        # Xóa dung lượng
-        success = await DeviceStorageRepository.delete(db, storage_id)
-        if not success:
-            raise BadRequestException("Không thể xóa dung lượng")
-        
+            return False
+        # Nếu là user thường, chỉ xóa nếu device_info thuộc về user
+        if not current_user.is_admin:
+            from app.repositories.device_info_repository import DeviceInfoRepository
+            device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
+            if not device_info or getattr(device_info, 'user_id', None) != current_user.id:
+                return False
+        await DeviceStorageRepository.delete(db, device_storage_id)
         return True
     
     @staticmethod
@@ -404,3 +340,21 @@ class DeviceInfoService:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
         
         return await DeviceStorageRepository.get_by_device_info_id(db, device_info_id)
+        
+    @staticmethod
+    async def get_device_storage_by_id(db: AsyncSession, device_storage_id: uuid.UUID) -> DeviceStorage:
+        """
+        Lấy thông tin dung lượng theo ID.
+        
+        Args:
+            db: Database session
+            device_storage_id: ID của dung lượng
+            
+        Returns:
+            Thông tin dung lượng
+        """
+        device_storage = await DeviceStorageRepository.get_by_id(db, device_storage_id)
+        if not device_storage:
+            raise NotFoundException(f"Không tìm thấy dung lượng với ID: {device_storage_id}")
+        
+        return device_storage

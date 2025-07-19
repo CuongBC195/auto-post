@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.controllers import auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller, task_controller, device_info_controller, color_controller, user_device_controller, device_color_controller, device_storage_controller
+from app.controllers.device_storage_controller import router as storage_router
 
 
 api_router = APIRouter()
@@ -25,3 +26,6 @@ api_router.include_router(color_controller.router, tags=["colors"])
 api_router.include_router(user_device_controller.router, tags=["user-devices"])
 api_router.include_router(device_color_controller.router, tags=["device-colors"])
 api_router.include_router(device_storage_controller.router, tags=["device-storages"])
+
+# Thêm route cho /storages/{storage_id} để tương thích với frontend
+api_router.include_router(storage_router, prefix="/storages", tags=["storages"])

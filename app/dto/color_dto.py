@@ -9,6 +9,7 @@ class ColorCreate(BaseModel):
     DTO cho request tạo màu sắc mới.
     """
     name: str = Field(..., description="Tên màu sắc")
+    hex_code: Optional[str] = Field(None, description="Mã màu HEX")
 
 
 class ColorUpdate(BaseModel):
@@ -16,6 +17,7 @@ class ColorUpdate(BaseModel):
     DTO cho request cập nhật màu sắc.
     """
     name: Optional[str] = Field(None, description="Tên màu sắc")
+    hex_code: Optional[str] = Field(None, description="Mã màu HEX")
 
 
 class ColorRead(BaseModel):
@@ -24,6 +26,8 @@ class ColorRead(BaseModel):
     """
     id: uuid.UUID
     name: str
+    hex_code: Optional[str] = None
+    user_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
     

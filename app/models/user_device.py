@@ -19,6 +19,7 @@ class UserDevice(Base):
     device_info_id = Column(UUID(as_uuid=True), ForeignKey("device_info.id"), nullable=False)
     color_id = Column(UUID(as_uuid=True), ForeignKey("colors.id"), nullable=False)
     device_storage_id = Column(UUID(as_uuid=True), ForeignKey("device_storage.id"), nullable=False)
+    product_code = Column(String, nullable=True, unique=True)  # Mã sản phẩm tự động tăng (SP000001, SP000002, ...)
     warranty = Column(String, nullable=True)  # Bảo hành
     device_condition = Column(String, nullable=False)  # Tình trạng máy
     device_type = Column(String, nullable=False)  # Loại máy (mới hay cũ)

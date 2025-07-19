@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
-from typing import List
+from typing import List, Optional
 
 from app.database.database import get_db
 from app.models.user import User
@@ -19,33 +19,6 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=ResponseModel[List[DeviceColorWithColorRead]])
-async def get_all_device_colors(
-    skip: int = 0,
-    limit: int = 10,
-    search: str = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """
-    Lấy tất cả các liên kết giữa thiết bị và màu sắc với phân trang và tìm kiếm.
-    """
-    try:
-        device_colors, total = await DeviceColorService.get_all_device_colors(db, skip, limit, search)
-        total_pages = (total + limit - 1) // limit
-        return ResponseModel(
-            data=device_colors,
-            message="Lấy danh sách liên kết thiết bị-màu sắc thành công",
-            total=total,
-            totalPages=total_pages
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Đã xảy ra lỗi: {str(e)}"
-        )
-
-
 @router.post("", response_model=ResponseModel[DeviceColorRead])
 async def create_device_color(
     data: DeviceColorCreate,
@@ -56,7 +29,8 @@ async def create_device_color(
     Tạo một liên kết giữa thiết bị và màu sắc mới.
     """
     try:
-        device_color = await DeviceColorService.create_device_color(db, data)
+        # Truyền current_user vào service để phân quyền admin
+        device_color = await DeviceColorService.create_device_color(db, data, current_user)
         return ResponseModel(
             data=device_color,
             message="Tạo liên kết giữa thiết bị và màu sắc thành công"
@@ -65,6 +39,35 @@ async def create_device_color(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Đã xảy ra lỗi: {str(e)}"
+        )
+
+
+@router.get("", response_model=ResponseModel[List[DeviceColorWithColorRead]])
+async def get_all_device_colors(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=100),
+    search: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách tất cả liên kết giữa thiết bị và màu sắc với phân trang và tìm kiếm.
+    """
+    try:
+        # Chỉ lấy liên kết của user hiện tại hoặc liên kết mặc định
+        device_colors = await DeviceColorService.get_all_device_colors(db, skip, limit, search, current_user.id)
+        total = await DeviceColorService.count_device_colors(db, search, current_user.id)
+        
+        return ResponseModel.success(
+            data=device_colors,
+            message="Lấy danh sách liên kết giữa thiết bị và màu sắc thành công",
+            total=total,
+            totalPages=(total + limit - 1) // limit
         )
     except Exception as e:
         raise HTTPException(
@@ -83,7 +86,8 @@ async def get_device_color(
     Lấy thông tin liên kết giữa thiết bị và màu sắc theo ID.
     """
     try:
-        device_color = await DeviceColorService.get_device_color(db, device_color_id)
+        # Chỉ lấy liên kết của user hiện tại hoặc liên kết mặc định
+        device_color = await DeviceColorService.get_device_color(db, device_color_id, current_user.id)
         return ResponseModel(
             data=device_color,
             message="Lấy thông tin liên kết giữa thiết bị và màu sắc thành công"
@@ -110,7 +114,8 @@ async def get_device_colors_by_device_info_id(
     Lấy tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị.
     """
     try:
-        device_colors = await DeviceColorService.get_device_colors_by_device_info_id(db, device_info_id)
+        # Chỉ lấy liên kết của user hiện tại hoặc liên kết mặc định
+        device_colors = await DeviceColorService.get_device_colors_by_device_info_id(db, device_info_id, current_user.id)
         return ResponseModel(
             data=device_colors,
             message="Lấy danh sách liên kết giữa thiết bị và màu sắc thành công"
@@ -137,7 +142,8 @@ async def get_device_colors_with_color_by_device_info_id(
     Lấy tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị kèm thông tin màu sắc.
     """
     try:
-        device_colors = await DeviceColorService.get_device_colors_with_color_by_device_info_id(db, device_info_id)
+        # Chỉ lấy liên kết của user hiện tại hoặc liên kết mặc định
+        device_colors = await DeviceColorService.get_device_colors_with_color_by_device_info_id(db, device_info_id, current_user.id)
         return ResponseModel(
             data=device_colors,
             message="Lấy danh sách liên kết giữa thiết bị và màu sắc kèm thông tin màu sắc thành công"
@@ -164,7 +170,8 @@ async def get_colors_by_device_info_id(
     Lấy tất cả các màu sắc của một thiết bị theo ID của thiết bị.
     """
     try:
-        colors = await DeviceColorService.get_colors_by_device_info_id(db, device_info_id)
+        # Chỉ lấy màu sắc từ liên kết của user hiện tại hoặc liên kết mặc định
+        colors = await DeviceColorService.get_colors_by_device_info_id(db, device_info_id, current_user.id)
         return ResponseModel(
             data=colors,
             message="Lấy danh sách màu sắc của thiết bị thành công"
@@ -191,7 +198,13 @@ async def delete_device_color(
     Xóa một liên kết giữa thiết bị và màu sắc.
     """
     try:
-        result = await DeviceColorService.delete_device_color(db, device_color_id)
+        # Chỉ cho phép xóa liên kết của chính mình
+        result = await DeviceColorService.delete_device_color(db, device_color_id, current_user.id)
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Xóa liên kết thiết bị-màu sắc không thành công"
+            )
         return ResponseModel(
             data=result,
             message="Xóa liên kết giữa thiết bị và màu sắc thành công"
@@ -218,7 +231,13 @@ async def delete_device_colors_by_device_info_id(
     Xóa tất cả các liên kết giữa thiết bị và màu sắc theo ID của thiết bị.
     """
     try:
-        result = await DeviceColorService.delete_device_colors_by_device_info_id(db, device_info_id)
+        # Chỉ cho phép xóa liên kết của chính mình
+        result = await DeviceColorService.delete_device_colors_by_device_info_id(db, device_info_id, current_user.id)
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Xóa liên kết thiết bị-màu sắc không thành công"
+            )
         return ResponseModel(
             data=result,
             message="Xóa tất cả liên kết giữa thiết bị và màu sắc thành công"
