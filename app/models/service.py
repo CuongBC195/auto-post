@@ -1,0 +1,23 @@
+import uuid
+from datetime import datetime
+from sqlalchemy import Column, String, DateTime, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+
+from app.database.database import Base
+
+class Service(Base):
+    """
+    Model cho bảng dịch vụ, liên kết với người dùng.
+    """
+    __tablename__ = "services"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String, nullable=False, index=True)  # Tên dịch vụ (vd: Thay pin)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    user = relationship("User", backref="services")
+    brands = relationship("Brand", back_populates="service", cascade="all, delete-orphan") 

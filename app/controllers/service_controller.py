@@ -1,0 +1,86 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List, Optional
+import uuid
+
+from app.database.database import get_db
+from app.dto.service_dto import ServiceCreate, ServiceUpdate, ServiceRead
+from app.services.service_service import ServiceService
+from app.dto.response import ResponseModel
+from app.middlewares.auth_middleware import get_current_user
+from app.models.user import User
+
+router = APIRouter(prefix="/services", tags=["Services"])
+
+@router.post("", response_model=ResponseModel[ServiceRead])
+async def create_service(
+    data: ServiceCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        service = await ServiceService.create_service(db, data, current_user.id)
+        return ResponseModel.success(data=service, message="Tạo dịch vụ thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+@router.get("/{service_id}", response_model=ResponseModel[ServiceRead])
+async def get_service(
+    service_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        service = await ServiceService.get_service(db, service_id)
+        return ResponseModel.success(data=service, message="Lấy thông tin dịch vụ thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+@router.get("", response_model=ResponseModel[List[ServiceRead]])
+async def get_all_services(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=100),
+    search: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        total = await ServiceService.count_services(db, search, current_user.id)
+        services = await ServiceService.get_all_services(db, skip, limit, search, current_user.id)
+        return ResponseModel(
+            data=services,
+            message="Lấy danh sách dịch vụ thành công",
+            metadata={
+                "total": total,
+                "page": skip // limit + 1,
+                "limit": limit,
+                "total_pages": (total + limit - 1) // limit
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+@router.put("/{service_id}", response_model=ResponseModel[ServiceRead])
+async def update_service(
+    service_id: uuid.UUID,
+    data: ServiceUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        service = await ServiceService.update_service(db, service_id, data)
+        return ResponseModel.success(data=service, message="Cập nhật dịch vụ thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+@router.delete("/{service_id}", response_model=ResponseModel[bool])
+async def delete_service(
+    service_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        result = await ServiceService.delete_service(db, service_id)
+        return ResponseModel.success(data=result, message="Xóa dịch vụ thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) 

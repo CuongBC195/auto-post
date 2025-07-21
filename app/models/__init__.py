@@ -12,3 +12,5 @@ from app.models.color import Color
 from app.models.user_device import UserDevice
 from app.models.device_color import DeviceColor
 from app.models.device_storage import DeviceStorage
+from app.models.service import Service
+from app.models.brand import Brand

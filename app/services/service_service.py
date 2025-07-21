@@ -1,0 +1,57 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional, List
+import uuid
+
+from app.models.service import Service
+from app.dto.service_dto import ServiceCreate, ServiceUpdate
+from app.repositories.service_repository import ServiceRepository
+
+class ServiceService:
+    @staticmethod
+    async def create_service(db: AsyncSession, data: ServiceCreate, user_id: uuid.UUID) -> Service:
+        existing = await ServiceRepository.get_by_name(db, data.name, user_id)
+        if existing:
+            raise Exception(f"Dịch vụ '{data.name}' đã tồn tại")
+        
+        service_to_create = Service(
+            name=data.name,
+            user_id=user_id
+        )
+
+        return await ServiceRepository.create(db, service_to_create)
+
+    @staticmethod
+    async def get_service(db: AsyncSession, service_id: uuid.UUID) -> Service:
+        service = await ServiceRepository.get_by_id(db, service_id)
+        if not service:
+            raise Exception("Không tìm thấy dịch vụ")
+        return service
+
+    @staticmethod
+    async def update_service(db: AsyncSession, service_id: uuid.UUID, data: ServiceUpdate) -> Service:
+        db_service = await ServiceRepository.get_by_id(db, service_id)
+        if not db_service:
+            raise Exception("Không tìm thấy dịch vụ")
+
+        update_data = data.model_dump(exclude_unset=True)
+        for key, value in update_data.items():
+            setattr(db_service, key, value)
+        
+        await db.commit()
+        await db.refresh(db_service)
+        return db_service
+
+    @staticmethod
+    async def delete_service(db: AsyncSession, service_id: uuid.UUID) -> bool:
+        deleted = await ServiceRepository.delete(db, service_id)
+        if not deleted:
+            raise Exception("Không tìm thấy dịch vụ để xóa")
+        return deleted
+
+    @staticmethod
+    async def get_all_services(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
+        return await ServiceRepository.get_all(db, skip, limit, search, user_id)
+
+    @staticmethod
+    async def count_services(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
+        return await ServiceRepository.count_all(db, search, user_id) 
