@@ -12,7 +12,14 @@ class BrandService:
         existing = await BrandRepository.get_by_name(db, data.name, data.service_id)
         if existing:
             raise Exception(f"Thương hiệu '{data.name}' đã tồn tại cho dịch vụ này")
-        brand = Brand(name=data.name, warranty=data.warranty, service_id=data.service_id)
+        brand = Brand(
+            name=data.name,
+            warranty=data.warranty,
+            service_id=data.service_id,
+            device_type=data.device_type,
+            color=data.color,
+            price=data.price
+        )
         return await BrandRepository.create(db, brand)
 
     @staticmethod

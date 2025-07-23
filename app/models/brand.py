@@ -18,6 +18,9 @@ class Brand(Base):
     service_id = Column(UUID(as_uuid=True), ForeignKey("services.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    price = Column(String, nullable=True)  # Giá của máy
+    device_type = Column(String, nullable=True)  # Tên loại máy
+    color = Column(String, nullable=True)  # Màu sắc của máy
 
     # Relationships
     service = relationship("Service", back_populates="brands") 

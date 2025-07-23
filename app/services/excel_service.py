@@ -185,32 +185,49 @@ class ExcelService:
                         errors.append(f"Lỗi ở dòng {current_row}: Không tìm thấy thiết bị với mã sản phẩm {product_code} thuộc người dùng hiện tại")
                         logging.warning(f"Không tìm thấy thiết bị: {product_code} cho user_id: {user_id}")
                 else:
-                    # Tạo thiết bị mới nếu có đủ thông tin
-                    required_fields_for_new = ["device_info_id", "color_id", "device_storage_id"]
-                    missing_fields = [field for field in required_fields_for_new if field not in row or pd.isna(row[field])]
+                    # Tạo thiết bị mới nếu có đủ thông tin tên
+                    required_fields_for_new = ["Tên thiết bị", "Màu sắc", "Dung lượng"]
+                    missing_fields = [field for field in required_fields_for_new if field not in row or pd.isna(row[field]) or not str(row[field]).strip()]
                     if missing_fields:
                         error += 1
                         errors.append(f"Lỗi ở dòng {current_row}: Thiếu thông tin bắt buộc ({', '.join(missing_fields)}) để tạo thiết bị mới")
                         continue
-                    # Đoạn xử lý tạo thiết bị mới phải nằm trong else này, không thụt lề thừa
-                    try:
-                        device_info_id = uuid.UUID(str(row["device_info_id"]).strip())
-                    except (ValueError, TypeError, AttributeError):
+                    # Lấy device_info_id từ tên thiết bị
+                    device_name = str(row["Tên thiết bị"]).strip()
+                    device_info = await DeviceInfoRepository.get_by_model(db, device_name)
+                    if not device_info:
                         error += 1
-                        errors.append(f"Lỗi ở dòng {current_row}: ID thiết bị không hợp lệ")
+                        errors.append(f"Lỗi ở dòng {current_row}: Không tìm thấy thiết bị với tên '{device_name}'")
                         continue
-                    try:
-                        color_id = uuid.UUID(str(row["color_id"]).strip())
-                    except (ValueError, TypeError, AttributeError):
+                    device_info_id = device_info.id
+                    # Lấy color_id từ tên màu sắc
+                    color_name = str(row["Màu sắc"]).strip()
+                    color = await ColorRepository.get_by_name(db, color_name, None)
+                    if not color:
                         error += 1
-                        errors.append(f"Lỗi ở dòng {current_row}: ID màu sắc không hợp lệ")
+                        errors.append(f"Lỗi ở dòng {current_row}: Không tìm thấy màu sắc với tên '{color_name}'")
                         continue
+                    color_id = color.id
+                    # Lấy device_storage_id từ tên dung lượng (ví dụ: '256GB' -> 256)
+                    storage_name = str(row["Dung lượng"]).strip()
                     try:
-                        device_storage_id = uuid.UUID(str(row["device_storage_id"]).strip())
-                    except (ValueError, TypeError, AttributeError):
+                        # Lấy số đầu tiên trong tên dung lượng (ví dụ: '256GB' -> 256)
+                        import re
+                        match = re.search(r"(\d+)", storage_name)
+                        if not match:
+                            raise ValueError
+                        capacity = int(match.group(1))
+                    except Exception:
                         error += 1
-                        errors.append(f"Lỗi ở dòng {current_row}: ID dung lượng không hợp lệ")
+                        errors.append(f"Lỗi ở dòng {current_row}: Dung lượng không hợp lệ '{storage_name}' (phải chứa số dung lượng)")
                         continue
+                    from app.repositories.device_storage_repository import DeviceStorageRepository
+                    device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info_id, capacity)
+                    if not device_storage:
+                        error += 1
+                        errors.append(f"Lỗi ở dòng {current_row}: Không tìm thấy dung lượng '{storage_name}' cho thiết bị '{device_name}'")
+                        continue
+                    device_storage_id = device_storage.id
                     # Xử lý các trường còn lại
                     battery_condition = None
                     if not pd.isna(row.get("Tình trạng pin")):
