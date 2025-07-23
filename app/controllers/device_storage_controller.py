@@ -5,13 +5,43 @@ import uuid
 
 from app.database.database import get_db
 from app.models.user import User
-from app.dto.device_storage_dto import DeviceStorageCreate, DeviceStorageUpdate, DeviceStorageResponse
+from app.dto.device_storage_dto import DeviceStorageCreate, DeviceStorageUpdate, DeviceStorageResponse, DeviceStorageWithDeviceResponse
 from app.services.device_info_service import DeviceInfoService
 from app.middlewares.auth_middleware import get_current_user, get_current_active_superuser
 from app.dto.response import ResponseModel
 
 
 router = APIRouter(prefix="/device-storages")
+
+# Đặt endpoint /all lên trên để tránh bị bắt nhầm
+@router.get("/all", response_model=ResponseModel[list[DeviceStorageWithDeviceResponse]])
+async def get_all_device_storages(
+    db: AsyncSession = Depends(get_db),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách tất cả cặp thiết bị-dung lượng, có phân trang và tìm kiếm.
+    """
+    try:
+        result, total = await DeviceInfoService.get_all_device_storages(db, search, page, limit)
+        return ResponseModel.success(
+            data=result,
+            message="Lấy danh sách thiết bị-dung lượng thành công",
+            pagination={
+                "page": page,
+                "limit": limit,
+                "total": total,
+                "totalPages": (total + limit - 1) // limit
+            }
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
 
 
 @router.get("/{device_storage_id}", response_model=ResponseModel[DeviceStorageResponse])

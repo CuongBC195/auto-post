@@ -358,3 +358,39 @@ class DeviceInfoService:
             raise NotFoundException(f"Không tìm thấy dung lượng với ID: {device_storage_id}")
         
         return device_storage
+
+    @staticmethod
+    async def get_all_device_storages(db: AsyncSession, search: Optional[str], page: int, limit: int):
+        """
+        Lấy tất cả cặp thiết bị-dung lượng, có phân trang và tìm kiếm.
+        """
+        from sqlalchemy.future import select
+        from sqlalchemy import or_, func
+        from app.models.device_info import DeviceInfo
+        from app.models.device_storage import DeviceStorage
+
+        query = select(DeviceStorage, DeviceInfo).join(DeviceInfo, DeviceStorage.device_info_id == DeviceInfo.id)
+        count_query = select(func.count()).select_from(DeviceStorage).join(DeviceInfo, DeviceStorage.device_info_id == DeviceInfo.id)
+
+        if search:
+            search_filter = or_(DeviceInfo.model.ilike(f"%{search}%"))
+            query = query.where(search_filter)
+            count_query = count_query.where(search_filter)
+
+        query = query.order_by(DeviceInfo.model.asc(), DeviceStorage.capacity.asc())
+        offset = (page - 1) * limit
+        query = query.offset(offset).limit(limit)
+
+        result = await db.execute(query)
+        rows = result.all()
+        data = [
+            {
+                "device_id": str(device_info.id),
+                "device_model": device_info.model,
+                "storage_id": str(device_storage.id),
+                "capacity": device_storage.capacity
+            }
+            for device_storage, device_info in rows
+        ]
+        total = (await db.execute(count_query)).scalar()
+        return data, total

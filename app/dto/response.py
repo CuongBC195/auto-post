@@ -11,10 +11,11 @@ class ResponseModel(BaseModel, Generic[T]):
     status_code: Optional[int] = 200
     total: Optional[int] = None
     totalPages: Optional[int] = None
+    pagination: Optional[dict] = None
 
     @classmethod
-    def success(cls, data: T = None, message: str = "Thành công", status_code: int = 200, total: int = None, totalPages: int = None):
-        return cls(data=data, message=message, status_code=status_code, total=total, totalPages=totalPages)
+    def success(cls, data: T = None, message: str = "Thành công", status_code: int = 200, total: int = None, totalPages: int = None, pagination: dict = None):
+        return cls(data=data, message=message, status_code=status_code, total=total, totalPages=totalPages, pagination=pagination)
 
     @classmethod
     def error(cls, message: str = "Có lỗi xảy ra", status_code: int = 400):

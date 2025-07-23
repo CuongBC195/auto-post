@@ -25,3 +25,10 @@ class DeviceStorageResponse(DeviceStorageBase):
     
     class Config:
         orm_mode = True
+
+
+class DeviceStorageWithDeviceResponse(BaseModel):
+    device_id: uuid.UUID
+    device_model: str
+    storage_id: uuid.UUID
+    capacity: int
