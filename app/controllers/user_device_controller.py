@@ -46,57 +46,6 @@ async def import_user_devices(
 
 
 @router.get("/export", response_class=StreamingResponse)
-async def export_user_devices(
-    user_id: Optional[uuid.UUID] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """
-    Export danh sách thiết bị người dùng ra file Excel.
-    Nếu user_id được cung cấp, chỉ export thiết bị của người dùng đó.
-    Nếu không, export tất cả thiết bị (chỉ admin).
-    """
-    try:
-        # Nếu user_id được cung cấp
-        if user_id:
-            # Nếu không phải admin, chỉ có thể export thiết bị của chính mình
-            if not current_user.is_admin and user_id != current_user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Không có quyền thực hiện hành động này"
-                )
-            
-            # Lấy danh sách thiết bị của người dùng
-            user_devices = await UserDeviceService.get_user_devices_by_user_id(db, user_id, with_details=True)
-            filename = f"user_devices_{user_id}.xlsx"
-        else:
-            # Nếu không cung cấp user_id, export tất cả thiết bị (chỉ admin)
-            if not current_user.is_admin:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Không có quyền thực hiện hành động này"
-                )
-            
-            # Lấy tất cả thiết bị
-            user_devices = await UserDeviceService.get_all_user_devices(db, 0, 1000, with_details=True)
-            filename = "all_user_devices.xlsx"
-        
-        # Export ra Excel
-        excel_data = await ExcelService.export_user_devices(db, user_devices)
-        
-        return StreamingResponse(
-            io.BytesIO(excel_data),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename={filename}"}
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
-
-
-@router.get("/export/my-devices", response_class=StreamingResponse)
 async def export_my_devices(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -122,6 +71,9 @@ async def export_my_devices(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+
+
 
 
 @router.get("/template", response_class=StreamingResponse)
@@ -165,8 +117,8 @@ async def create_user_device(
             user_id=current_user.id,  # Lấy user_id từ token
             device_info_id=data.get("device_info_id"),
             color_id=data.get("color_id"),
-            device_storage_id=data.get("storage_id"),
-            product_code=data.get("product_code"),  # Mã sản phẩm (tự động tạo nếu không cung cấp)
+            device_storage_id=data.get("device_storage_id"),  # SỬA Ở ĐÂY
+            product_code=data.get("product_code"),
             warranty=data.get("warranty"),
             device_condition=data.get("device_condition"),
             device_type=data.get("device_type"),
@@ -191,13 +143,17 @@ async def create_user_device(
 @router.get("/my-devices", response_model=ResponseModel[List[UserDeviceDetailRead]])
 async def get_my_devices(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    sort_by: Optional[str] = Query(None, description="Tên trường để sắp xếp"),
+    sort_order: Optional[str] = Query('asc', description="Thứ tự sắp xếp ('asc' hoặc 'desc')")
 ):
     """
     Lấy danh sách thiết bị của người dùng hiện tại với đầy đủ chi tiết.
     """
     try:
-        user_devices = await UserDeviceService.get_user_devices_by_user_id(db, current_user.id, with_details=True)
+        user_devices = await UserDeviceService.get_user_devices_by_user_id(
+            db, current_user.id, with_details=True, sort_by=sort_by, sort_order=sort_order
+        )
         return ResponseModel.success(
             data=user_devices,
             message="Lấy danh sách thiết bị người dùng thành công"

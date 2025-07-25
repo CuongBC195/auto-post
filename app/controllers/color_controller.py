@@ -109,15 +109,11 @@ async def get_all_colors(
         # Lấy danh sách màu sắc với phân trang và tìm kiếm (chỉ màu sắc của user hoặc mặc định)
         colors = await ColorService.get_all_colors(db, skip, limit, search, current_user)
         
-        return ResponseModel(
+        return ResponseModel.success(
             data=colors,
             message="Lấy danh sách màu sắc thành công",
-            metadata={
-                "total": total,
-                "page": skip // limit + 1,
-                "limit": limit,
-                "total_pages": (total + limit - 1) // limit
-            }
+            total=total,
+            totalPages=max(1, (total + limit - 1) // limit)
         )
     except Exception as e:
         raise HTTPException(
@@ -163,14 +159,16 @@ async def delete_color(
         result = await ColorService.delete_color(db, color_id, current_user)
         if not result:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Xóa màu sắc không thành công"
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền xóa màu này hoặc màu không tồn tại."
             )
         return ResponseModel.success(
             data=result,
             message="Xóa màu sắc thành công"
         )
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)

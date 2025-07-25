@@ -3,6 +3,7 @@ from typing import Optional, List
 import uuid
 from fastapi import HTTPException, status
 
+from app.models.user import User
 from app.models.device_info import DeviceInfo
 from app.models.color import Color
 from app.models.device_storage import DeviceStorage
@@ -39,6 +40,7 @@ class DeviceInfoService:
         user_id = None if current_user.is_admin else current_user.id
         db_device_info = DeviceInfo(
             model=data.model,
+            brand=data.brand,
             release_date=data.release_date,
             screen=data.screen,
             chip_ram=data.chip_ram,
@@ -73,7 +75,7 @@ class DeviceInfoService:
         return device_info
     
     @staticmethod
-    async def update_device_info(db: AsyncSession, device_info_id: uuid.UUID, data: DeviceInfoUpdate, current_user) -> DeviceInfo:
+    async def update_device_info(db: AsyncSession, device_info_id: uuid.UUID, data: DeviceInfoUpdate, current_user: User) -> DeviceInfo:
         """
         Cập nhật thông tin máy.
         
@@ -89,13 +91,17 @@ class DeviceInfoService:
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
             raise NotFoundException("Không tìm thấy thông tin máy")
-        # Nếu là user thường, chỉ cho phép sửa thiết bị của mình
-        if not current_user.is_admin and getattr(device_info, 'user_id', None) != current_user.id:
-            raise Exception("Bạn chỉ được phép sửa thiết bị của mình")
-        # Cập nhật các trường
+        # Kiểm tra quyền: admin có thể sửa mọi thiết bị, user chỉ có thể sửa thiết bị của mình
+        if not current_user.is_admin and device_info.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Không có quyền sửa thông tin thiết bị này")
+        
+        # Cập nhật dữ liệu
         update_data = data.dict(exclude_unset=True)
         for key, value in update_data.items():
-            setattr(device_info, key, value)
+            if hasattr(device_info, key):
+                setattr(device_info, key, value)
+        
+        # db.add(device_info)
         await db.commit()
         await db.refresh(device_info)
         return device_info
@@ -128,7 +134,13 @@ class DeviceInfoService:
         return await DeviceInfoRepository.delete(db, device_info_id)
     
     @staticmethod
-    async def get_all_device_infos(db: AsyncSession, skip: int = 0, limit: int = 100, current_user = None, search: str = None, brand: str = None) -> List[DeviceInfo]:
+    async def get_all_device_infos(
+        db: AsyncSession, 
+        skip: int, 
+        limit: int, 
+        current_user: Optional[User] = None,
+        search: Optional[str] = None
+    ) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy với phân trang và tìm kiếm.
         
@@ -145,17 +157,21 @@ class DeviceInfoService:
         """
         # Nếu là admin, lấy tất cả thiết bị
         if current_user and current_user.is_admin:
-            return await DeviceInfoRepository.get_all(db, skip, limit, search, brand)
+            return await DeviceInfoRepository.get_all(db, skip, limit, search)
         
         # Nếu là người dùng thường, chỉ lấy thiết bị mặc định (user_id=None) và thiết bị của họ
         if current_user:
-            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, brand)
+            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search)
         
         # Nếu không có người dùng, chỉ lấy thiết bị mặc định
-        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand)
+        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search)
         
     @staticmethod
-    async def count_device_infos(db: AsyncSession, current_user = None, search: str = None, brand: str = None) -> int:
+    async def count_device_infos(
+        db: AsyncSession, 
+        current_user: Optional[User] = None,
+        search: Optional[str] = None
+    ) -> int:
         """
         Đếm tổng số thông tin máy.
         
@@ -170,14 +186,14 @@ class DeviceInfoService:
         """
         # Nếu là admin, đếm tất cả thiết bị
         if current_user and current_user.is_admin:
-            return await DeviceInfoRepository.count_all(db, search, brand)
+            return await DeviceInfoRepository.count_all(db, search)
         
         # Nếu là người dùng thường, chỉ đếm thiết bị mặc định (user_id=None) và thiết bị của họ
         if current_user:
-            return await DeviceInfoRepository.count_all_for_user(db, current_user.id, search, brand)
+            return await DeviceInfoRepository.count_all_for_user(db, current_user.id, search)
         
         # Nếu không có người dùng, chỉ đếm thiết bị mặc định
-        return await DeviceInfoRepository.count_default_devices(db, search, brand)
+        return await DeviceInfoRepository.count_default_devices(db, search)
     
     @staticmethod
     async def get_device_infos_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:

@@ -75,9 +75,9 @@ class ExcelService:
                 if product_code:
                     existing_device = await user_device_repository.get_by_product_code_and_user_id(db, product_code, user_id)
                     if existing_device:
-                        battery_condition = safe_str(row.get("Tình trạng pin", ""))
-                        warranty = safe_str(row.get("Bảo hành", ""))
-                        notes = safe_str(row.get("Ghi chú", ""))
+                        battery_condition = safe_str(row.get("Tình trạng pin"))
+                        warranty = safe_str(row.get("Bảo hành"))
+                        notes = safe_str(row.get("Ghi chú"))
                         update_data = UserDeviceUpdate(
                             device_condition=device_condition,
                             device_type=device_type,
@@ -138,9 +138,9 @@ class ExcelService:
                         error += 1
                         errors.append(f"Dòng {current_row}: Không tìm thấy dung lượng '{dung_luong_str}' cho thiết bị '{device_name}'")
                         continue
-                    battery_condition = safe_str(row.get("Tình trạng pin", ""))
-                    warranty = safe_str(row.get("Bảo hành", ""))
-                    notes = safe_str(row.get("Ghi chú", ""))
+                    battery_condition = safe_str(row.get("Tình trạng pin"))
+                    warranty = safe_str(row.get("Bảo hành"))
+                    notes = safe_str(row.get("Ghi chú"))
                     device_data = UserDeviceCreate(
                         user_id=user_id,
                         device_info_id=device_info.id,

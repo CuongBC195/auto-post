@@ -29,7 +29,8 @@ async def import_device_info():
         for col in df.columns
     ]
 
-    # print("✅ Cột đã làm sạch:", df.columns.tolist())  # Gỡ comment nếu cần kiểm tra
+    # ✅ Thêm trường brand (mặc định apple)
+    df["brand"] = "apple"
 
     async with AsyncSession(engine) as session:
         async with session.begin():
@@ -50,12 +51,13 @@ async def import_device_info():
                     release_date=row.get("ra_mat"),
                     screen=row.get("man_hình"),
                     chip_ram=row.get("chip_/_ram"),
-                    camera=row.get("camera_sau___truoc"),  # ✅ Đã đúng tên cột gốc
+                    camera=row.get("camera_sau___truoc"),
                     battery=(row.get("pin_(mah)") or "").replace(" ", ""),
                     connectivity_os=row.get("ket_noi_/_hđh"),
                     color_english=row.get("mau_sac_tieng_anh"),
                     dimensions_weight=row.get("kich_thuoc_/_trong_luong"),
                     warranty=row.get("bao_hanh"),
+                    brand=row.get("brand"),  # ✅ Thêm trường brand ở đây
                     user_id=None,
                     created_at=datetime.utcnow(),
                     updated_at=datetime.utcnow()

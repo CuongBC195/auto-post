@@ -199,13 +199,13 @@ async def delete_device_color(
     """
     try:
         # Chỉ cho phép xóa liên kết của chính mình
-        result = await DeviceColorService.delete_device_color(db, device_color_id, current_user.id)
+        result = await DeviceColorService.delete_device_color(db, device_color_id, current_user)
         if not result:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Xóa liên kết thiết bị-màu sắc không thành công"
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền xóa liên kết này."
             )
-        return ResponseModel(
+        return ResponseModel.success(
             data=result,
             message="Xóa liên kết giữa thiết bị và màu sắc thành công"
         )
@@ -215,6 +215,8 @@ async def delete_device_color(
             detail=str(e)
         )
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Đã xảy ra lỗi: {str(e)}"

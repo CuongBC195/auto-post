@@ -6,6 +6,8 @@ from sqlalchemy.orm import joinedload
 
 from app.models.user_device import UserDevice
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
+from app.models.device_storage import DeviceStorage
+from app.models.color import Color
 
 
 class UserDeviceRepository:
@@ -133,20 +135,15 @@ class UserDeviceRepository:
         return result.scalars().all()
     
     @staticmethod
-    async def get_by_user_id_with_details(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100) -> List[UserDevice]:
-        """
-        Lấy danh sách chi tiết thiết bị của người dùng bằng user_id, bao gồm thông tin liên quan.
-        
-        Args:
-            db: Database session
-            user_id: ID của người dùng
-            skip: Số lượng bản ghi bỏ qua
-            limit: Số lượng bản ghi tối đa trả về
-            
-        Returns:
-            Danh sách các đối tượng UserDevice với thông tin liên quan
-        """
-        result = await db.execute(
+    async def get_by_user_id_with_details(
+        db: AsyncSession, 
+        user_id: uuid.UUID, 
+        skip: int = 0, 
+        limit: int = 100,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = 'asc'
+    ) -> List[UserDevice]:
+        query = (
             select(UserDevice)
             .options(
                 joinedload(UserDevice.device_info),
@@ -154,9 +151,34 @@ class UserDeviceRepository:
                 joinedload(UserDevice.device_storage)
             )
             .where(UserDevice.user_id == user_id)
-            .offset(skip)
-            .limit(limit)
         )
+
+        # Sắp xếp
+        if sort_by:
+            if hasattr(UserDevice, sort_by):
+                column = getattr(UserDevice, sort_by)
+                if sort_order == 'desc':
+                    query = query.order_by(column.desc())
+                else:
+                    query = query.order_by(column.asc())
+            elif sort_by in ['storageCapacity', 'capacity']:
+                # JOIN cứng vào DeviceStorage để order_by hoạt động
+                query = query.join(DeviceStorage, UserDevice.device_storage_id == DeviceStorage.id)
+                if sort_order == 'desc':
+                    query = query.order_by(DeviceStorage.capacity.desc())
+                else:
+                    query = query.order_by(DeviceStorage.capacity.asc())
+            elif sort_by in ['colorName', 'color', 'name']:
+                # JOIN cứng vào Color để order_by hoạt động
+                query = query.join(Color, UserDevice.color_id == Color.id)
+                if sort_order == 'desc':
+                    query = query.order_by(Color.name.desc())
+                else:
+                    query = query.order_by(Color.name.asc())
+
+        query = query.offset(skip).limit(limit)
+        
+        result = await db.execute(query)
         return result.scalars().all()
     
     @staticmethod

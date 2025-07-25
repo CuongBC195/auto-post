@@ -73,7 +73,13 @@ class UserDeviceService:
         return user_device
     
     @staticmethod
-    async def get_user_devices_by_user_id(db: AsyncSession, user_id: uuid.UUID, with_details: bool = False) -> List[UserDevice]:
+    async def get_user_devices_by_user_id(
+        db: AsyncSession, 
+        user_id: uuid.UUID, 
+        with_details: bool = False,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = 'asc'
+    ) -> List[UserDevice]:
         """
         Lấy danh sách thiết bị của một người dùng.
         
@@ -81,12 +87,16 @@ class UserDeviceService:
             db: Database session
             user_id: ID của người dùng
             with_details: Có lấy thông tin chi tiết không
+            sort_by: Tên trường để sắp xếp
+            sort_order: Thứ tự sắp xếp ('asc' hoặc 'desc')
             
         Returns:
             Danh sách các đối tượng UserDevice
         """
         if with_details:
-            return await UserDeviceRepository.get_by_user_id_with_details(db, user_id)
+            return await UserDeviceRepository.get_by_user_id_with_details(
+                db, user_id, sort_by=sort_by, sort_order=sort_order
+            )
         else:
             return await UserDeviceRepository.get_by_user_id(db, user_id)
     

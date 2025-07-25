@@ -9,6 +9,7 @@ class DeviceInfoCreate(BaseModel):
     DTO cho request tạo thông tin máy mới.
     """
     model: str = Field(..., description="Tên model của thiết bị")
+    brand: Optional[str] = Field(None, description="Thương hiệu của thiết bị")
     release_date: Optional[str] = Field(None, description="Ngày ra mắt của thiết bị")
     screen: Optional[str] = Field(None, description="Thông tin màn hình của thiết bị")
     chip_ram: Optional[str] = Field(None, description="Thông tin chip và RAM của thiết bị")
@@ -26,6 +27,7 @@ class DeviceInfoUpdate(BaseModel):
     DTO cho request cập nhật thông tin máy.
     """
     model: Optional[str] = Field(None, description="Tên model của thiết bị")
+    brand: Optional[str] = Field(None, description="Thương hiệu của thiết bị")
     release_date: Optional[str] = Field(None, description="Ngày ra mắt của thiết bị")
     screen: Optional[str] = Field(None, description="Thông tin màn hình của thiết bị")
     chip_ram: Optional[str] = Field(None, description="Thông tin chip và RAM của thiết bị")
@@ -43,6 +45,7 @@ class DeviceInfoRead(BaseModel):
     """
     id: uuid.UUID
     model: str
+    brand: Optional[str] = None
     release_date: Optional[str] = None
     screen: Optional[str] = None
     chip_ram: Optional[str] = None

@@ -72,8 +72,7 @@ async def get_device_info(
 async def get_all_device_infos(
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
-    search: Optional[str] = Query(None),
-    brand: Optional[str] = Query(None),
+    search: Optional[str] = Query(None, description="Tìm kiếm theo tên model"),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional)
 ):
@@ -81,9 +80,9 @@ async def get_all_device_infos(
     Lấy danh sách thông tin thiết bị với phân trang và tìm kiếm.
     """
     try:
-        device_infos = await DeviceInfoService.get_all_device_infos(db, skip, limit, current_user, search, brand)
+        device_infos = await DeviceInfoService.get_all_device_infos(db, skip, limit, current_user, search)
         # Đếm tổng số bản ghi để phân trang
-        total_count = await DeviceInfoService.count_device_infos(db, current_user, search, brand)
+        total_count = await DeviceInfoService.count_device_infos(db, current_user, search)
         total_pages = max(1, (total_count + limit - 1) // limit)  # Ceiling division
         
         return ResponseModel.success(
@@ -134,11 +133,18 @@ async def delete_device_info(
     # Chỉ admin mới có quyền xóa thông tin thiết bị
     try:
         result = await DeviceInfoService.delete_device_info(db, device_info_id, current_user)
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền xóa mục này hoặc mục không tồn tại."
+            )
         return ResponseModel.success(
             data=result,
             message="Xóa thông tin thiết bị thành công"
         )
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -185,7 +191,12 @@ async def remove_color_from_device(
     """
     try:
         result = await DeviceInfoService.remove_color_from_device(db, device_info_id, color_id, current_user)
-        return ResponseModel(
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền xóa màu khỏi thiết bị này."
+            )
+        return ResponseModel.success(
             data=result,
             message="Xóa màu sắc khỏi thiết bị thành công"
         )
@@ -195,6 +206,8 @@ async def remove_color_from_device(
             detail=str(e)
         )
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Đã xảy ra lỗi: {str(e)}"

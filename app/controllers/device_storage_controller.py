@@ -103,10 +103,12 @@ async def delete_device_storage(
             return {"message": "Đã xóa dung lượng thành công"}
         else:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Không thể xóa dung lượng"
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền xóa dung lượng này."
             )
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)

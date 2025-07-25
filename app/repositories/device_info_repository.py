@@ -27,6 +27,7 @@ class DeviceInfoRepository:
         # Tạo đối tượng DeviceInfo
         db_device_info = DeviceInfo(
             model=data.model,
+            brand=data.brand,
             release_date=data.release_date,
             screen=data.screen,
             chip_ram=data.chip_ram,
@@ -130,52 +131,22 @@ class DeviceInfoRepository:
         return True
     
     @staticmethod
-    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:
-        """
-        Lấy danh sách tất cả thông tin máy với phân trang và tìm kiếm.
-        
-        Args:
-            db: Database session
-            skip: Số lượng bản ghi bỏ qua
-            limit: Số lượng bản ghi tối đa trả về
-            search: Từ khóa tìm kiếm
-            brand: Thương hiệu
-            
-        Returns:
-            Danh sách các đối tượng DeviceInfo
-        """
-        from sqlalchemy import or_
-        
+    async def get_all(
+        db: AsyncSession, 
+        skip: int = 0, 
+        limit: int = 100, 
+        search: Optional[str] = None
+    ) -> List[DeviceInfo]:
         query = select(DeviceInfo)
-        
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
-        
-        # Sắp xếp và phân trang
-        query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
-        
+        query = query.offset(skip).limit(limit)
         result = await db.execute(query)
         return result.scalars().all()
     
     @staticmethod
-    async def get_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:
+    async def get_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy của một người dùng cụ thể.
         
@@ -185,43 +156,27 @@ class DeviceInfoRepository:
             skip: Số lượng bản ghi bỏ qua
             limit: Số lượng bản ghi tối đa trả về
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
-        from sqlalchemy import or_
-        
         query = select(DeviceInfo).where(DeviceInfo.user_id == user_id)
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
-        
-        # Sắp xếp và phân trang
         query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()
     
     @staticmethod
-    async def get_default_devices(db: AsyncSession, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:
+    async def get_default_devices(
+        db: AsyncSession, 
+        skip: int = 0, 
+        limit: int = 100, 
+        search: Optional[str] = None
+    ) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy mặc định (không có user_id).
         
@@ -230,43 +185,28 @@ class DeviceInfoRepository:
             skip: Số lượng bản ghi bỏ qua
             limit: Số lượng bản ghi tối đa trả về
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
-        from sqlalchemy import or_
-        
         query = select(DeviceInfo).where(DeviceInfo.user_id == None)
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
-        
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
-        
-        # Sắp xếp và phân trang
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
+            
         query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()
     
     @staticmethod
-    async def get_all_for_user(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:
+    async def get_all_for_user(
+        db: AsyncSession, 
+        user_id: uuid.UUID, 
+        skip: int = 0, 
+        limit: int = 100, 
+        search: Optional[str] = None
+    ) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy mặc định và của người dùng cụ thể.
         
@@ -276,7 +216,6 @@ class DeviceInfoRepository:
             skip: Số lượng bản ghi bỏ qua
             limit: Số lượng bản ghi tối đa trả về
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Danh sách các đối tượng DeviceInfo
@@ -285,74 +224,38 @@ class DeviceInfoRepository:
         
         query = select(DeviceInfo).where(or_(DeviceInfo.user_id == None, DeviceInfo.user_id == user_id))
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
-        
-        # Sắp xếp và phân trang
         query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()
         
     @staticmethod
-    async def count_all(db: AsyncSession, search: str = None, brand: str = None) -> int:
+    async def count_all(db: AsyncSession, search: Optional[str] = None) -> int:
         """
         Đếm tổng số thông tin máy.
         
         Args:
             db: Database session
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Tổng số bản ghi
         """
-        from sqlalchemy import func, or_
+        from sqlalchemy import func
         
-        query = select(func.count()).select_from(DeviceInfo)
+        query = select(func.count(DeviceInfo.id))
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
-        
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
         result = await db.execute(query)
         return result.scalar_one()
     
     @staticmethod
-    async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID, search: str = None, brand: str = None) -> int:
+    async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID, search: Optional[str] = None) -> int:
         """
         Đếm tổng số thông tin máy của một người dùng cụ thể.
         
@@ -360,80 +263,44 @@ class DeviceInfoRepository:
             db: Database session
             user_id: ID của người dùng
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Tổng số bản ghi
         """
-        from sqlalchemy import func, or_
+        from sqlalchemy import func
         
-        query = select(func.count()).select_from(DeviceInfo).where(DeviceInfo.user_id == user_id)
+        query = select(func.count(DeviceInfo.id)).select_from(DeviceInfo).where(DeviceInfo.user_id == user_id)
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
-        
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
         result = await db.execute(query)
         return result.scalar_one()
     
     @staticmethod
-    async def count_default_devices(db: AsyncSession, search: str = None, brand: str = None) -> int:
+    async def count_default_devices(db: AsyncSession, search: Optional[str] = None) -> int:
         """
         Đếm tổng số thông tin máy mặc định (không có user_id).
         
         Args:
             db: Database session
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Tổng số bản ghi
         """
-        from sqlalchemy import func, or_
+        from sqlalchemy import func
         
-        query = select(func.count()).select_from(DeviceInfo).where(DeviceInfo.user_id == None)
+        query = select(func.count(DeviceInfo.id)).select_from(DeviceInfo).where(DeviceInfo.user_id == None)
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
-        
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
         result = await db.execute(query)
         return result.scalar_one()
     
     @staticmethod
-    async def count_all_for_user(db: AsyncSession, user_id: uuid.UUID, search: str = None, brand: str = None) -> int:
+    async def count_all_for_user(db: AsyncSession, user_id: uuid.UUID, search: Optional[str] = None) -> int:
         """
         Đếm tổng số thông tin máy mặc định và của người dùng cụ thể.
         
@@ -441,34 +308,16 @@ class DeviceInfoRepository:
             db: Database session
             user_id: ID của người dùng
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
             
         Returns:
             Tổng số bản ghi
         """
         from sqlalchemy import func, or_
         
-        query = select(func.count()).select_from(DeviceInfo).where(or_(DeviceInfo.user_id == None, DeviceInfo.user_id == user_id))
+        query = select(func.count(DeviceInfo.id)).select_from(DeviceInfo).where(or_(DeviceInfo.user_id == None, DeviceInfo.user_id == user_id))
         
-        # Áp dụng điều kiện tìm kiếm nếu có
         if search:
-            search_term = f"%{search}%"
-            query = query.where(
-                or_(
-                    DeviceInfo.model.ilike(search_term),
-                    DeviceInfo.screen.ilike(search_term),
-                    DeviceInfo.chip_ram.ilike(search_term),
-                    DeviceInfo.camera.ilike(search_term),
-                    DeviceInfo.battery.ilike(search_term),
-                    DeviceInfo.connectivity_os.ilike(search_term),
-                    DeviceInfo.color_english.ilike(search_term),
-                    DeviceInfo.dimensions_weight.ilike(search_term)
-                )
-            )
-        
-        # Áp dụng điều kiện thương hiệu nếu có
-        if brand:
-            query = query.where(DeviceInfo.model.ilike(f"%{brand}%"))
+            query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
         result = await db.execute(query)
         return result.scalar_one()

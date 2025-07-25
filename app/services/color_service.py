@@ -155,4 +155,5 @@ class ColorService:
             Tổng số màu sắc
         """
         user_id = None if current_user and current_user.is_admin else (current_user.id if current_user else None)
-        return await ColorRepository.count_all(db, search, user_id)
+        count = await ColorRepository.count_all(db, search, user_id)
+        return count or 0

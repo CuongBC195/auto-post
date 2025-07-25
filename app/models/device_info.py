@@ -16,6 +16,7 @@ class DeviceInfo(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     model = Column(String, nullable=False, index=True)
+    brand = Column(String, nullable=True, index=True) # Thêm trường thương hiệu
     release_date = Column(String, nullable=True)  # Ra mắt
     screen = Column(String, nullable=True)  # Màn hình
     chip_ram = Column(String, nullable=True)  # Chip / RAM
