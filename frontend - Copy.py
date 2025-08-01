@@ -7,8 +7,8 @@ from loguru import logger
 from app.generate.llm.gpt import generate_metadata
 from datetime import datetime, timedelta
 # Configuration
-YOUTUBE_BASE_URL = "http://localhost:8000/api/v1/youtube"
-SCHEDULE_BASE_URL = "http://localhost:8000/api/v1/scheduled-videos"
+YOUTUBE_BASE_URL = "http://192.168.1.17:8000/api/v1/youtube"
+SCHEDULE_BASE_URL = "http://192.168.1.17:8000/api/v1/scheduled-videos"
 
 # Initialize session state
 if 'authenticated' not in st.session_state:
@@ -67,7 +67,7 @@ def login_page():
                 
                 # Sử dụng query params thay vì form data
                 response = requests.post(
-                    "http://localhost:8000/api/v1/auth/login",
+                    "http://192.168.1.17:8000/api/v1/auth/login",
                     params=params,  # Sử dụng params thay vì data
                     headers={"Content-Type": "application/json"}
                 )

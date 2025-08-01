@@ -104,6 +104,7 @@ async def get_import_template(
 @router.post("", response_model=ResponseModel[UserDeviceRead])
 async def create_user_device(
     data: dict,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -117,7 +118,7 @@ async def create_user_device(
             user_id=current_user.id,  # Lấy user_id từ token
             device_info_id=data.get("device_info_id"),
             color_id=data.get("color_id"),
-            device_storage_id=data.get("device_storage_id"),  # SỬA Ở ĐÂY
+            device_storage_id=data.get("device_storage_id"),
             product_code=data.get("product_code"),
             warranty=data.get("warranty"),
             device_condition=data.get("device_condition"),
@@ -128,7 +129,7 @@ async def create_user_device(
             notes=data.get("notes")
         )
         
-        user_device = await UserDeviceService.create_user_device(db, device_data)
+        user_device = await UserDeviceService.create_user_device(db, device_data, current_user, background_tasks)
         return ResponseModel.success(
             data=user_device,
             message="Tạo thiết bị người dùng thành công"
@@ -260,6 +261,7 @@ async def get_all_user_devices(
 async def update_user_device(
     device_id: uuid.UUID,
     data: UserDeviceUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -277,7 +279,7 @@ async def update_user_device(
                 detail="Không có quyền thực hiện hành động này"
             )
         
-        user_device = await UserDeviceService.update_user_device(db, device_id, data)
+        user_device = await UserDeviceService.update_user_device(db, device_id, data, current_user, background_tasks)
         return ResponseModel.success(
             data=user_device,
             message="Cập nhật thiết bị người dùng thành công"
@@ -292,6 +294,7 @@ async def update_user_device(
 @router.delete("/{device_id}", response_model=ResponseModel[bool])
 async def delete_user_device(
     device_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -309,7 +312,7 @@ async def delete_user_device(
                 detail="Không có quyền thực hiện hành động này"
             )
         
-        result = await UserDeviceService.delete_user_device(db, device_id)
+        result = await UserDeviceService.delete_user_device(db, device_id, current_user, background_tasks)
         return ResponseModel.success(
             data=result,
             message="Xóa thiết bị người dùng thành công"

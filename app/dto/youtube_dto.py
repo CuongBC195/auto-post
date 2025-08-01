@@ -16,7 +16,7 @@ class YouTubeAuthRequest(BaseModel):
         json_schema_extra = {
             "example": {
                 "user_id": "123e4567-e89b-12d3-a456-426614174000",
-                "redirect_uri": "http://localhost:8000/api/v1/youtube/oauth/callback"
+                "redirect_uri": "http://192.168.1.17:8000/api/v1/youtube/oauth/callback"
             }
         }
 

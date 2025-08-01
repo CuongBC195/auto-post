@@ -14,4 +14,4 @@ class ServiceRead(BaseModel):
     user_id: uuid.UUID
 
     class Config:
-        orm_mode = True 
+        orm_mode = True

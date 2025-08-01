@@ -29,17 +29,10 @@ class ServiceService:
 
     @staticmethod
     async def update_service(db: AsyncSession, service_id: uuid.UUID, data: ServiceUpdate) -> Service:
-        db_service = await ServiceRepository.get_by_id(db, service_id)
-        if not db_service:
-            raise Exception("Không tìm thấy dịch vụ")
-
-        update_data = data.model_dump(exclude_unset=True)
-        for key, value in update_data.items():
-            setattr(db_service, key, value)
-        
-        await db.commit()
-        await db.refresh(db_service)
-        return db_service
+        updated_service = await ServiceRepository.update(db, service_id, data)
+        if not updated_service:
+            raise Exception("Không tìm thấy dịch vụ để cập nhật")
+        return updated_service
 
     @staticmethod
     async def delete_service(db: AsyncSession, service_id: uuid.UUID) -> bool:
@@ -54,4 +47,4 @@ class ServiceService:
 
     @staticmethod
     async def count_services(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
-        return await ServiceRepository.count_all(db, search, user_id) 
+        return await ServiceRepository.count_all(db, search, user_id)

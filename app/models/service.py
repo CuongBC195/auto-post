@@ -20,4 +20,4 @@ class Service(Base):
 
     # Relationships
     user = relationship("User", backref="services")
-    brands = relationship("Brand", back_populates="service", cascade="all, delete-orphan") 
+    brands = relationship("Brand", back_populates="service", cascade="all, delete-orphan")

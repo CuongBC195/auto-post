@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List
 import uuid
+from fastapi import BackgroundTasks
 
 from app.models.user_device import UserDevice
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
@@ -10,6 +11,8 @@ from app.repositories.color_repository import ColorRepository
 from app.repositories.device_storage_repository import DeviceStorageRepository
 from app.repositories.device_color_repository import DeviceColorRepository
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
+from app.services.chatbot_service import ChatbotService
+from app.models.user import User
 
 
 class UserDeviceService:
@@ -18,13 +21,15 @@ class UserDeviceService:
     """
     
     @staticmethod
-    async def create_user_device(db: AsyncSession, data: UserDeviceCreate) -> UserDevice:
+    async def create_user_device(db: AsyncSession, data: UserDeviceCreate, current_user: User, background_tasks: BackgroundTasks) -> UserDevice:
         """
         Tạo một thiết bị người dùng mới.
         
         Args:
             db: Database session
             data: Dữ liệu tạo thiết bị người dùng
+            current_user: Người dùng hiện tại
+            background_tasks: Background tasks
             
         Returns:
             Đối tượng UserDevice đã tạo
@@ -48,7 +53,12 @@ class UserDeviceService:
             raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
         
         # Tạo thiết bị người dùng mới
-        return await UserDeviceRepository.create(db, data)
+        user_device = await UserDeviceRepository.create(db, data)
+        
+        # Thêm sản phẩm vào chatbot trong background
+        background_tasks.add_task(ChatbotService.add_product, user_device.id, current_user)
+            
+        return user_device
     
     @staticmethod
     async def get_user_device(db: AsyncSession, device_id: uuid.UUID, with_details: bool = False) -> UserDevice:
@@ -101,7 +111,7 @@ class UserDeviceService:
             return await UserDeviceRepository.get_by_user_id(db, user_id)
     
     @staticmethod
-    async def update_user_device(db: AsyncSession, device_id: uuid.UUID, data: UserDeviceUpdate) -> UserDevice:
+    async def update_user_device(db: AsyncSession, device_id: uuid.UUID, data: UserDeviceUpdate, current_user: User, background_tasks: BackgroundTasks) -> UserDevice:
         """
         Cập nhật thông tin thiết bị người dùng.
         
@@ -109,6 +119,8 @@ class UserDeviceService:
             db: Database session
             device_id: ID của thiết bị người dùng
             data: Dữ liệu cập nhật
+            current_user: Người dùng hiện tại
+            background_tasks: Background tasks
             
         Returns:
             Đối tượng UserDevice đã cập nhật
@@ -164,28 +176,39 @@ class UserDeviceService:
                 raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
         
         updated_user_device = await UserDeviceRepository.update(db, device_id, data)
+        
+        # Cập nhật sản phẩm trong chatbot trong background
+        background_tasks.add_task(ChatbotService.update_product, updated_user_device.id, current_user)
+        
         return updated_user_device
     
     @staticmethod
-    async def delete_user_device(db: AsyncSession, device_id: uuid.UUID) -> bool:
+    async def delete_user_device(db: AsyncSession, device_id: uuid.UUID, current_user: User, background_tasks: BackgroundTasks) -> bool:
         """
         Xóa thiết bị người dùng.
         
         Args:
             db: Database session
             device_id: ID của thiết bị người dùng
+            current_user: Người dùng hiện tại
+            background_tasks: Background tasks
             
         Returns:
             True nếu xóa thành công
         """
-        # Kiểm tra xem thiết bị người dùng có tồn tại không
         user_device = await UserDeviceRepository.get_by_id(db, device_id)
         if not user_device:
             raise NotFoundException("Không tìm thấy thiết bị người dùng")
         
+        product_code = user_device.product_code
+        
         success = await UserDeviceRepository.delete(db, device_id)
         if not success:
             raise BadRequestException("Không thể xóa thiết bị người dùng")
+            
+        # Xóa sản phẩm khỏi chatbot trong background
+        if product_code:
+            background_tasks.add_task(ChatbotService.delete_product, product_code, current_user)
         
         return True
     

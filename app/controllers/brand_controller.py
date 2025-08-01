@@ -1,25 +1,61 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks, File, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 import uuid
+import io
 
 from app.database.database import get_db
 from app.dto.brand_dto import BrandCreate, BrandUpdate, BrandRead
 from app.services.brand_service import BrandService
+from app.services.excel_service import ExcelService
 from app.dto.response import ResponseModel
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
 
 router = APIRouter(prefix="/brands", tags=["Brands"])
 
+@router.post("/import", summary="Import brands from Excel for all services")
+async def import_brands_from_excel(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Import brands from an Excel file for all services.
+    The Excel file must contain a 'Tên dịch vụ' column.
+    """
+    content = await file.read()
+    result = await ExcelService.import_brands(db, content, current_user.id)
+    if result.error > 0:
+        return ResponseModel.success(message="Import hoàn thành với một số lỗi.", data=result)
+    return ResponseModel.success(message="Import thành công", data=result)
+
+@router.get("/export", summary="Export all brands to Excel")
+async def export_brands_to_excel(
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Export all brands for all services to an Excel file.
+    """
+    brands = await BrandService.get_all_brands(db, service_id=None, limit=10000) 
+    excel_data = await ExcelService.export_brands(brands)
+    
+    return StreamingResponse(
+        io.BytesIO(excel_data),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename=danh_sach_tat_ca_dich_vu.xlsx"}
+    )
+
 @router.post("", response_model=ResponseModel[BrandRead])
 async def create_brand(
     data: BrandCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     try:
-        brand = await BrandService.create_brand(db, data)
+        brand = await BrandService.create_brand(db, data, background_tasks, current_user)
         return ResponseModel.success(data=brand, message="Tạo thương hiệu thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -42,21 +78,19 @@ async def get_all_brands(
     limit: int = Query(100, ge=1, le=100),
     search: Optional[str] = Query(None),
     service_id: Optional[uuid.UUID] = Query(None),
+    sort_by: Optional[str] = Query(None, description="Tên trường để sắp xếp"),
+    sort_order: Optional[str] = Query('asc', description="Thứ tự sắp xếp (asc hoặc desc)"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     try:
         total = await BrandService.count_brands(db, search, service_id)
-        brands = await BrandService.get_all_brands(db, skip, limit, search, service_id)
+        brands = await BrandService.get_all_brands(db, skip, limit, search, service_id, sort_by, sort_order)
         return ResponseModel(
             data=brands,
             message="Lấy danh sách thương hiệu thành công",
-            metadata={
-                "total": total,
-                "page": skip // limit + 1,
-                "limit": limit,
-                "total_pages": (total + limit - 1) // limit
-            }
+            total=total,
+            totalPages=(total + limit - 1) // limit
         )
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -65,11 +99,12 @@ async def get_all_brands(
 async def update_brand(
     brand_id: uuid.UUID,
     data: BrandUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     try:
-        brand = await BrandService.update_brand(db, brand_id, data)
+        brand = await BrandService.update_brand(db, brand_id, data, background_tasks, current_user)
         return ResponseModel.success(data=brand, message="Cập nhật thương hiệu thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -77,11 +112,12 @@ async def update_brand(
 @router.delete("/{brand_id}", response_model=ResponseModel[bool])
 async def delete_brand(
     brand_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     try:
-        result = await BrandService.delete_brand(db, brand_id)
+        result = await BrandService.delete_brand(db, brand_id, background_tasks, current_user.id)
         return ResponseModel.success(data=result, message="Xóa thương hiệu thành công")
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) 
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

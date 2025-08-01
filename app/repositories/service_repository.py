@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from typing import Optional, List
 import uuid
 
@@ -61,7 +61,6 @@ class ServiceRepository:
 
     @staticmethod
     async def count_all(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
-        from sqlalchemy import func
         query = select(func.count()).select_from(Service)
         if user_id:
             query = query.where(Service.user_id == user_id)
@@ -69,4 +68,4 @@ class ServiceRepository:
             search_term = f"%{search}%"
             query = query.where(Service.name.ilike(search_term))
         result = await db.execute(query)
-        return result.scalar_one() 
+        return result.scalar_one()
