@@ -52,6 +52,22 @@ class UserDeviceService:
         if device_storage.device_info_id != data.device_info_id:
             raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
         
+        # Kiểm tra trùng lặp
+        duplicate_device = await UserDeviceRepository.find_duplicate(
+            db=db,
+            user_id=data.user_id,
+            device_info_id=data.device_info_id,
+            color_id=data.color_id,
+            device_storage_id=data.device_storage_id,
+            price=data.price,
+            device_type=data.device_type,
+            device_condition=data.device_condition,
+            battery_condition=data.battery_condition,
+            warranty=data.warranty
+        )
+        if duplicate_device:
+            raise BadRequestException(f"Thiết bị đã tồn tại với mã sản phẩm: {duplicate_device.product_code}")
+        
         # Tạo thiết bị người dùng mới
         user_device = await UserDeviceRepository.create(db, data)
         
@@ -88,7 +104,9 @@ class UserDeviceService:
         user_id: uuid.UUID, 
         with_details: bool = False,
         sort_by: Optional[str] = None,
-        sort_order: Optional[str] = 'asc'
+        sort_order: Optional[str] = 'asc',
+        skip: int = 0,
+        limit: int = 100
     ) -> List[UserDevice]:
         """
         Lấy danh sách thiết bị của một người dùng.
@@ -99,16 +117,32 @@ class UserDeviceService:
             with_details: Có lấy thông tin chi tiết không
             sort_by: Tên trường để sắp xếp
             sort_order: Thứ tự sắp xếp ('asc' hoặc 'desc')
+            skip: Số lượng bản ghi bỏ qua
+            limit: Số lượng bản ghi tối đa trả về
             
         Returns:
             Danh sách các đối tượng UserDevice
         """
         if with_details:
             return await UserDeviceRepository.get_by_user_id_with_details(
-                db, user_id, sort_by=sort_by, sort_order=sort_order
+                db, user_id, skip=skip, limit=limit, sort_by=sort_by, sort_order=sort_order
             )
         else:
-            return await UserDeviceRepository.get_by_user_id(db, user_id)
+            return await UserDeviceRepository.get_by_user_id(db, user_id, skip=skip, limit=limit)
+    
+    @staticmethod
+    async def count_user_devices(db: AsyncSession, user_id: uuid.UUID) -> int:
+        """
+        Đếm số lượng thiết bị của một người dùng.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            
+        Returns:
+            Số lượng thiết bị của người dùng
+        """
+        return await UserDeviceRepository.count_by_user_id(db, user_id)
     
     @staticmethod
     async def update_user_device(db: AsyncSession, device_id: uuid.UUID, data: UserDeviceUpdate, current_user: User, background_tasks: BackgroundTasks) -> UserDevice:
@@ -174,6 +208,29 @@ class UserDeviceService:
             # Kiểm tra dung lượng có phù hợp với thiết bị hiện tại không
             if device_storage.device_info_id != user_device.device_info_id:
                 raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
+        
+        # Kiểm tra trùng lặp trước khi cập nhật
+        update_data_dict = data.dict(exclude_unset=True)
+        
+        check_data = {
+            "device_info_id": data.device_info_id or user_device.device_info_id,
+            "color_id": data.color_id or user_device.color_id,
+            "device_storage_id": data.device_storage_id or user_device.device_storage_id,
+            "price": data.price if data.price is not None else user_device.price,
+            "device_type": data.device_type or user_device.device_type,
+            "device_condition": data.device_condition or user_device.device_condition,
+            "battery_condition": data.battery_condition or user_device.battery_condition,
+            "warranty": data.warranty or user_device.warranty,
+        }
+
+        duplicate_device = await UserDeviceRepository.find_duplicate(
+            db=db,
+            user_id=user_device.user_id,
+            **check_data,
+            exclude_id=device_id
+        )
+        if duplicate_device:
+            raise BadRequestException(f"Thiết bị sau khi cập nhật bị trùng với mã sản phẩm: {duplicate_device.product_code}")
         
         updated_user_device = await UserDeviceRepository.update(db, device_id, data)
         

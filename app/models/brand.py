@@ -15,9 +15,9 @@ class Brand(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     service_code = Column(String, nullable=False, unique=True, index=True) # Mã dịch vụ
     name = Column(String, nullable=False, index=True)  # Tên thương hiệu (vd: Pisen, Pin Zin)
-    device_brand = Column(String, index=True) # Hãng điện thoại (vd: Apple, Samsung)
     warranty = Column(String, nullable=False)  # Bảo hành (vd: 12 tháng, 24 tháng)
     service_id = Column(UUID(as_uuid=True), ForeignKey("services.id"), nullable=False)
+    device_brand_id = Column(UUID(as_uuid=True), ForeignKey("device_brands.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     price = Column(String, nullable=True)  # Giá của máy
@@ -25,4 +25,5 @@ class Brand(Base):
     color = Column(String, nullable=True)  # Màu sắc của máy
 
     # Relationships
-    service = relationship("Service", back_populates="brands") 
+    service = relationship("Service", back_populates="brands")
+    device_brand = relationship("DeviceBrand", back_populates="brands") 

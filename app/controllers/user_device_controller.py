@@ -21,6 +21,7 @@ router = APIRouter(prefix="/user-devices", tags=["User Devices"])
 @router.post("/import", response_model=ResponseModel[ImportResult])
 async def import_user_devices(
     file: UploadFile = File(...),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -33,7 +34,7 @@ async def import_user_devices(
         file_content = await file.read()
         
         # Import dữ liệu với user_id của người dùng hiện tại
-        result = await ExcelService.import_user_devices(db, file_content, current_user.id)
+        result = await ExcelService.import_user_devices(db, file_content, current_user.id, background_tasks)
         return ResponseModel.success(
             data=result,
             message="Import danh sách thiết bị người dùng thành công"
@@ -146,18 +147,30 @@ async def get_my_devices(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     sort_by: Optional[str] = Query(None, description="Tên trường để sắp xếp"),
-    sort_order: Optional[str] = Query('asc', description="Thứ tự sắp xếp ('asc' hoặc 'desc')")
+    sort_order: Optional[str] = Query('asc', description="Thứ tự sắp xếp ('asc' hoặc 'desc')"),
+    skip: int = Query(0, ge=0, description="Số lượng bản ghi bỏ qua"),
+    limit: int = Query(10, ge=1, le=100, description="Số lượng bản ghi tối đa trả về")
 ):
     """
-    Lấy danh sách thiết bị của người dùng hiện tại với đầy đủ chi tiết.
+    Lấy danh sách thiết bị của người dùng hiện tại với đầy đủ chi tiết và phân trang.
     """
     try:
+        # Lấy tổng số thiết bị của người dùng
+        total_devices = await UserDeviceService.count_user_devices(db, current_user.id)
+        
+        # Lấy danh sách thiết bị với phân trang
         user_devices = await UserDeviceService.get_user_devices_by_user_id(
-            db, current_user.id, with_details=True, sort_by=sort_by, sort_order=sort_order
+            db, current_user.id, with_details=True, sort_by=sort_by, sort_order=sort_order, skip=skip, limit=limit
         )
+        
+        # Tính toán thông tin phân trang
+        total_pages = (total_devices + limit - 1) // limit  # Làm tròn lên
+        
         return ResponseModel.success(
             data=user_devices,
-            message="Lấy danh sách thiết bị người dùng thành công"
+            message="Lấy danh sách thiết bị người dùng thành công",
+            total=total_devices,
+            totalPages=total_pages
         )
     except Exception as e:
         raise HTTPException(

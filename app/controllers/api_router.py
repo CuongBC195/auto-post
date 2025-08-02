@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.controllers import brand_controller,service_controller, auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller, task_controller, device_info_controller, color_controller, user_device_controller, device_color_controller, device_storage_controller, chatbot_controller
+from app.controllers import brand_controller,service_controller, auth_controller, user_controller, facebook_controller, instagram_controller, youtube_controller, scheduled_video_controller, subscription_controller, admin_controller, task_controller, device_info_controller, color_controller, user_device_controller, device_color_controller, device_storage_controller, chatbot_controller, device_brand_controller
 from app.controllers.device_storage_controller import router as storage_router
 
 
@@ -30,3 +30,4 @@ api_router.include_router(service_controller.router, tags=["services"])
 # Thêm route cho /storages/{storage_id} để tương thích với frontend
 api_router.include_router(storage_router, prefix="/storages", tags=["storages"])
 api_router.include_router(chatbot_controller.router, prefix="/chatbot", tags=["chatbot"])
+api_router.include_router(device_brand_controller.router, tags=["device-brands"])

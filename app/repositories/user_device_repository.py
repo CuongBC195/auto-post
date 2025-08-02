@@ -1,8 +1,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from typing import Optional, List
 import uuid
 from sqlalchemy.orm import joinedload
+import re
 
 from app.models.user_device import UserDevice
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
@@ -14,6 +15,42 @@ class UserDeviceRepository:
     """
     Repository xử lý các thao tác CRUD cho đối tượng UserDevice.
     """
+    
+    @staticmethod
+    def _format_warranty(warranty: str) -> str:
+        """
+        Định dạng trường bảo hành.
+        
+        Args:
+            warranty: Trường bảo hành
+        
+        Returns:
+            Trường bảo hành đã định dạng
+        """
+        if warranty:
+            # Kiểm tra nếu chỉ chứa số thì thêm "tháng" ở cuối
+            if re.match(r'^\d+$', warranty.strip()):
+                warranty = f"{warranty.strip()} tháng"
+        return warranty
+    
+    @staticmethod
+    def _format_battery_condition(battery_condition: str) -> str:
+        """
+        Định dạng trường tình trạng pin.
+        
+        Args:
+            battery_condition: Trường tình trạng pin
+        
+        Returns:
+            Trường tình trạng pin đã định dạng với dấu phần trăm
+        """
+        if battery_condition:
+            # Loại bỏ khoảng trắng ở đầu và cuối
+            battery_condition = battery_condition.strip()
+            # Kiểm tra nếu chỉ chứa số thì thêm dấu phần trăm ở cuối
+            if re.match(r'^\d+$', battery_condition):
+                battery_condition = f"{battery_condition}%"
+        return battery_condition
     
     @staticmethod
     async def create(db: AsyncSession, data: UserDeviceCreate) -> UserDevice:
@@ -48,6 +85,12 @@ class UserDeviceRepository:
                 # Nếu chưa có mã sản phẩm nào, bắt đầu từ SP000001
                 product_code = "SP000001"
         
+        # Xử lý trường bảo hành
+        warranty = UserDeviceRepository._format_warranty(data.warranty)
+        
+        # Xử lý trường tình trạng pin
+        battery_condition = UserDeviceRepository._format_battery_condition(data.battery_condition)
+        
         # Tạo đối tượng UserDevice
         db_user_device = UserDevice(
             user_id=data.user_id,
@@ -55,10 +98,10 @@ class UserDeviceRepository:
             color_id=data.color_id,
             device_storage_id=data.device_storage_id,
             product_code=product_code,
-            warranty=data.warranty,
+            warranty=warranty,
             device_condition=data.device_condition,
             device_type=data.device_type,
-            battery_condition=data.battery_condition,
+            battery_condition=battery_condition,
             price=data.price,
             inventory=data.inventory,
             notes=data.notes
@@ -202,6 +245,12 @@ class UserDeviceRepository:
         # Cập nhật các trường
         update_data = data.dict(exclude_unset=True)
         for key, value in update_data.items():
+            # Xử lý trường bảo hành nếu có cập nhật
+            if key == 'warranty':
+                value = UserDeviceRepository._format_warranty(value)
+            # Xử lý trường tình trạng pin nếu có cập nhật
+            elif key == 'battery_condition':
+                value = UserDeviceRepository._format_battery_condition(value)
             setattr(db_user_device, key, value)
         
         # Lưu thay đổi
@@ -296,3 +345,76 @@ class UserDeviceRepository:
             .where(UserDevice.user_id == user_id)
         )
         return result.scalars().first()
+
+    @staticmethod
+    async def find_duplicate(
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        device_info_id: uuid.UUID,
+        color_id: uuid.UUID,
+        device_storage_id: uuid.UUID,
+        price: float,
+        device_type: str,
+        device_condition: str,
+        battery_condition: Optional[str],
+        warranty: Optional[str],
+        exclude_id: Optional[uuid.UUID] = None
+    ) -> Optional[UserDevice]:
+        """
+        Tìm kiếm một thiết bị trùng lặp dựa trên các thuộc tính chính.
+
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            device_info_id: ID thông tin thiết bị
+            color_id: ID màu sắc
+            device_storage_id: ID dung lượng
+            price: Giá
+            device_type: Loại thiết bị
+            device_condition: Tình trạng thiết bị
+            battery_condition: Tình trạng pin
+            warranty: Bảo hành
+            exclude_id: ID của thiết bị cần loại trừ khỏi tìm kiếm (dùng khi cập nhật)
+
+        Returns:
+            Đối tượng UserDevice trùng lặp nếu có, ngược lại là None
+        """
+        # Xử lý trường bảo hành và tình trạng pin để so sánh nhất quán
+        formatted_warranty = UserDeviceRepository._format_warranty(warranty)
+        formatted_battery_condition = UserDeviceRepository._format_battery_condition(battery_condition)
+
+        query = select(UserDevice).where(
+            UserDevice.user_id == user_id,
+            UserDevice.device_info_id == device_info_id,
+            UserDevice.color_id == color_id,
+            UserDevice.device_storage_id == device_storage_id,
+            UserDevice.price == price,
+            UserDevice.device_type == device_type,
+            UserDevice.device_condition == device_condition,
+            UserDevice.battery_condition == formatted_battery_condition,
+            UserDevice.warranty == formatted_warranty
+        )
+
+        if exclude_id:
+            query = query.where(UserDevice.id != exclude_id)
+
+        result = await db.execute(query)
+        return result.scalars().first()
+    
+    @staticmethod
+    async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> int:
+        """
+        Đếm số lượng thiết bị của người dùng.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            
+        Returns:
+            Số lượng thiết bị của người dùng
+        """
+        result = await db.execute(
+            select(func.count(UserDevice.id))
+            .where(UserDevice.user_id == user_id)
+        )
+        return result.scalar_one()

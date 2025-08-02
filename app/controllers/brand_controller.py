@@ -17,6 +17,7 @@ router = APIRouter(prefix="/brands", tags=["Brands"])
 
 @router.post("/import", summary="Import brands from Excel for all services")
 async def import_brands_from_excel(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -26,25 +27,40 @@ async def import_brands_from_excel(
     The Excel file must contain a 'Tên dịch vụ' column.
     """
     content = await file.read()
-    result = await ExcelService.import_brands(db, content, current_user.id)
+    result = await ExcelService.import_brands(db, content, current_user.id, background_tasks, current_user)
     if result.error > 0:
         return ResponseModel.success(message="Import hoàn thành với một số lỗi.", data=result)
     return ResponseModel.success(message="Import thành công", data=result)
 
-@router.get("/export", summary="Export all brands to Excel")
+@router.get("/export", summary="Export brands to Excel")
 async def export_brands_to_excel(
+    service_ids: List[uuid.UUID] = Query(None),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Export all brands for all services to an Excel file.
+    Export brands for specified services to an Excel file.
+    If no service_ids provided, export all brands for all services.
     """
-    brands = await BrandService.get_all_brands(db, service_id=None, limit=10000) 
+    if service_ids:
+        # Export brands for specified services only
+        brands_db = []
+        for service_id in service_ids:
+            service_brands = await BrandService.get_all_brands(db, service_id=service_id, limit=10000)
+            brands_db.extend(service_brands)
+        brands = [BrandRead.from_orm(b) for b in brands_db]
+        filename = f"danh_sach_dich_vu_{len(service_ids)}.xlsx"
+    else:
+        # Export all brands for all services
+        brands_db = await BrandService.get_all_brands(db, service_id=None, limit=10000)
+        brands = [BrandRead.from_orm(b) for b in brands_db]
+        filename = "danh_sach_tat_ca_dich_vu.xlsx"
+    
     excel_data = await ExcelService.export_brands(brands)
     
     return StreamingResponse(
         io.BytesIO(excel_data),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename=danh_sach_tat_ca_dich_vu.xlsx"}
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 
 @router.post("", response_model=ResponseModel[BrandRead])
@@ -117,7 +133,7 @@ async def delete_brand(
     current_user: User = Depends(get_current_user)
 ):
     try:
-        result = await BrandService.delete_brand(db, brand_id, background_tasks, current_user.id)
+        result = await BrandService.delete_brand(db, brand_id, background_tasks, current_user)
         return ResponseModel.success(data=result, message="Xóa thương hiệu thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

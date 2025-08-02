@@ -71,7 +71,7 @@ async def get_service_data(brand: Brand) -> Dict[str, Any]:
     return {
         "ma_dich_vu": brand.service_code,
         "ten_dich_vu": service.name,
-        "hang_san_pham": brand.device_brand,
+        "hang_san_pham": brand.device_brand.name if brand.device_brand else None,
         "ten_san_pham": brand.device_type,
         "hang_dich_vu": brand.name,
         "gia": float(brand.price) if brand.price else None,

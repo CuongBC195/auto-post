@@ -25,6 +25,7 @@ from app.models import (
     UserDevice,
     DeviceColor,
     DeviceStorage,
+    device_brand,
     Brand,
     Service
 )

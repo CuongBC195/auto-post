@@ -3,6 +3,7 @@ from sqlalchemy import select, asc, desc
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
+import re
 
 from app.models.brand import Brand
 from app.dto.brand_dto import BrandCreate, BrandUpdate
@@ -10,6 +11,23 @@ from app.dto.brand_dto import BrandCreate, BrandUpdate
 class BrandRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    @staticmethod
+    def _format_warranty(warranty: str) -> str:
+        """
+        Định dạng trường bảo hành.
+        
+        Args:
+            warranty: Trường bảo hành
+        
+        Returns:
+            Trường bảo hành đã định dạng
+        """
+        if warranty:
+            # Kiểm tra nếu chỉ chứa số thì thêm "tháng" ở cuối
+            if re.match(r'^\d+$', warranty.strip()):
+                warranty = f"{warranty.strip()} tháng"
+        return warranty
 
     @staticmethod
     async def get_last_service_code(db: AsyncSession) -> Optional[str]:
@@ -33,6 +51,10 @@ class BrandRepository:
         else:
             brand.service_code = "dv00001"
 
+        # Xử lý trường bảo hành
+        if brand.warranty:
+            brand.warranty = BrandRepository._format_warranty(brand.warranty)
+
         db.add(brand)
         await db.commit()
         await db.refresh(brand)
@@ -46,7 +68,10 @@ class BrandRepository:
     
     @staticmethod
     async def get_by_id_with_details(db: AsyncSession, brand_id: uuid.UUID) -> Optional[Brand]:
-        query = select(Brand).options(selectinload(Brand.service)).where(Brand.id == brand_id)
+        query = select(Brand).options(
+            selectinload(Brand.service),
+            selectinload(Brand.device_brand)
+        ).where(Brand.id == brand_id)
         result = await db.execute(query)
         return result.scalars().first()
 
@@ -63,6 +88,9 @@ class BrandRepository:
             return None
         update_data = data.dict(exclude_unset=True)
         for key, value in update_data.items():
+            # Xử lý trường bảo hành nếu có cập nhật
+            if key == 'warranty':
+                value = BrandRepository._format_warranty(value)
             setattr(db_brand, key, value)
         await db.commit()
         await db.refresh(db_brand)
@@ -79,7 +107,10 @@ class BrandRepository:
 
     @staticmethod
     async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc') -> List[Brand]:
-        query = select(Brand).options(selectinload(Brand.service))
+        query = select(Brand).options(
+            selectinload(Brand.service),
+            selectinload(Brand.device_brand)
+        )
         
         if service_id:
             query = query.where(Brand.service_id == service_id)
