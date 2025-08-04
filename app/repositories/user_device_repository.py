@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, Integer
 from typing import Optional, List
 import uuid
 from sqlalchemy.orm import joinedload
@@ -68,21 +68,19 @@ class UserDeviceRepository:
         product_code = data.product_code
         if not product_code:
             # Lấy mã sản phẩm lớn nhất hiện tại
-            result = await db.execute(
+            last_code_row = await db.execute(
                 select(UserDevice.product_code)
                 .where(UserDevice.product_code.like("SP%"))
-                .order_by(UserDevice.product_code.desc())
+                .order_by(func.cast(func.substr(UserDevice.product_code, 3), Integer).desc())
                 .limit(1)
             )
-            last_code = result.scalar_one_or_none()
+            last_code = last_code_row.scalar_one_or_none()
             
-            if last_code:
-                # Trích xuất số từ mã sản phẩm cuối cùng và tăng lên 1
+            if last_code and last_code.startswith("SP") and last_code[2:].isdigit():
                 last_number = int(last_code[2:])
                 new_number = last_number + 1
-                product_code = f"SP{new_number:06d}"  # Format với 6 chữ số, ví dụ: SP000001
+                product_code = f"SP{new_number:06d}"
             else:
-                # Nếu chưa có mã sản phẩm nào, bắt đầu từ SP000001
                 product_code = "SP000001"
         
         # Xử lý trường bảo hành

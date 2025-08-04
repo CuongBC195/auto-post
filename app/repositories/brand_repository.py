@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, asc, desc
+from sqlalchemy import select, asc, desc, func, Integer
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
@@ -43,9 +43,16 @@ class BrandRepository:
 
     @staticmethod
     async def create(db: AsyncSession, brand: Brand) -> Brand:
-        last_code = await BrandRepository.get_last_service_code(db)
-        if last_code:
-            last_number = int(last_code.replace("dv", ""))
+        # Get the service code from the most recently created brand across all services
+        query = select(Brand.service_code)\
+            .order_by(Brand.created_at.desc())\
+            .limit(1)
+        
+        last_code_result = await db.execute(query)
+        last_code = last_code_result.scalar_one_or_none()
+        
+        if last_code and last_code.startswith("dv") and last_code[2:].isdigit():
+            last_number = int(last_code[2:])
             new_number = last_number + 1
             brand.service_code = f"dv{new_number:05d}"
         else:

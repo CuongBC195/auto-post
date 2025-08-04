@@ -13,9 +13,6 @@ from app.services.chatbot_service import ChatbotService
 class BrandService:
     @staticmethod
     async def create_brand(db: AsyncSession, data: BrandCreate, background_tasks: BackgroundTasks, current_user: User) -> BrandRead:
-        existing = await BrandRepository.get_by_name(db, data.name, data.service_id)
-        if existing:
-            raise Exception(f"Thương hiệu '{data.name}' đã tồn tại cho dịch vụ này")
         brand = Brand(
             name=data.name,
             warranty=data.warranty,
