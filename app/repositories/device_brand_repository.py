@@ -1,13 +1,17 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, asc, desc
+from sqlalchemy import select, asc, desc, func
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
 
 from app.models.device_brand import DeviceBrand
-from app.dto.device_brand_dto import DeviceBrandCreate, DeviceBrandUpdate
+from app.models.user import User
+
 
 class DeviceBrandRepository:
+    def __init__(self, db: AsyncSession):
+        self.db = db
+
     @staticmethod
     async def create(db: AsyncSession, device_brand: DeviceBrand) -> DeviceBrand:
         db.add(device_brand)
@@ -20,51 +24,54 @@ class DeviceBrandRepository:
         query = select(DeviceBrand).where(DeviceBrand.id == device_brand_id)
         result = await db.execute(query)
         return result.scalars().first()
-    
+
     @staticmethod
     async def get_by_name_and_user(db: AsyncSession, name: str, user_id: uuid.UUID) -> Optional[DeviceBrand]:
-        query = select(DeviceBrand).where(
-            DeviceBrand.name == name,
-            DeviceBrand.user_id == user_id
-        )
+        query = select(DeviceBrand).where(DeviceBrand.name == name, DeviceBrand.user_id == user_id)
         result = await db.execute(query)
         return result.scalars().first()
 
     @staticmethod
-    async def get_by_name(db: AsyncSession, name: str) -> Optional[DeviceBrand]:
-        query = select(DeviceBrand).where(DeviceBrand.name == name)
-        result = await db.execute(query)
-        return result.scalars().first()
-
-    @staticmethod
-    async def get_all_by_user(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[DeviceBrand]:
+    async def get_all_for_user(
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        skip: int = 0,
+        limit: int = 100,
+        search: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = 'asc'
+    ) -> List[DeviceBrand]:
         query = select(DeviceBrand).where(DeviceBrand.user_id == user_id)
-        
+
         if search:
             search_term = f"%{search}%"
             query = query.where(DeviceBrand.name.ilike(search_term))
+
+        if sort_by:
+            column = getattr(DeviceBrand, sort_by, None)
+            if column:
+                if sort_order == 'desc':
+                    query = query.order_by(desc(column))
+                else:
+                    query = query.order_by(asc(column))
         
-        query = query.order_by(DeviceBrand.created_at.desc()).offset(skip).limit(limit)
+        query = query.offset(skip).limit(limit)
         result = await db.execute(query)
         return result.scalars().all()
 
     @staticmethod
-    async def update(db: AsyncSession, device_brand_id: uuid.UUID, data: DeviceBrandUpdate) -> Optional[DeviceBrand]:
-        db_device_brand = await DeviceBrandRepository.get_by_id(db, device_brand_id)
-        if not db_device_brand:
-            return None
-        update_data = data.model_dump(exclude_unset=True)
-        for key, value in update_data.items():
-            setattr(db_device_brand, key, value)
+    async def update(db: AsyncSession, device_brand: DeviceBrand) -> DeviceBrand:
         await db.commit()
-        await db.refresh(db_device_brand)
-        return db_device_brand
+        await db.refresh(device_brand)
+        return device_brand
 
     @staticmethod
-    async def delete(db: AsyncSession, device_brand_id: uuid.UUID) -> bool:
-        db_device_brand = await DeviceBrandRepository.get_by_id(db, device_brand_id)
-        if not db_device_brand:
-            return False
-        await db.delete(db_device_brand)
+    async def delete(db: AsyncSession, device_brand: DeviceBrand) -> None:
+        await db.delete(device_brand)
         await db.commit()
-        return True
+
+    @staticmethod
+    async def count_all_for_user(db: AsyncSession, user_id: uuid.UUID) -> int:
+        query = select(func.count(DeviceBrand.id)).where(DeviceBrand.user_id == user_id)
+        result = await db.execute(query)
+        return result.scalar_one()

@@ -1,0 +1,60 @@
+from pydantic import BaseModel, Field
+from typing import Optional
+import uuid
+from datetime import datetime
+
+
+class ProductComponentCreate(BaseModel):
+    """DTO cho request tạo thành phần sản phẩm mới."""
+    product_code: Optional[str] = Field(None, description="Mã sản phẩm, phải là duy nhất")
+    product_name: str = Field(..., description="Tên sản phẩm")
+    amount: float = Field(..., description="Số lượng")
+    trademark: Optional[str] = Field(None, description="Thương hiệu")
+    guarantee: Optional[str] = Field(None, description="Bảo hành")
+    stock: int = Field(..., description="Tồn kho")
+    description: Optional[str] = Field(None, description="Mô tả sản phẩm")
+    product_photo: Optional[str] = Field(None, description="Đường dẫn ảnh sản phẩm")
+    product_link: Optional[str] = Field(None, description="Đường dẫn liên kết sản phẩm")
+    user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng sở hữu")
+    category_id: Optional[uuid.UUID] = Field(None, description="ID của danh mục")
+    property_id: Optional[uuid.UUID] = Field(None, description="ID của thuộc tính")
+
+
+class ProductComponentRead(BaseModel):
+    """DTO cho response trả về thông tin thành phần sản phẩm."""
+    id: uuid.UUID
+    product_code: str
+    product_name: str
+    amount: float
+    trademark: Optional[str] = None
+    guarantee: Optional[str] = None
+    stock: int
+    description: Optional[str] = None
+    product_photo: Optional[str] = None
+    product_link: Optional[str] = None
+    user_id: uuid.UUID
+    category_id: Optional[uuid.UUID] = None
+    property_id: Optional[uuid.UUID] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class ProductComponentUpdate(BaseModel):
+    """DTO cho request cập nhật thông tin thành phần sản phẩm."""
+    product_code: Optional[str] = Field(None, description="Mã sản phẩm, phải là duy nhất")
+    product_name: Optional[str] = Field(None, description="Tên sản phẩm")
+    amount: Optional[float] = Field(None, description="Số lượng")
+    trademark: Optional[str] = Field(None, description="Thương hiệu")
+    guarantee: Optional[str] = Field(None, description="Bảo hành")
+    stock: Optional[int] = Field(None, description="Tồn kho")
+    description: Optional[str] = Field(None, description="Mô tả sản phẩm")
+    product_photo: Optional[str] = Field(None, description="Đường dẫn ảnh sản phẩm")
+    product_link: Optional[str] = Field(None, description="Đường dẫn liên kết sản phẩm")
+    category_id: Optional[uuid.UUID] = Field(None, description="ID của danh mục")
+    property_id: Optional[uuid.UUID] = Field(None, description="ID của thuộc tính")
+    
+    class Config:
+        from_attributes = True

@@ -16,7 +16,7 @@ from app.database.database import async_session
 
 logger = logging.getLogger(__name__)
 
-CHATBOT_API_BASE_URL = "http://192.168.1.17:8010"
+CHATBOT_API_BASE_URL = "http://192.168.1.161:8010"
 
 def parse_battery_condition(condition: str) -> float:
     """

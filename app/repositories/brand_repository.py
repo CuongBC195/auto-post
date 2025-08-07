@@ -7,6 +7,8 @@ import re
 
 from app.models.brand import Brand
 from app.dto.brand_dto import BrandCreate, BrandUpdate
+from app.models.service import Service
+
 
 class BrandRepository:
     def __init__(self, db: AsyncSession):
@@ -153,3 +155,30 @@ class BrandRepository:
             query = query.where(Brand.name.ilike(search_term))
         result = await db.execute(query)
         return result.scalar_one()
+
+    @staticmethod
+    async def get_unique_brand_names_with_warranty(db: AsyncSession, service_id: uuid.UUID) -> List[dict]:
+        """
+        Lấy danh sách các tên thương hiệu duy nhất cùng với thông tin bảo hành
+        từ bản ghi gần nhất cho mỗi tên thương hiệu của một dịch vụ cụ thể.
+        """
+        # Subquery để xếp hạng các brand theo tên và ngày tạo
+        subquery = (
+            select(
+                Brand.name,
+                Brand.warranty,
+                func.row_number().over(
+                    partition_by=Brand.name,
+                    order_by=Brand.created_at.desc()
+                ).label('row_num')
+            )
+            .where(Brand.service_id == service_id)
+            .subquery()
+        )
+
+        # Truy vấn từ subquery để lấy những bản ghi có xếp hạng là 1
+        query = select(subquery.c.name, subquery.c.warranty).where(subquery.c.row_num == 1)
+        result = await db.execute(query)
+        
+        # Chuyển kết quả thành danh sách các dictionary
+        return [{"name": row.name, "warranty": row.warranty} for row in result.all()]

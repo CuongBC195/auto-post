@@ -15,3 +15,28 @@ from app.models.device_storage import DeviceStorage
 from app.models.service import Service
 from app.models.brand import Brand
 from app.models.device_brand import DeviceBrand
+from app.models.category import Category
+from app.models.property import Property
+from app.models.product_component import ProductComponent
+
+__all__ = [
+    "User",
+    "Subscription",
+    "UserSubscription",
+    "MediaAsset",
+    "SocialAccount",
+    "PlatformPost",
+    "YouTubeMetadata",
+    "platform_post_media_asset",
+    "DeviceInfo",
+    "Color",
+    "UserDevice",
+    "DeviceColor",
+    "DeviceStorage",
+    "Service",
+    "Brand",
+    "DeviceBrand",
+    "Category",
+    "Property",
+    "ProductComponent",
+]

@@ -111,6 +111,21 @@ async def get_all_brands(
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
+@router.get("/unique-names/{service_id}", response_model=List[dict])
+async def get_unique_brand_names_for_service(
+    service_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách các tên loại duy nhất và bảo hành mới nhất cho một dịch vụ.
+    """
+    try:
+        unique_brands = await BrandService.get_unique_brand_names(db, service_id)
+        return unique_brands
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
 @router.put("/{brand_id}", response_model=ResponseModel[BrandRead])
 async def update_brand(
     brand_id: uuid.UUID,

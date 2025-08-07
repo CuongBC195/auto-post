@@ -27,7 +27,10 @@ from app.models import (
     DeviceStorage,
     device_brand,
     Brand,
-    Service
+    Service,
+    Category,
+    Property,
+    ProductComponent
 )
 
 # ensure JSONB type works with SQLite fallback

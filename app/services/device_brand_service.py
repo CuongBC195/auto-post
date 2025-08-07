@@ -14,8 +14,13 @@ class DeviceBrandService:
         if existing:
             return existing
             
+        # Auto-format warranty field
+        if data.warranty and data.warranty.strip().isdigit():
+            data.warranty = f"{data.warranty.strip()} tháng"
+
         device_brand = DeviceBrand(
             name=data.name,
+            warranty=data.warranty,
             user_id=data.user_id
         )
         return await DeviceBrandRepository.create(db, device_brand)
@@ -29,18 +34,29 @@ class DeviceBrandService:
 
     @staticmethod
     async def get_all_device_brands(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[DeviceBrand]:
-        return await DeviceBrandRepository.get_all_by_user(db, user_id, skip, limit, search)
+        return await DeviceBrandRepository.get_all_for_user(db, user_id, skip, limit, search)
 
     @staticmethod
     async def update_device_brand(db: AsyncSession, device_brand_id: uuid.UUID, data: DeviceBrandUpdate) -> DeviceBrand:
-        device_brand = await DeviceBrandRepository.update(db, device_brand_id, data)
+        device_brand = await DeviceBrandRepository.get_by_id(db, device_brand_id)
         if not device_brand:
             raise Exception("Không tìm thấy hãng điện thoại để cập nhật")
-        return device_brand
+
+        # Auto-format warranty field
+        if data.warranty and data.warranty.strip().isdigit():
+            data.warranty = f"{data.warranty.strip()} tháng"
+
+        # Update fields from data
+        for var, value in vars(data).items():
+            if value is not None:
+                setattr(device_brand, var, value)
+        
+        return await DeviceBrandRepository.update(db, device_brand)
 
     @staticmethod
     async def delete_device_brand(db: AsyncSession, device_brand_id: uuid.UUID) -> bool:
-        deleted = await DeviceBrandRepository.delete(db, device_brand_id)
-        if not deleted:
+        device_brand = await DeviceBrandRepository.get_by_id(db, device_brand_id)
+        if not device_brand:
             raise Exception("Không tìm thấy hãng điện thoại để xóa")
-        return deleted
+        await DeviceBrandRepository.delete(db, device_brand)
+        return True

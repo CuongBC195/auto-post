@@ -23,6 +23,11 @@ from app.models.brand import Brand
 from app.models.device_brand import DeviceBrand
 from app.repositories.device_brand_repository import DeviceBrandRepository
 from app.services.chatbot_service import ChatbotService
+from app.repositories.product_component_repository import ProductComponentRepository
+from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
+from app.models.product_component import ProductComponent
+from app.repositories.category_repository import CategoryRepository
+from app.repositories.property_repository import PropertyRepository
 
 
 def safe_str(val):
@@ -268,7 +273,9 @@ class ExcelService:
 
         # Sort by device name (Tên thiết bị) A-Z
         df = pd.DataFrame(data)
-        df = df.sort_values(by=["Tên thiết bị"])
+        # Kiểm tra xem cột "Tên thiết bị" có tồn tại không trước khi sắp xếp
+        if "Tên thiết bị" in df.columns:
+            df = df.sort_values(by=["Tên thiết bị"])
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
             df.to_excel(writer, sheet_name="Thiết bị người dùng", index=False)
@@ -288,9 +295,9 @@ class ExcelService:
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
             money_format = workbook.add_format({'num_format': '#,##0 ₫'})
-            worksheet.set_column('H:H', 15, money_format)
+            worksheet.set_column('H:H', 15, money_format)  # Cột 'Giá'
             date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
-            worksheet.set_column('L:M', 20, date_format)
+            worksheet.set_column('L:M', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
 
             for i, col in enumerate(df.columns):
                 col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
@@ -299,6 +306,219 @@ class ExcelService:
         output.seek(0)
         return output.getvalue()
     
+    @staticmethod
+    async def export_product_components(db: AsyncSession, product_components: List[ProductComponentRead]) -> bytes:
+        data = []
+        for component in product_components:
+            # Lấy tên danh mục
+            category_name = None
+            if component.category_id:
+                category = await CategoryRepository.get_by_id(db, component.category_id)
+                if category:
+                    category_name = category.name
+            
+            # Lấy key của thuộc tính
+            property_key = None
+            if component.property_id:
+                property = await PropertyRepository.get_by_id(db, component.property_id)
+                if property:
+                    property_key = property.key
+            
+            data.append({
+                "Mã sản phẩm": component.product_code,
+                "Tên sản phẩm": component.product_name,
+                "Số lượng": component.amount,
+                "Thương hiệu": component.trademark,
+                "Bảo hành": component.guarantee,
+                "Tồn kho": component.stock,
+                "Mô tả": component.description,
+                "Ảnh sản phẩm": component.product_photo,
+                "Liên kết sản phẩm": component.product_link,
+                "Danh mục": category_name,
+                "Thuộc tính": property_key,
+                "Ngày tạo": component.created_at,
+                "Ngày cập nhật": component.updated_at
+            })
+
+        # Sort by product name (Tên sản phẩm) A-Z
+        df = pd.DataFrame(data)
+        df = df.sort_values(by=["Tên sản phẩm"])
+        output = io.BytesIO()
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="Linh kiện", index=False)
+            workbook = writer.book
+            worksheet = writer.sheets["Linh kiện"]
+
+            header_format = workbook.add_format({'bold': True, 'font_size': 12, 'bg_color': '#D9EAD3', 'border': 1})
+            content_format = workbook.add_format({'text_wrap': True, 'valign': 'top'})
+
+            last_col = len(df.columns)
+            worksheet.write(0, last_col + 1, "HƯỚNG DẪN SỬ DỤNG MÃ SẢN PHẨM:", header_format)
+            worksheet.write(1, last_col + 1, "1. Cột 'Mã sản phẩm' dùng để cập nhật linh kiện hiện có", content_format)
+            worksheet.write(2, last_col + 1, "2. Khi import lại, hệ thống sẽ tìm linh kiện dựa vào mã sản phẩm", content_format)
+            worksheet.write(3, last_col + 1, "3. Không thay đổi giá trị mã sản phẩm để tránh lỗi", content_format)
+            worksheet.write(4, last_col + 1, "4. Nếu muốn tạo linh kiện mới, hãy để trống mã sản phẩm", content_format)
+            worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
+
+            worksheet.set_column(last_col + 1, last_col + 1, 60)
+            money_format = workbook.add_format({'num_format': '#,##0 ₫'})
+            worksheet.set_column('C:C', 15, money_format)  # Cột 'Số lượng'
+            date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
+            worksheet.set_column('K:L', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
+
+            for i, col in enumerate(df.columns):
+                col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                worksheet.set_column(i, i, col_width)
+
+        output.seek(0)
+        return output.getvalue()
+    
+    @staticmethod
+    async def import_product_components(db: AsyncSession, file_content: bytes, user_id: uuid.UUID, background_tasks: BackgroundTasks, current_user: "User") -> ImportResult:
+        default_result = ImportResult(total=0, success=0, error=1, errors=[], updated_count=0, created_count=0)
+        try:
+            df = pd.read_excel(io.BytesIO(file_content))
+            if df.empty:
+                default_result.errors = ["File Excel không có dữ liệu"]
+                return default_result
+        except Exception as e:
+            default_result.errors = [f"Lỗi đọc file Excel: {str(e)}"]
+            return default_result
+
+        # Kiểm tra các trường bắt buộc
+        product_code_column = None
+        if "Mã sản phẩm" in df.columns:
+            product_code_column = "Mã sản phẩm"
+
+        total = len(df)
+        success = error = updated_count = created_count = 0
+        errors = []
+
+        for index, row in df.iterrows():
+            try:
+                current_row = index + 2  # Dòng thực tế trong Excel
+
+                # Nếu tất cả các trường bắt buộc đều trống thì bỏ qua dòng này
+                required_fields = []
+                if product_code_column:
+                    required_fields.append(product_code_column)
+                required_fields += ["Tên sản phẩm"]
+                if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in required_fields):
+                    continue
+
+                # Define product_code at the beginning of the loop
+                product_code = None
+                if product_code_column and not pd.isna(row.get(product_code_column)):
+                    product_code = str(row.get(product_code_column)).strip() or None
+
+                # Xử lý các trường dữ liệu
+                product_name = safe_str(row.get("Tên sản phẩm"))
+                amount = float(row["Số lượng"]) if "Số lượng" in row and not pd.isna(row["Số lượng"]) else 0
+                trademark = safe_str(row.get("Thương hiệu"))
+                guarantee = safe_str(row.get("Bảo hành"))
+                stock = int(float(row["Tồn kho"])) if "Tồn kho" in row and not pd.isna(row["Tồn kho"]) else 0
+                description = safe_str(row.get("Mô tả"))
+                product_photo = safe_str(row.get("Ảnh sản phẩm"))
+                product_link = safe_str(row.get("Liên kết sản phẩm"))
+                
+                # Xử lý danh mục
+                category_name = safe_str(row.get("Danh mục"))
+                category_id = None
+                if category_name:
+                    category = await CategoryRepository.get_by_name(db, category_name)
+                    if category:
+                        category_id = category.id
+                
+                # Xử lý thuộc tính
+                property_key = safe_str(row.get("Thuộc tính"))
+                property_id = None
+                if property_key:
+                    property = await PropertyRepository.get_by_key(db, property_key)
+                    if property:
+                        property_id = property.id
+
+                if product_code:
+                    # Cập nhật linh kiện hiện có
+                    existing_component = await ProductComponentRepository.get_by_product_code_and_user_id(db, product_code, user_id)
+                    if existing_component:
+                        # Chỉ cập nhật các trường có giá trị
+                        update_fields = {}
+                        
+                        if product_name is not None:
+                            update_fields['product_name'] = product_name
+                        if amount is not None:
+                            update_fields['amount'] = amount
+                        if trademark is not None:
+                            update_fields['trademark'] = trademark
+                        if guarantee is not None:
+                            update_fields['guarantee'] = guarantee
+                        if stock is not None:
+                            update_fields['stock'] = stock
+                        if description is not None:
+                            update_fields['description'] = description
+                        if product_photo is not None:
+                            update_fields['product_photo'] = product_photo
+                        if product_link is not None:
+                            update_fields['product_link'] = product_link
+                        if category_id is not None:
+                            update_fields['category_id'] = category_id
+                        if property_id is not None:
+                            update_fields['property_id'] = property_id
+                        
+                        if update_fields:
+                            update_data = ProductComponentUpdate(**update_fields)
+                            await ProductComponentRepository.update(db, existing_component.id, update_data)
+                            updated_count += 1
+                            success += 1
+                        else:
+                            success += 1
+                    else:
+                        error += 1
+                        errors.append(f"Dòng {current_row}: Không tìm thấy linh kiện với mã sản phẩm '{product_code}' thuộc người dùng hiện tại")
+                else:
+                    # Tạo linh kiện mới
+                    # Kiểm tra trùng lặp
+                    duplicate_component = await ProductComponentRepository.get_by_name_and_user_id(db, product_name, user_id)
+                    if duplicate_component:
+                        error += 1
+                        errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại")
+                        continue
+                        
+                    component_data = ProductComponentCreate(
+                        product_code=None,  # Mã sản phẩm sẽ được tạo tự động nếu không có
+                        product_name=product_name,
+                        amount=amount,
+                        trademark=trademark,
+                        guarantee=guarantee,
+                        stock=stock,
+                        description=description,
+                        product_photo=product_photo,
+                        product_link=product_link,
+                        user_id=user_id,
+                        category_id=category_id,
+                        property_id=property_id
+                    )
+                    try:
+                        new_component = await ProductComponentRepository.create(db, component_data)
+                        created_count += 1
+                        success += 1
+                    except Exception as create_error:
+                        error += 1
+                        errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
+            except Exception as e:
+                error += 1
+                errors.append(f"Dòng {index + 2}: {str(e)}")
+                logging.error(traceback.format_exc())
+
+        return ImportResult(
+            total=total,
+            success=success,
+            error=error,
+            errors=errors,
+            updated_count=updated_count,
+            created_count=created_count
+        )
+
     @staticmethod
     async def import_brands(db: AsyncSession, file_content: bytes, user_id: uuid.UUID, background_tasks: BackgroundTasks, current_user: "User") -> ImportResult:
         default_result = ImportResult(total=0, success=0, error=1, errors=[], updated_count=0, created_count=0)

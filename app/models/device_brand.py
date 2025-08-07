@@ -15,10 +15,11 @@ class DeviceBrand(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, nullable=False, index=True)  # Tên hãng điện thoại (vd: Apple, Samsung)
+    warranty = Column(String, nullable=True)  # Thời gian bảo hành theo hãng
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
+    
     # Relationships
     user = relationship("User", back_populates="device_brands")
     brands = relationship("Brand", back_populates="device_brand")

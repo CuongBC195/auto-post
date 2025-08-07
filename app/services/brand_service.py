@@ -72,3 +72,7 @@ class BrandService:
     @staticmethod
     async def count_brands(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None) -> int:
         return await BrandRepository.count_all(db, search, service_id)
+
+    @staticmethod
+    async def get_unique_brand_names(db: AsyncSession, service_id: uuid.UUID) -> List[dict]:
+        return await BrandRepository.get_unique_brand_names_with_warranty(db, service_id)

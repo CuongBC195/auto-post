@@ -1,0 +1,169 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from typing import Optional, List
+import uuid
+from sqlalchemy.orm import selectinload
+
+from app.models.product_component import ProductComponent
+from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate
+
+
+class ProductComponentRepository:
+    """Repository xử lý các thao tác CRUD cho đối tượng ProductComponent."""
+    
+    @staticmethod
+    async def create(db: AsyncSession, data: ProductComponentCreate) -> ProductComponent:
+        """Tạo một thành phần sản phẩm mới."""
+        # Tạo đối tượng ProductComponent
+        db_product_component = ProductComponent(
+            product_code=data.product_code,
+            product_name=data.product_name,
+            amount=data.amount,
+            trademark=data.trademark,
+            guarantee=data.guarantee,
+            stock=data.stock,
+            description=data.description,
+            product_photo=data.product_photo,
+            product_link=data.product_link,
+            user_id=data.user_id,
+            category_id=data.category_id,
+            property_id=data.property_id
+        )
+        
+        # Lưu vào database
+        db.add(db_product_component)
+        await db.commit()
+        await db.refresh(db_product_component)
+        
+        return db_product_component
+    
+    @staticmethod
+    async def get_by_id(db: AsyncSession, product_component_id: uuid.UUID) -> Optional[ProductComponent]:
+        """
+        Lấy thông tin thành phần sản phẩm bằng ID.
+        
+        Args:
+            db: Database session
+            product_component_id: ID của thành phần sản phẩm
+            
+        Returns:
+            Đối tượng ProductComponent hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(
+            select(ProductComponent)
+            .where(ProductComponent.id == product_component_id)
+        )
+        return result.scalars().first()
+    
+    @staticmethod
+    async def get_by_product_code(db: AsyncSession, product_code: str) -> Optional[ProductComponent]:
+        """
+        Lấy thông tin thành phần sản phẩm bằng mã sản phẩm.
+        
+        Args:
+            db: Database session
+            product_code: Mã sản phẩm
+            
+        Returns:
+            Đối tượng ProductComponent hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(
+            select(ProductComponent)
+            .where(ProductComponent.product_code == product_code)
+        )
+        return result.scalars().first()
+    
+    @staticmethod
+    async def get_by_product_code_and_user_id(db: AsyncSession, product_code: str, user_id: uuid.UUID) -> Optional[ProductComponent]:
+        """
+        Lấy thông tin thành phần sản phẩm bằng mã sản phẩm và user_id.
+        
+        Args:
+            db: Database session
+            product_code: Mã sản phẩm
+            user_id: ID của người dùng
+            
+        Returns:
+            Đối tượng ProductComponent hoặc None nếu không tìm thấy
+        """
+        result = await db.execute(
+            select(ProductComponent)
+            .where(ProductComponent.product_code == product_code)
+            .where(ProductComponent.user_id == user_id)
+        )
+        return result.scalars().first()
+    
+    @staticmethod
+    async def update(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> Optional[ProductComponent]:
+        """Cập nhật thông tin thành phần sản phẩm."""
+        db_product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        
+        if not db_product_component:
+            return None
+        
+        # Cập nhật các trường
+        update_data = data.dict(exclude_unset=True)
+        for field, value in update_data.items():
+            setattr(db_product_component, field, value)
+        
+        # Lưu thay đổi
+        await db.commit()
+        await db.refresh(db_product_component)
+        
+        return db_product_component
+    
+    @staticmethod
+    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[ProductComponent]:
+        """
+        Lấy danh sách thành phần sản phẩm với phân trang và sắp xếp.
+        
+        Args:
+            db: Database session
+            skip: Số lượng bản ghi bỏ qua
+            limit: Số lượng bản ghi tối đa
+            sort_by: Trường để sắp xếp
+            sort_order: Hướng sắp xếp (asc hoặc desc)
+            user_id: ID của người dùng (nếu được cung cấp, chỉ lấy sản phẩm của người dùng này)
+            
+        Returns:
+            Danh sách các đối tượng ProductComponent
+        """
+        query = select(ProductComponent)
+        
+        # Lọc theo user_id nếu được cung cấp
+        if user_id:
+            query = query.where(ProductComponent.user_id == user_id)
+        
+        # Thêm sắp xếp nếu được chỉ định
+        if sort_by and hasattr(ProductComponent, sort_by):
+            sort_column = getattr(ProductComponent, sort_by)
+            if sort_order and sort_order.lower() == 'desc':
+                query = query.order_by(sort_column.desc())
+            else:
+                query = query.order_by(sort_column.asc())
+        
+        query = query.offset(skip).limit(limit)
+        result = await db.execute(query)
+        return result.scalars().all()
+    
+    @staticmethod
+    async def delete(db: AsyncSession, product_component_id: uuid.UUID) -> bool:
+        """
+        Xóa thành phần sản phẩm.
+        
+        Args:
+            db: Database session
+            product_component_id: ID của thành phần sản phẩm
+            
+        Returns:
+            True nếu xóa thành công, False nếu không tìm thấy
+        """
+        db_product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        
+        if not db_product_component:
+            return False
+        
+        await db.delete(db_product_component)
+        await db.commit()
+        
+        return True

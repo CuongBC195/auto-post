@@ -1,0 +1,110 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional, List
+import uuid
+
+from app.models.product_component import ProductComponent
+from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
+from app.repositories.product_component_repository import ProductComponentRepository
+from app.exceptions.api_exceptions import BadRequestException, NotFoundException
+
+
+class ProductComponentService:
+    """
+    Service xử lý các thao tác liên quan đến thành phần sản phẩm.
+    """
+    
+    @staticmethod
+    async def create_product_component(db: AsyncSession, data: ProductComponentCreate) -> ProductComponentRead:
+        """Tạo một thành phần sản phẩm mới."""
+        # Nếu không có mã sản phẩm, tạo mã tự động
+        if not data.product_code:
+            data.product_code = await ProductComponentService.generate_product_code(db, data.user_id)
+        
+        # Kiểm tra xem mã sản phẩm đã tồn tại chưa
+        existing_product = await ProductComponentRepository.get_by_product_code(db, data.product_code)
+        if existing_product:
+            raise BadRequestException("Mã sản phẩm đã tồn tại")
+        
+        # Tạo thành phần sản phẩm mới
+        new_product_component = await ProductComponentRepository.create(db, data)
+        
+        # Chuyển đổi sang DTO để trả về
+        return ProductComponentRead.from_orm(new_product_component)
+    
+    @staticmethod
+    async def get_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> ProductComponentRead:
+        """Lấy thông tin thành phần sản phẩm theo ID."""
+        product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        if not product_component:
+            raise NotFoundException("Không tìm thấy thành phần sản phẩm")
+        return ProductComponentRead.from_orm(product_component)
+    
+    @staticmethod
+    async def update_product_component(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> ProductComponentRead:
+        """Cập nhật thông tin thành phần sản phẩm."""
+        # Kiểm tra xem thành phần sản phẩm có tồn tại không
+        db_product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        if not db_product_component:
+            raise NotFoundException("Không tìm thấy thành phần sản phẩm")
+        
+        # Nếu cập nhật mã sản phẩm, kiểm tra xem mã mới đã tồn tại chưa
+        if data.product_code is not None and data.product_code != db_product_component.product_code:
+            existing_product = await ProductComponentRepository.get_by_product_code(db, data.product_code)
+            if existing_product:
+                raise BadRequestException("Mã sản phẩm đã tồn tại")
+        
+        # Cập nhật thành phần sản phẩm
+        updated_product_component = await ProductComponentRepository.update(db, product_component_id, data)
+        if not updated_product_component:
+            raise NotFoundException("Không tìm thấy thành phần sản phẩm")
+        
+        # Chuyển đổi sang DTO để trả về
+        return ProductComponentRead.from_orm(updated_product_component)
+    
+    @staticmethod
+    async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[ProductComponentRead]:
+        """Lấy danh sách tất cả thành phần sản phẩm."""
+        product_components = await ProductComponentRepository.get_all(db, skip, limit, sort_by, sort_order, user_id)
+        return [ProductComponentRead.from_orm(pc) for pc in product_components]
+    
+    @staticmethod
+    async def delete_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> bool:
+        """Xóa thành phần sản phẩm."""
+        # Kiểm tra xem thành phần sản phẩm có tồn tại không
+        product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        if not product_component:
+            raise NotFoundException("Không tìm thấy thành phần sản phẩm")
+        
+        # Xóa thành phần sản phẩm
+        return await ProductComponentRepository.delete(db, product_component_id)
+    
+    @staticmethod
+    async def generate_product_code(db: AsyncSession, user_id: uuid.UUID) -> str:
+        """Tạo mã sản phẩm tự động theo định dạng LK000001, LK000002, ... cho từng người dùng."""
+        # Đếm số lượng sản phẩm của người dùng
+        from sqlalchemy import select, func
+        from app.models.product_component import ProductComponent
+        
+        # Lấy số lượng sản phẩm của người dùng
+        result = await db.execute(
+            select(func.count(ProductComponent.id))
+            .where(ProductComponent.user_id == user_id)
+        )
+        count = result.scalar() or 0
+        
+        # Tạo mã sản phẩm mới
+        new_code = f"LK{count + 1:06d}"
+        
+        # Kiểm tra xem mã đã tồn tại chưa (phòng trường hợp có xóa sản phẩm)
+        existing_product = await ProductComponentRepository.get_by_product_code(db, new_code)
+        if existing_product:
+            # Nếu đã tồn tại, tìm mã tiếp theo chưa sử dụng
+            i = count + 1
+            while True:
+                new_code = f"LK{i:06d}"
+                existing_product = await ProductComponentRepository.get_by_product_code(db, new_code)
+                if not existing_product:
+                    break
+                i += 1
+        
+        return new_code
