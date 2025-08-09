@@ -5,10 +5,11 @@ import uuid
 from app.repositories.device_color_repository import DeviceColorRepository
 from app.repositories.device_info_repository import DeviceInfoRepository
 from app.repositories.color_repository import ColorRepository
-from app.dto.device_color_dto import DeviceColorCreate, DeviceColorRead, DeviceColorWithColorRead
+from app.dto.device_color_dto import DeviceColorCreate
 from app.models.device_color import DeviceColor
 from app.models.color import Color
 from app.exceptions.not_found_exception import NotFoundException
+from app.exceptions.permission_exception import PermissionException
 
 
 class DeviceColorService:
@@ -31,20 +32,27 @@ class DeviceColorService:
         
         Raises:
             NotFoundException: Nếu không tìm thấy thiết bị hoặc màu sắc
+            PermissionException: Nếu người dùng không có quyền thêm màu cho thiết bị
         """
-        # Kiểm tra thiết bị tồn tại (chỉ thiết bị của user hoặc thiết bị mặc định)
-        user_id = None if current_user.is_admin else current_user.id
-        device_info = await DeviceInfoRepository.get_by_id(db, data.device_info_id, user_id)
+        user_id_to_check = None if current_user.is_admin else current_user.id
+
+        # Admin có thể truy cập bất kỳ thiết bị nào, user thường chỉ truy cập thiết bị của họ
+        device_info = await DeviceInfoRepository.get_by_id(db, data.device_info_id, user_id_to_check)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {data.device_info_id}")
-        
-        # Kiểm tra màu sắc tồn tại (chỉ màu sắc của user hoặc màu sắc mặc định)
-        color = await ColorRepository.get_by_id(db, data.color_id, user_id)
+
+        # Đối với user thường, đảm bảo họ chỉ có thể thêm vào thiết bị của chính họ
+        if not current_user.is_admin and device_info.user_id != current_user.id:
+            raise PermissionException("Bạn không có quyền thêm màu cho thiết bị này.")
+
+        # Kiểm tra màu sắc tồn tại (của user hoặc mặc định)
+        color = await ColorRepository.get_by_id(db, data.color_id, user_id_to_check)
         if not color:
             raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
-        
-        # Truyền user_id vào repository nếu là user thường
-        return await DeviceColorRepository.create(db, data, user_id)
+
+        # Admin tạo device_color không có user_id, user thường thì có
+        user_id_for_creation = None if current_user.is_admin else current_user.id
+        return await DeviceColorRepository.create(db, data, user_id_for_creation)
     
     @staticmethod
     async def get_device_color(db: AsyncSession, device_color_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> DeviceColor:

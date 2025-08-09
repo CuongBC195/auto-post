@@ -15,6 +15,7 @@ from app.repositories.device_storage_repository import DeviceStorageRepository
 from app.dto.device_color_dto import DeviceColorCreate
 from app.dto.device_storage_dto import DeviceStorageCreate
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
+from app.exceptions.permission_exception import PermissionException
   
 
 class DeviceInfoService:
@@ -230,6 +231,10 @@ class DeviceInfoService:
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
+
+        # Kiểm tra quyền: admin có thể thêm vào mọi thiết bị, user chỉ có thể thêm vào thiết bị của mình
+        if not current_user.is_admin and device_info.user_id != current_user.id:
+            raise PermissionException("Bạn không có quyền thêm màu cho thiết bị này")
         
         # Kiểm tra màu sắc tồn tại
         user_id = None if current_user.is_admin else current_user.id
