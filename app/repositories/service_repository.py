@@ -22,7 +22,10 @@ class ServiceRepository:
 
     @staticmethod
     async def get_by_name(db: AsyncSession, name: str, user_id: uuid.UUID) -> Optional[Service]:
-        query = select(Service).where(Service.name == name, Service.user_id == user_id)
+        query = select(Service).where(
+            func.lower(func.trim(Service.name)) == name.lower().strip(), 
+            Service.user_id == user_id
+        )
         result = await db.execute(query)
         return result.scalars().first()
 

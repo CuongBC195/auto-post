@@ -19,6 +19,7 @@ from app.models.category import Category
 from app.models.property import Property
 from app.models.product_component import ProductComponent
 from app.models.warranty_service import WarrantyService
+# ProductComponentProperty model removed due to schema change
 
 __all__ = [
     "User",
@@ -40,5 +41,6 @@ __all__ = [
     "Category",
     "Property",
     "ProductComponent",
+    # "ProductComponentProperty",
     "WarrantyService",
 ]

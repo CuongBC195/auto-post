@@ -29,7 +29,8 @@ class ProductComponentService:
         new_product_component = await ProductComponentRepository.create(db, data)
         
         # Chuyển đổi sang DTO để trả về
-        return ProductComponentRead.from_orm(new_product_component)
+        # Properties are already stored as JSON string, no need to modify
+        return ProductComponentRead(**new_product_component.__dict__)
     
     @staticmethod
     async def get_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> ProductComponentRead:
@@ -37,7 +38,8 @@ class ProductComponentService:
         product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
         if not product_component:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
-        return ProductComponentRead.from_orm(product_component)
+        # Properties are already stored as JSON string, no need to modify
+        return ProductComponentRead(**product_component.__dict__)
     
     @staticmethod
     async def update_product_component(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> ProductComponentRead:
@@ -59,13 +61,18 @@ class ProductComponentService:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
         
         # Chuyển đổi sang DTO để trả về
-        return ProductComponentRead.from_orm(updated_product_component)
+        # Properties are already stored as JSON string, no need to modify
+        return ProductComponentRead(**updated_product_component.__dict__)
     
     @staticmethod
     async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[ProductComponentRead]:
         """Lấy danh sách tất cả thành phần sản phẩm."""
         product_components = await ProductComponentRepository.get_all(db, skip, limit, sort_by, sort_order, user_id)
-        return [ProductComponentRead.from_orm(pc) for pc in product_components]
+        result = []
+        for pc in product_components:
+            # Properties are already stored as JSON string, no need to modify
+            result.append(ProductComponentRead(**pc.__dict__))
+        return result
     
     @staticmethod
     async def delete_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> bool:

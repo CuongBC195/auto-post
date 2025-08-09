@@ -14,6 +14,17 @@ class ProductComponentRepository:
     @staticmethod
     async def create(db: AsyncSession, data: ProductComponentCreate) -> ProductComponent:
         """Tạo một thành phần sản phẩm mới."""
+        # Kiểm tra trùng lặp trước khi tạo
+        existing_component = await ProductComponentRepository.find_duplicate(
+            db=db,
+            user_id=data.user_id,
+            product_name=data.product_name,
+            trademark=data.trademark,
+            category_id=data.category_id
+        )
+        if existing_component:
+            raise ValueError(f"Linh kiện '{data.product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_component.product_code}")
+
         # Tạo đối tượng ProductComponent
         db_product_component = ProductComponent(
             product_code=data.product_code,
@@ -26,9 +37,19 @@ class ProductComponentRepository:
             product_photo=data.product_photo,
             product_link=data.product_link,
             user_id=data.user_id,
-            category_id=data.category_id,
-            property_id=data.property_id
+            category_id=data.category_id
         )
+        
+        # Handle properties as JSON string if provided
+        if data.properties is not None:
+            # Validate that properties is a valid JSON string
+            try:
+                import json
+                if data.properties:  # Only validate if not empty
+                    json.loads(data.properties)
+                db_product_component.properties = data.properties
+            except json.JSONDecodeError:
+                raise ValueError("Properties must be a valid JSON string")
         
         # Lưu vào database
         db.add(db_product_component)
@@ -92,6 +113,23 @@ class ProductComponentRepository:
             .where(ProductComponent.user_id == user_id)
         )
         return result.scalars().first()
+
+    @staticmethod
+    async def find_duplicate(
+        db: AsyncSession, 
+        user_id: uuid.UUID, 
+        product_name: str, 
+        trademark: Optional[str],
+        category_id: Optional[uuid.UUID]
+    ) -> Optional[ProductComponent]:
+        query = select(ProductComponent).where(
+            ProductComponent.user_id == user_id,
+            ProductComponent.product_name == product_name,
+            ProductComponent.trademark == trademark,
+            ProductComponent.category_id == category_id
+        )
+        result = await db.execute(query)
+        return result.scalars().first()
     
     @staticmethod
     async def update(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> Optional[ProductComponent]:
@@ -103,8 +141,24 @@ class ProductComponentRepository:
         
         # Cập nhật các trường
         update_data = data.dict(exclude_unset=True)
+        
+        # Handle properties as JSON string if provided
+        properties = update_data.pop('properties', None)
+        
+        # Update other fields
         for field, value in update_data.items():
             setattr(db_product_component, field, value)
+        
+        # Handle properties as JSON string if provided
+        if properties is not None:
+            # Validate that properties is a valid JSON string
+            try:
+                import json
+                if properties:  # Only validate if not empty
+                    json.loads(properties)
+                db_product_component.properties = properties
+            except json.JSONDecodeError:
+                raise ValueError("Properties must be a valid JSON string")
         
         # Lưu thay đổi
         await db.commit()

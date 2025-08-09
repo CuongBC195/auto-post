@@ -45,6 +45,20 @@ class BrandRepository:
 
     @staticmethod
     async def create(db: AsyncSession, brand: Brand) -> Brand:
+        # Check for duplicates before creating
+        existing_brand = await BrandRepository.find_duplicate(
+            db=db,
+            name=brand.name,
+            service_id=brand.service_id,
+            device_brand_id=brand.device_brand_id,
+            device_type=brand.device_type,
+            color=brand.color,
+            price=brand.price,
+            warranty=brand.warranty
+        )
+        if existing_brand:
+            raise ValueError(f"Thương hiệu '{brand.name}' với các thuộc tính tương tự đã tồn tại với mã dịch vụ {existing_brand.service_code}")
+
         # Get the service code from the most recently created brand across all services
         query = select(Brand.service_code)\
             .order_by(Brand.created_at.desc())\
@@ -87,6 +101,29 @@ class BrandRepository:
     @staticmethod
     async def get_by_name(db: AsyncSession, name: str, service_id: uuid.UUID) -> Optional[Brand]:
         query = select(Brand).where(Brand.name == name, Brand.service_id == service_id)
+        result = await db.execute(query)
+        return result.scalars().first()
+
+    @staticmethod
+    async def find_duplicate(
+        db: AsyncSession,
+        name: str,
+        service_id: uuid.UUID,
+        device_brand_id: Optional[uuid.UUID],
+        device_type: Optional[str],
+        color: Optional[str],
+        price: Optional[str],
+        warranty: Optional[str]
+    ) -> Optional[Brand]:
+        query = select(Brand).where(
+            Brand.name == name,
+            Brand.service_id == service_id,
+            Brand.device_brand_id == device_brand_id,
+            Brand.device_type == device_type,
+            Brand.color == color,
+            Brand.price == price,
+            Brand.warranty == warranty
+        )
         result = await db.execute(query)
         return result.scalars().first()
 

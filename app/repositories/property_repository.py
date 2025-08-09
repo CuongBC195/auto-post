@@ -17,7 +17,7 @@ class PropertyRepository:
         # Tạo đối tượng Property
         db_property = Property(
             key=data.key,
-            value=data.value,
+            values=data.values,
             parent_id=data.parent_id
         )
         

@@ -487,6 +487,8 @@ class ExcelService:
         total = len(df)
         success = error = updated_count = created_count = 0
         errors = []
+        
+
 
         for index, row in df.iterrows():
             try:
@@ -581,23 +583,19 @@ class ExcelService:
                         errors.append(f"Dòng {current_row}: Không tìm thấy linh kiện với mã sản phẩm '{product_code}' thuộc người dùng hiện tại")
                 else:
                     # Tạo linh kiện mới
-                    # Kiểm tra trùng lặp
-                    duplicate_component = await ProductComponentRepository.get_by_name_and_user_id(db, product_name, user_id)
+                    # Kiểm tra trùng lặp trong database bằng logic mới
+                    duplicate_component = await ProductComponentRepository.find_duplicate(
+                        db, user_id=user_id, product_name=product_name, trademark=trademark, category_id=category_id
+                    )
                     if duplicate_component:
                         error += 1
-                        errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại")
+                        errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại trong hệ thống với mã sản phẩm {duplicate_component.product_code}")
                         continue
-                        
+
                     # Handle datetime fields from Excel as Vietnam time
-                    created_at = None
-                    updated_at = None
-                    
-                    # Check if datetime columns exist in the Excel file
-                    if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
-                        created_at = convert_to_vietnam_time(row["Ngày tạo"])
-                    if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
-                        updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
-                    
+                    created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
+                    updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
+
                     component_data = ProductComponentCreate(
                         product_code=None,  # Mã sản phẩm sẽ được tạo tự động nếu không có
                         product_name=product_name,
@@ -655,7 +653,7 @@ class ExcelService:
         total = len(df)
         success = error = updated_count = created_count = 0
         errors = []
-        
+
         service_cache: Dict[str, ServiceModel] = {}
 
         for index, row in df.iterrows():
@@ -711,8 +709,7 @@ class ExcelService:
                         success += 1
                         continue # Move to next row after successful update
 
-                # Create new brand if service_code is not provided or not found
-                # (This block will be executed if the 'if' block above does not `continue`)
+                # Logic to create a new brand
                 has_error = False
                 if not service_name:
                     errors.append(f"Dòng {current_row}: Thiếu trường 'Tên dịch vụ'")
@@ -728,14 +725,17 @@ class ExcelService:
                     error += 1
                     continue
 
+                # Handle service creation/retrieval
                 service = service_cache.get(service_name)
                 if not service:
                     service = await ServiceRepository.get_by_name(db, service_name, user_id)
                     if not service:
-                        new_service_model = ServiceModel(name=service_name, user_id=user_id)
-                        service = await ServiceRepository.create(db, new_service_model)
+                        errors.append(f"Dòng {current_row}: Dịch vụ '{service_name}' không tồn tại trong hệ thống.")
+                        error += 1
+                        continue
                     service_cache[service_name] = service
-                
+
+                # Handle device brand creation/retrieval
                 device_brand_id = None
                 if device_brand:
                     device_brand_obj = await DeviceBrandRepository.get_by_name_and_user(db, device_brand, user_id)
@@ -744,17 +744,21 @@ class ExcelService:
                         device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
                     device_brand_id = device_brand_obj.id
 
-                # Handle datetime fields from Excel as Vietnam time
-                created_at = None
-                updated_at = None
-                
-                # Check if datetime columns exist in the Excel file
-                if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
-                    created_at = convert_to_vietnam_time(row["Ngày tạo"])
-                if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
-                    updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
-                
-                brand_model = Brand(
+                # Check for duplicates in the database before creating
+                duplicate_brand = await BrandRepository.find_duplicate(
+                    db, name=brand_name, service_id=service.id, device_brand_id=device_brand_id,
+                    device_type=device_type, color=color, price=price, warranty=warranty
+                )
+                if duplicate_brand:
+                    error += 1
+                    errors.append(f"Dòng {current_row}: Dịch vụ đã tồn tại với mã DV {duplicate_brand.service_code}")
+                    continue
+
+                # Handle datetime fields
+                created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
+                updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
+
+                brand_data = BrandCreate(
                     name=brand_name,
                     device_brand_id=device_brand_id,
                     warranty=warranty,
@@ -762,11 +766,12 @@ class ExcelService:
                     device_type=device_type,
                     color=color,
                     price=price,
-                    service_code=service_code if service_code else None, # Assign existing service_code if provided
                     created_at=created_at,
-                    updated_at=updated_at
+                    updated_at=updated_at,
+                    service_code=None # Sẽ được tạo tự động
                 )
-                new_brand = await BrandRepository.create(db, brand_model)
+                
+                new_brand = await BrandRepository.create(db, Brand(**brand_data.dict()))
                 background_tasks.add_task(ChatbotService.add_service, new_brand.id, current_user)
                 created_count += 1
                 success += 1

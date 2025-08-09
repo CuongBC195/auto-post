@@ -18,7 +18,7 @@ from alembic import context
 from app.database.database import Base
 # Import tất cả các models
 
-from app.models import User, MediaAsset, SocialAccount, PlatformPost, YouTubeMetadata
+from app.models import User, MediaAsset, SocialAccount, PlatformPost, YouTubeMetadata, Property
 from app.configs.settings import settings
 
 # this is the Alembic Config object, which provides

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 import uuid
 from datetime import datetime
 
@@ -17,7 +17,7 @@ class ProductComponentCreate(BaseModel):
     product_link: Optional[str] = Field(None, description="Đường dẫn liên kết sản phẩm")
     user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng sở hữu")
     category_id: Optional[uuid.UUID] = Field(None, description="ID của danh mục")
-    property_id: Optional[uuid.UUID] = Field(None, description="ID của thuộc tính")
+    properties: Optional[str] = Field(None, description="Thuộc tính dưới dạng chuỗi JSON")
 
 
 class ProductComponentRead(BaseModel):
@@ -34,7 +34,7 @@ class ProductComponentRead(BaseModel):
     product_link: Optional[str] = None
     user_id: uuid.UUID
     category_id: Optional[uuid.UUID] = None
-    property_id: Optional[uuid.UUID] = None
+    properties: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     
@@ -54,7 +54,7 @@ class ProductComponentUpdate(BaseModel):
     product_photo: Optional[str] = Field(None, description="Đường dẫn ảnh sản phẩm")
     product_link: Optional[str] = Field(None, description="Đường dẫn liên kết sản phẩm")
     category_id: Optional[uuid.UUID] = Field(None, description="ID của danh mục")
-    property_id: Optional[uuid.UUID] = Field(None, description="ID của thuộc tính")
+    properties: Optional[str] = Field(None, description="Thuộc tính dưới dạng chuỗi JSON")
     
     class Config:
         from_attributes = True
