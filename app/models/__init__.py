@@ -18,6 +18,7 @@ from app.models.device_brand import DeviceBrand
 from app.models.category import Category
 from app.models.property import Property
 from app.models.product_component import ProductComponent
+from app.models.warranty_service import WarrantyService
 
 __all__ = [
     "User",
@@ -39,4 +40,5 @@ __all__ = [
     "Category",
     "Property",
     "ProductComponent",
+    "WarrantyService",
 ]

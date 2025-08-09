@@ -28,10 +28,38 @@ from app.dto.product_component_dto import ProductComponentCreate, ProductCompone
 from app.models.product_component import ProductComponent
 from app.repositories.category_repository import CategoryRepository
 from app.repositories.property_repository import PropertyRepository
+from datetime import datetime
+import pytz
 
 
 def safe_str(val):
     return None if pd.isna(val) else str(val).strip() or None
+
+def convert_to_vietnam_time(dt_value):
+    """
+    Convert a datetime value to Vietnam time (UTC+7) for import operations.
+    """
+    if dt_value is None or pd.isna(dt_value):
+        return None
+    
+    # If it's already a datetime object
+    if isinstance(dt_value, datetime):
+        # If it's naive, assume it's Vietnam time
+        if dt_value.tzinfo is None:
+            return dt_value
+        # If it's timezone-aware, convert to Vietnam time
+        else:
+            vietnam_tz = pytz.timezone('Asia/Ho_Chi_Minh')
+            return dt_value.astimezone(vietnam_tz).replace(tzinfo=None)
+    
+    # If it's a string, parse it and assume it's Vietnam time
+    try:
+        dt = pd.to_datetime(dt_value)
+        if pd.isna(dt):
+            return None
+        return dt.replace(tzinfo=None) if isinstance(dt, datetime) else dt
+    except:
+        return None
 
 class ExcelService:
     """
@@ -146,6 +174,16 @@ class ExcelService:
                         if notes is not None:
                             update_fields['notes'] = notes
                         
+                        # Handle datetime fields from Excel as Vietnam time for updates
+                        if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
+                            created_at = convert_to_vietnam_time(row["Ngày tạo"])
+                            if created_at is not None:
+                                update_fields['created_at'] = created_at
+                        if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
+                            updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
+                            if updated_at is not None:
+                                update_fields['updated_at'] = updated_at
+                        
                         update_data = UserDeviceUpdate(**update_fields)
                         await user_device_repository.update(db, existing_device.id, update_data)
                         updated_count += 1
@@ -211,6 +249,16 @@ class ExcelService:
                         error += 1
                         errors.append(f"Dòng {current_row}: Thiết bị đã tồn tại với mã sản phẩm {duplicate_device.product_code}")
                         continue
+                    # Handle datetime fields from Excel as Vietnam time
+                    created_at = None
+                    updated_at = None
+                    
+                    # Check if datetime columns exist in the Excel file
+                    if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
+                        created_at = convert_to_vietnam_time(row["Ngày tạo"])
+                    if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
+                        updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
+                    
                     device_data = UserDeviceCreate(
                         user_id=user_id,
                         device_info_id=device_info.id,
@@ -223,6 +271,8 @@ class ExcelService:
                         price=price,
                         inventory=inventory,
                         notes=notes,
+                        created_at=created_at,
+                        updated_at=updated_at,
                         product_code=None  # Mã sản phẩm sẽ được tạo tự động nếu không có
                     )
                     try:
@@ -255,6 +305,28 @@ class ExcelService:
     async def export_user_devices(db: AsyncSession, user_devices: List[UserDeviceDetailRead]) -> bytes:
         data = []
         for device in user_devices:
+            # Preserve original database datetime values exactly as they are
+            # For timezone-aware datetimes, we need to convert to naive while preserving the exact time value
+            if device.created_at:
+                if device.created_at.tzinfo is not None:
+                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
+                    created_at = device.created_at.replace(tzinfo=None)
+                else:
+                    # For naive datetimes, use as-is
+                    created_at = device.created_at
+            else:
+                created_at = None
+            
+            if device.updated_at:
+                if device.updated_at.tzinfo is not None:
+                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
+                    updated_at = device.updated_at.replace(tzinfo=None)
+                else:
+                    # For naive datetimes, use as-is
+                    updated_at = device.updated_at
+            else:
+                updated_at = None
+            
             data.append({
                 "Mã sản phẩm": device.product_code,
                 "Tên thiết bị": device.device_info.model,
@@ -267,8 +339,8 @@ class ExcelService:
                 "Tồn kho": device.inventory,
                 "Bảo hành": device.warranty,
                 "Ghi chú": device.notes,
-                "Ngày tạo": device.created_at,
-                "Ngày cập nhật": device.updated_at
+                "Ngày tạo": created_at,
+                "Ngày cập nhật": updated_at
             })
 
         # Sort by device name (Tên thiết bị) A-Z
@@ -324,6 +396,28 @@ class ExcelService:
                 if property:
                     property_key = property.key
             
+            # Preserve original database datetime values exactly as they are
+            # For timezone-aware datetimes, we need to convert to naive while preserving the exact time value
+            if component.created_at:
+                if component.created_at.tzinfo is not None:
+                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
+                    created_at = component.created_at.replace(tzinfo=None)
+                else:
+                    # For naive datetimes, use as-is
+                    created_at = component.created_at
+            else:
+                created_at = None
+            
+            if component.updated_at:
+                if component.updated_at.tzinfo is not None:
+                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
+                    updated_at = component.updated_at.replace(tzinfo=None)
+                else:
+                    # For naive datetimes, use as-is
+                    updated_at = component.updated_at
+            else:
+                updated_at = None
+            
             data.append({
                 "Mã sản phẩm": component.product_code,
                 "Tên sản phẩm": component.product_name,
@@ -336,8 +430,8 @@ class ExcelService:
                 "Liên kết sản phẩm": component.product_link,
                 "Danh mục": category_name,
                 "Thuộc tính": property_key,
-                "Ngày tạo": component.created_at,
-                "Ngày cập nhật": component.updated_at
+                "Ngày tạo": created_at,
+                "Ngày cập nhật": updated_at
             })
 
         # Sort by product name (Tên sản phẩm) A-Z
@@ -465,6 +559,16 @@ class ExcelService:
                         if property_id is not None:
                             update_fields['property_id'] = property_id
                         
+                        # Handle datetime fields from Excel as Vietnam time for updates
+                        if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
+                            created_at = convert_to_vietnam_time(row["Ngày tạo"])
+                            if created_at is not None:
+                                update_fields['created_at'] = created_at
+                        if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
+                            updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
+                            if updated_at is not None:
+                                update_fields['updated_at'] = updated_at
+                        
                         if update_fields:
                             update_data = ProductComponentUpdate(**update_fields)
                             await ProductComponentRepository.update(db, existing_component.id, update_data)
@@ -484,6 +588,16 @@ class ExcelService:
                         errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại")
                         continue
                         
+                    # Handle datetime fields from Excel as Vietnam time
+                    created_at = None
+                    updated_at = None
+                    
+                    # Check if datetime columns exist in the Excel file
+                    if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
+                        created_at = convert_to_vietnam_time(row["Ngày tạo"])
+                    if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
+                        updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
+                    
                     component_data = ProductComponentCreate(
                         product_code=None,  # Mã sản phẩm sẽ được tạo tự động nếu không có
                         product_name=product_name,
@@ -496,7 +610,9 @@ class ExcelService:
                         product_link=product_link,
                         user_id=user_id,
                         category_id=category_id,
-                        property_id=property_id
+                        property_id=property_id,
+                        created_at=created_at,
+                        updated_at=updated_at
                     )
                     try:
                         new_component = await ProductComponentRepository.create(db, component_data)
@@ -628,6 +744,16 @@ class ExcelService:
                         device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
                     device_brand_id = device_brand_obj.id
 
+                # Handle datetime fields from Excel as Vietnam time
+                created_at = None
+                updated_at = None
+                
+                # Check if datetime columns exist in the Excel file
+                if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
+                    created_at = convert_to_vietnam_time(row["Ngày tạo"])
+                if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
+                    updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
+                
                 brand_model = Brand(
                     name=brand_name,
                     device_brand_id=device_brand_id,
@@ -636,7 +762,9 @@ class ExcelService:
                     device_type=device_type,
                     color=color,
                     price=price,
-                    service_code=service_code if service_code else None # Assign existing service_code if provided
+                    service_code=service_code if service_code else None, # Assign existing service_code if provided
+                    created_at=created_at,
+                    updated_at=updated_at
                 )
                 new_brand = await BrandRepository.create(db, brand_model)
                 background_tasks.add_task(ChatbotService.add_service, new_brand.id, current_user)
@@ -660,6 +788,28 @@ class ExcelService:
     async def export_brands(brands: List[BrandRead]) -> bytes:
         data = []
         for brand in brands:
+            # Preserve original database datetime values exactly as they are
+            # For timezone-aware datetimes, we need to convert to naive while preserving the exact time value
+            if brand.created_at:
+                if brand.created_at.tzinfo is not None:
+                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
+                    created_at = brand.created_at.replace(tzinfo=None)
+                else:
+                    # For naive datetimes, use as-is
+                    created_at = brand.created_at
+            else:
+                created_at = None
+            
+            if brand.updated_at:
+                if brand.updated_at.tzinfo is not None:
+                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
+                    updated_at = brand.updated_at.replace(tzinfo=None)
+                else:
+                    # For naive datetimes, use as-is
+                    updated_at = brand.updated_at
+            else:
+                updated_at = None
+            
             data.append({
                 "Mã DV": brand.service_code,
                 "Tên dịch vụ": brand.service.name if brand.service else '',
@@ -669,8 +819,8 @@ class ExcelService:
                 "Màu sắc": brand.color,
                 "Giá": brand.price,
                 "Bảo hành": brand.warranty,
-                "Ngày tạo": brand.created_at,
-                "Ngày cập nhật": brand.updated_at
+                "Ngày tạo": created_at,
+                "Ngày cập nhật": updated_at
             })
 
         # Sort by service name (Tên dịch vụ) A-Z

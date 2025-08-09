@@ -1,4 +1,7 @@
 from pydantic import BaseModel
+from typing import Optional
 
 class ChatRequest(BaseModel):
-    query: str 
+    query: str
+    llm_provider: str
+    api_key: Optional[str] = None

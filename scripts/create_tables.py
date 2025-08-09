@@ -30,7 +30,8 @@ from app.models import (
     Service,
     Category,
     Property,
-    ProductComponent
+    ProductComponent,
+    WarrantyService
 )
 
 # ensure JSONB type works with SQLite fallback

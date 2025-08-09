@@ -35,6 +35,7 @@ class User(Base):
     user_devices = relationship("UserDevice", back_populates="user", cascade="all, delete-orphan")
     device_brands = relationship("DeviceBrand", back_populates="user", cascade="all, delete-orphan")
     product_components = relationship("ProductComponent", back_populates="user", cascade="all, delete-orphan")
+    warranty_services = relationship("WarrantyService", back_populates="user", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<User(email='{self.email}')>"

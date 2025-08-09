@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.database.database import Base
+from app.utils.time import get_vn_now
 
 
 class UserDevice(Base):
@@ -27,8 +28,8 @@ class UserDevice(Base):
     price = Column(Float, nullable=False)  # Giá
     inventory = Column(Integer, default=0)  # Tồn kho
     notes = Column(Text, nullable=True)  # Ghi chú
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=get_vn_now)
+    updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)
     
     # Relationships
     user = relationship("User", back_populates="user_devices")

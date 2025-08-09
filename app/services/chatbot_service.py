@@ -155,14 +155,16 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi xóa sản phẩm khỏi chatbot: {e}")
 
     @staticmethod
-    async def chat_with_bot(thread_id: str, query: str, customer_id: str) -> Dict[str, Any]:
+    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str) -> Dict[str, Any]:
         """
         Gửi yêu cầu chat đến chatbot backend.
         """
         url = f"{CHATBOT_API_BASE_URL}/chat/{thread_id}"
         payload = {
             "query": query,
-            "customer_id": customer_id
+            "customer_id": customer_id,
+            "llm_provider": llm_provider,
+            "api_key": api_key
         }
 
         async with httpx.AsyncClient() as client:
