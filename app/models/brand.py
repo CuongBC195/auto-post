@@ -3,8 +3,8 @@ from datetime import datetime
 from sqlalchemy import Column, String, DateTime, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
-from app.utils.time import get_vn_now
 from app.database.database import Base
+from app.utils.time import get_vn_now
 
 class Brand(Base):
     """

@@ -48,6 +48,17 @@ async def init_subscription_plans():
             "storage_limit_gb": 15,
             "max_social_accounts": 12,
         },
+        {
+            "name": "miễn phí",
+            "description": "Gói 1 tuần",
+            "price": 0,
+            "duration_days": 7,  # 365 + 180
+            "max_videos_per_day": 9,
+            "max_scheduled_days": 21,
+            "max_stored_videos": 90,
+            "storage_limit_gb": 15,
+            "max_social_accounts": 12,
+        },
     ]
 
     async with AsyncSession(engine) as session:

@@ -23,12 +23,12 @@ class APIKeyRead(BaseModel):
     gemini_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-async def register_user(
-    data: UserCreate,
-    db: AsyncSession = Depends(get_db)
-):
-    return await UserService.register_user(db=db, data=data)
+# @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+# async def register_user(
+#     data: UserCreate,
+#     db: AsyncSession = Depends(get_db)
+# ):
+#     return await UserService.register_user(db=db, data=data)
 
 @router.get("/me", response_model=UserRead)
 async def get_current_user_info(

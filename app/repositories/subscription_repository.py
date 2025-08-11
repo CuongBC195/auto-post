@@ -26,21 +26,26 @@ class SubscriptionRepository:
         Returns:
             Đối tượng UserSubscription đã tạo
         """
-        # Tạo đối tượng UserSubscription
-        db_subscription = UserSubscription(
-            user_id=data.user_id,
-            subscription_id=data.subscription_id,
-            start_date=data.start_date,
-            end_date=data.end_date,
-            is_active=data.is_active
-        )
-        
-        # Lưu vào database
-        db.add(db_subscription)
-        await db.commit()
-        await db.refresh(db_subscription)
-        
-        return db_subscription
+        try:
+            # Tạo đối tượng UserSubscription
+            db_subscription = UserSubscription(
+                user_id=data.user_id,
+                subscription_id=data.subscription_id,
+                start_date=data.start_date,
+                end_date=data.end_date,
+                is_active=data.is_active
+            )
+            
+            # Lưu vào database
+            db.add(db_subscription)
+            await db.commit()
+            await db.refresh(db_subscription)
+            
+            return db_subscription
+        except Exception as e:
+            print(f"Error creating user subscription: {str(e)}")
+            await db.rollback()
+            raise e
     
     @staticmethod
     async def get_by_id(db: AsyncSession, user_subscription_id: uuid.UUID) -> Optional[UserSubscription]:
@@ -123,26 +128,31 @@ class SubscriptionRepository:
         Returns:
             Đối tượng UserSubscription đã cập nhật hoặc None nếu không tìm thấy
         """
-        db_subscription = await SubscriptionRepository.get_user_subscription_by_id(db, user_subscription_id)
-        
-        if not db_subscription:
-            return None
-        
-        # Cập nhật các trường
-        if data.subscription_id is not None:
-            db_subscription.subscription_id = data.subscription_id
-        if data.start_date is not None:
-            db_subscription.start_date = data.start_date
-        if data.end_date is not None:
-            db_subscription.end_date = data.end_date
-        if data.is_active is not None:
-            db_subscription.is_active = data.is_active
-        
-        # Lưu thay đổi
-        await db.commit()
-        await db.refresh(db_subscription)
-        
-        return db_subscription
+        try:
+            db_subscription = await SubscriptionRepository.get_user_subscription_by_id(db, user_subscription_id)
+            
+            if not db_subscription:
+                return None
+            
+            # Cập nhật các trường
+            if data.subscription_id is not None:
+                db_subscription.subscription_id = data.subscription_id
+            if data.start_date is not None:
+                db_subscription.start_date = data.start_date
+            if data.end_date is not None:
+                db_subscription.end_date = data.end_date
+            if data.is_active is not None:
+                db_subscription.is_active = data.is_active
+            
+            # Lưu thay đổi
+            await db.commit()
+            await db.refresh(db_subscription)
+            
+            return db_subscription
+        except Exception as e:
+            print(f"Error updating user subscription: {str(e)}")
+            await db.rollback()
+            raise e
     
     @staticmethod
     async def delete(db: AsyncSession, user_subscription_id: uuid.UUID) -> bool:
@@ -156,15 +166,20 @@ class SubscriptionRepository:
         Returns:
             True nếu xóa thành công, False nếu không tìm thấy
         """
-        db_subscription = await SubscriptionRepository.get_user_subscription_by_id(db, user_subscription_id)
-        
-        if not db_subscription:
-            return False
-        
-        await db.delete(db_subscription)
-        await db.commit()
-        
-        return True
+        try:
+            db_subscription = await SubscriptionRepository.get_user_subscription_by_id(db, user_subscription_id)
+            
+            if not db_subscription:
+                return False
+            
+            await db.delete(db_subscription)
+            await db.commit()
+            
+            return True
+        except Exception as e:
+            print(f"Error deleting user subscription: {str(e)}")
+            await db.rollback()
+            raise e
 
     @staticmethod
     async def get_all_plans(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[Subscription]:
@@ -215,27 +230,32 @@ class SubscriptionRepository:
         Returns:
             Đối tượng Subscription đã tạo
         """
-        # Tạo đối tượng Subscription
-        db_plan = Subscription(
-            name=data.name,
-            description=data.description,
-            price=data.price,
-            duration_days=data.duration_days,
-            max_videos_per_day=data.max_videos_per_day,
-            max_scheduled_days=data.max_scheduled_days,
-            max_stored_videos=data.max_stored_videos,
-            storage_limit_gb=data.storage_limit_gb,
-            max_social_accounts=data.max_social_accounts,
-            ai_content_generation=data.ai_content_generation,
-            is_active=data.is_active
-        )
-        
-        # Lưu vào database
-        db.add(db_plan)
-        await db.commit()
-        await db.refresh(db_plan)
-        
-        return db_plan
+        try:
+            # Tạo đối tượng Subscription
+            db_plan = Subscription(
+                name=data.name,
+                description=data.description,
+                price=data.price,
+                duration_days=data.duration_days,
+                max_videos_per_day=data.max_videos_per_day,
+                max_scheduled_days=data.max_scheduled_days,
+                max_stored_videos=data.max_stored_videos,
+                storage_limit_gb=data.storage_limit_gb,
+                max_social_accounts=data.max_social_accounts,
+                ai_content_generation=data.ai_content_generation,
+                is_active=data.is_active
+            )
+            
+            # Lưu vào database
+            db.add(db_plan)
+            await db.commit()
+            await db.refresh(db_plan)
+            
+            return db_plan
+        except Exception as e:
+            print(f"Error creating subscription plan: {str(e)}")
+            await db.rollback()
+            raise e
     
     @staticmethod
     async def update_plan(db: AsyncSession, plan_id: uuid.UUID, data: SubscriptionPlanUpdate) -> Optional[Subscription]:

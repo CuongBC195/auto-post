@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     # Application settings
     APP_NAME: str = "Đăng Bài Tự Động"
     API_V1_PREFIX: str = "/v1"
+    # SERVER_HOST: str = "http://localhost:8000"
+    SERVER_HOST: str = "https://403120b2179a.ngrok-free.app"
+    CLIENT_ORIGIN: str = "http://localhost:5175"
     
     # Celery settings
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
@@ -34,7 +37,18 @@ class Settings(BaseSettings):
     FACEBOOK_API_BASE_URL: str = f"https://graph.facebook.com/{FACEBOOK_API_VERSION}"
     FACEBOOK_APP_ID: str
     FACEBOOK_APP_SECRET: str
-    
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/google/callback"
+
+    # Mail Settings
+    MAIL_USERNAME: str
+    MAIL_PASSWORD: str
+    MAIL_FROM: str
+    MAIL_PORT: int
+    MAIL_SERVER: str
+    MAIL_FROM_NAME: str
+
     YOUTUBE_API_VERSION: str = "v3"
     YOUTUBE_API_BASE_URL: str = "https://www.googleapis.com/youtube/v3"
     YOUTUBE_CLIENT_ID: str

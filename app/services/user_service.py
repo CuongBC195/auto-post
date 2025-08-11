@@ -6,8 +6,14 @@ from app.dto.user_dto import UserCreate, UserUpdate
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
-from app.utils.security import verify_password
+from app.utils.security import verify_password, hash_password
 from app.utils.crypto import token_encryption
+from app.repositories.verification_code_repository import VerificationCodeRepository
+from app.dto.verification_code_dto import VerificationCodeCreate
+from app.services.email_service import EmailService
+import random
+import string
+from datetime import datetime, timedelta, timezone
 
 class UserService:
     """
@@ -15,33 +21,104 @@ class UserService:
     """
     
     @staticmethod
-    async def register_user(db: AsyncSession, data: UserCreate) -> User:
-        # Lấy thông tin gói đăng ký đã chọn
+    async def send_registration_code(db: AsyncSession, email: str):
+        """
+        Gửi mã xác thực đăng ký đến email của người dùng.
+        """
+        try:
+            # Kiểm tra email đã tồn tại chưa (case-insensitive)
+            existing_user = await UserRepository.get_by_email(db, email.lower())
+            if existing_user:
+                raise BadRequestException("Email đã được đăng ký.")
+
+            code = ''.join(random.choices(string.digits, k=6))
+            expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+            code_data = VerificationCodeCreate(email=email.lower(), code=code, expires_at=expires_at)
+            await VerificationCodeRepository.create(db, code_data)
+
+            # Try to send email, but don't fail if email service is not configured
+            try:
+                await EmailService.send_verification_code(email=email, code=code)
+            except Exception as email_error:
+                print(f"Warning: Could not send email: {email_error}")
+                # Continue without failing the registration process
+                # In production, you might want to log this to a monitoring service
+                
+        except Exception as e:
+            print(f"Error in send_registration_code: {str(e)}")
+            raise e
+
+    @staticmethod
+    async def register_user(db: AsyncSession, data: UserCreate, verification_code: str) -> User:
+        # 1. Xác thực mã
+        code_obj = await VerificationCodeRepository.get_by_email_and_code(db, data.email, verification_code)
+        if not code_obj:
+            raise BadRequestException("Mã xác thực không hợp lệ hoặc đã hết hạn.")
+
+        # 2. Lấy thông tin gói đăng ký đã chọn
         subscription_plan = await db.get(Subscription, data.subscription_id)
         if not subscription_plan:
-            # Xử lý rollback nếu cần, hoặc để transaction tự rollback
             raise BadRequestException("Gói đăng ký không hợp lệ")
-        # 1. Tạo người dùng mới
+
+        # 3. Tạo người dùng mới
         new_user = await UserRepository.create(db, data)
 
-        # 2. Tạo bản ghi user_subscription
+        # 4. Tạo bản ghi user_subscription
         from app.repositories.subscription_repository import SubscriptionRepository
         from app.dto.subscription_dto import SubscriptionCreate as UserSubscriptionCreate
-        from datetime import datetime, timedelta
-
-        # Tính ngày hết hạn
-        end_date = datetime.utcnow() + timedelta(days=subscription_plan.duration_days)
+        
+        current_time = datetime.now(timezone.utc)
+        end_date = current_time + timedelta(days=subscription_plan.duration_days)
 
         user_sub_data = UserSubscriptionCreate(
             user_id=new_user.id,
             subscription_id=data.subscription_id,
-            start_date=datetime.utcnow(),
+            start_date=current_time,
             end_date=end_date,
             is_active=False
         )
         await SubscriptionRepository.create(db, user_sub_data)
 
+        # 5. Xóa mã xác thực đã sử dụng
+        await VerificationCodeRepository.delete(db, code_obj)
+
         return new_user
+
+    @staticmethod
+    async def send_password_reset_code(db: AsyncSession, email: str):
+        user = await UserRepository.get_by_email(db, email.lower())
+        if not user:
+            # To prevent email enumeration attacks, we don't reveal if the user exists.
+            # We'll just log a warning and proceed as if an email was sent.
+            print(f"Password reset requested for non-existent user: {email}")
+            return
+
+        code = ''.join(random.choices(string.digits, k=6))
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+        code_data = VerificationCodeCreate(email=email.lower(), code=code, expires_at=expires_at)
+        await VerificationCodeRepository.create(db, code_data)
+
+        try:
+            await EmailService.send_password_reset_email(email=email, code=code)
+        except Exception as email_error:
+            print(f"Warning: Could not send password reset email: {email_error}")
+
+    @staticmethod
+    async def reset_password(db: AsyncSession, email: str, code: str, new_password: str):
+        code_obj = await VerificationCodeRepository.get_by_email_and_code(db, email.lower(), code)
+        if not code_obj:
+            raise BadRequestException("Invalid or expired verification code.")
+
+        user = await UserRepository.get_by_email(db, email.lower())
+        if not user:
+            raise NotFoundException("User not found.") # Should not happen if code is valid
+
+        user.hashed_password = hash_password(new_password)
+        await db.commit()
+
+        await VerificationCodeRepository.delete(db, code_obj)
     
     @staticmethod
     async def get_user(db: AsyncSession, user_id: uuid.UUID) -> User:

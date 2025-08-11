@@ -3,6 +3,7 @@ from sqlalchemy import select, update, delete
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
 import uuid
+from sqlalchemy import or_
 
 from app.models.device_storage import DeviceStorage
 from app.dto.device_storage_dto import DeviceStorageCreate, DeviceStorageUpdate
@@ -14,20 +15,22 @@ class DeviceStorageRepository:
     """
     
     @staticmethod
-    async def create(db: AsyncSession, data: DeviceStorageCreate) -> DeviceStorage:
+    async def create(db: AsyncSession, data: DeviceStorageCreate, user_id: Optional[uuid.UUID] = None) -> DeviceStorage:
         """
         Tạo một bản ghi dung lượng thiết bị mới.
         
         Args:
             db: Database session
             data: Dữ liệu tạo dung lượng thiết bị
+            user_id: ID của người dùng (nếu None thì lưu user_id = null)
             
         Returns:
             Đối tượng DeviceStorage đã tạo
         """
         device_storage = DeviceStorage(
             device_info_id=data.device_info_id,
-            capacity=data.capacity
+            capacity=data.capacity,
+            user_id=user_id
         )
         db.add(device_storage)
         await db.commit()
@@ -35,34 +38,52 @@ class DeviceStorageRepository:
         return device_storage
     
     @staticmethod
-    async def get_by_id(db: AsyncSession, device_storage_id: uuid.UUID) -> Optional[DeviceStorage]:
+    async def get_by_id(db: AsyncSession, device_storage_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> Optional[DeviceStorage]:
         """
         Lấy thông tin dung lượng thiết bị bằng ID.
         
         Args:
             db: Database session
             device_storage_id: ID của dung lượng thiết bị
+            user_id: ID của người dùng (nếu None thì lấy tất cả)
             
         Returns:
             Đối tượng DeviceStorage hoặc None nếu không tìm thấy
         """
-        query = select(DeviceStorage).where(DeviceStorage.id == device_storage_id)
+        if user_id is not None:
+            # Lấy dung lượng theo user_id cụ thể hoặc user_id = null
+            query = select(DeviceStorage).where(
+                DeviceStorage.id == device_storage_id
+            ).where(or_(DeviceStorage.user_id == user_id, DeviceStorage.user_id.is_(None)))
+        else:
+            # Lấy tất cả dung lượng (không filter theo user_id)
+            query = select(DeviceStorage).where(DeviceStorage.id == device_storage_id)
+        
         result = await db.execute(query)
         return result.scalars().first()
     
     @staticmethod
-    async def get_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID) -> List[DeviceStorage]:
+    async def get_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[DeviceStorage]:
         """
         Lấy danh sách dung lượng của một thiết bị.
         
         Args:
             db: Database session
             device_info_id: ID của thiết bị
+            user_id: ID của người dùng (nếu None thì lấy tất cả)
             
         Returns:
             Danh sách các đối tượng DeviceStorage
         """
-        query = select(DeviceStorage).where(DeviceStorage.device_info_id == device_info_id)
+        if user_id is not None:
+            # Lấy dung lượng theo user_id cụ thể hoặc user_id = null
+            query = select(DeviceStorage).where(
+                DeviceStorage.device_info_id == device_info_id
+            ).where(or_(DeviceStorage.user_id == user_id, DeviceStorage.user_id.is_(None)))
+        else:
+            # Lấy tất cả dung lượng (không filter theo user_id)
+            query = select(DeviceStorage).where(DeviceStorage.device_info_id == device_info_id)
+        
         result = await db.execute(query)
         return result.scalars().all()
     

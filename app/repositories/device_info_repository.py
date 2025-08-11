@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from typing import Optional, List
 import uuid
 
@@ -47,21 +47,31 @@ class DeviceInfoRepository:
         return db_device_info
     
     @staticmethod
-    async def get_by_id(db: AsyncSession, device_info_id: uuid.UUID) -> Optional[DeviceInfo]:
+    async def get_by_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> Optional[DeviceInfo]:
         """
         Lấy thông tin máy bằng ID.
         
         Args:
             db: Database session
             device_info_id: ID của thông tin máy
+            user_id: ID của người dùng (nếu None thì lấy thiết bị có user_id = null)
             
         Returns:
             Đối tượng DeviceInfo hoặc None nếu không tìm thấy
         """
-        result = await db.execute(
-            select(DeviceInfo)
-            .where(DeviceInfo.id == device_info_id)
-        )
+        if user_id is not None:
+            # Lấy thiết bị theo user_id cụ thể hoặc user_id = null
+            result = await db.execute(
+                select(DeviceInfo)
+                .where(DeviceInfo.id == device_info_id)
+                .where(or_(DeviceInfo.user_id == user_id, DeviceInfo.user_id.is_(None)))
+            )
+        else:
+            # Lấy tất cả thiết bị (không filter theo user_id)
+            result = await db.execute(
+                select(DeviceInfo)
+                .where(DeviceInfo.id == device_info_id)
+            )
         return result.scalars().first()
     
     @staticmethod
@@ -220,7 +230,6 @@ class DeviceInfoRepository:
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
-        from sqlalchemy import or_
         
         query = select(DeviceInfo).where(or_(DeviceInfo.user_id == None, DeviceInfo.user_id == user_id))
         

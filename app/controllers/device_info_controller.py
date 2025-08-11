@@ -224,7 +224,7 @@ async def get_device_colors(
     Lấy danh sách màu sắc của một thiết bị.
     """
     try:
-        colors = await DeviceInfoService.get_device_colors(db, device_info_id)
+        colors = await DeviceInfoService.get_device_colors(db, device_info_id, current_user)
         return ResponseModel(
             data=colors,
             message="Lấy danh sách màu sắc của thiết bị thành công"
@@ -251,7 +251,7 @@ async def get_device_storages(
     Lấy danh sách dung lượng của một thiết bị.
     """
     try:
-        storages = await DeviceInfoService.get_device_storages(db, device_info_id)
+        storages = await DeviceInfoService.get_device_storages(db, device_info_id, current_user)
         return ResponseModel(
             data=storages,
             message="Lấy danh sách dung lượng của thiết bị thành công"

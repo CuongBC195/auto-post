@@ -24,4 +24,3 @@ class DeviceStorage(Base):
     # Relationships
     device_info = relationship("DeviceInfo", back_populates="device_storages")
     user_devices = relationship("UserDevice", back_populates="device_storage", cascade="all, delete-orphan")
-    user_devices = relationship("UserDevice", back_populates="device_storage")
