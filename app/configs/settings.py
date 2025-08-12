@@ -39,8 +39,12 @@ class Settings(BaseSettings):
     FACEBOOK_APP_SECRET: str
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
-    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/google/callback"
-
+    GOOGLE_REDIRECT_URI: str = ""
+    
+    @property
+    def google_redirect_uri(self) -> str:
+        return f"{self.SERVER_HOST}/api/v1/auth/google/callback"
+    
     # Mail Settings
     MAIL_USERNAME: str
     MAIL_PASSWORD: str
@@ -75,6 +79,9 @@ class Settings(BaseSettings):
     SUPABASE_ANON_KEY: Optional[str] = None
     SUPABASE_STORAGE_BUCKET: str = "media"
     SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
+    
+    # Chatbot API settings
+    CHATBOT_API_BASE_URL: str = "http://192.168.1.161:8010"
     
     class Config:
         env_file = BASE_DIR / ".env"

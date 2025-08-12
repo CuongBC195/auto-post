@@ -12,11 +12,12 @@ from app.repositories.device_storage_repository import DeviceStorageRepository
 from app.repositories.user_device_repository import UserDeviceRepository
 from app.repositories.brand_repository import BrandRepository
 from app.database.database import async_session
+from app.configs.settings import settings
 
 
 logger = logging.getLogger(__name__)
 
-CHATBOT_API_BASE_URL = "http://192.168.1.161:8010"
+CHATBOT_API_BASE_URL = settings.CHATBOT_API_BASE_URL
 
 def parse_battery_condition(condition: str) -> float:
     """

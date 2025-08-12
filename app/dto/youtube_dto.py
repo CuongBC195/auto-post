@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, validator
 from typing import Optional, List
 import uuid
+from app.configs.settings import settings
 
 class YouTubeAuthRequest(BaseModel):
     """
@@ -16,7 +17,7 @@ class YouTubeAuthRequest(BaseModel):
         json_schema_extra = {
             "example": {
                 "user_id": "123e4567-e89b-12d3-a456-426614174000",
-                "redirect_uri": "http://192.168.1.161:8000/api/v1/youtube/oauth/callback"
+                "redirect_uri": "{{SERVER_HOST}}/api/v1/youtube/oauth/callback"
             }
         }
 
