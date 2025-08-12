@@ -145,12 +145,26 @@ class DeviceInfoRepository:
         db: AsyncSession, 
         skip: int = 0, 
         limit: int = 100, 
-        search: Optional[str] = None
+        search: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
         query = select(DeviceInfo)
+        
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
+        # Sắp xếp
+        if sort_by and hasattr(DeviceInfo, sort_by):
+            column = getattr(DeviceInfo, sort_by)
+            if sort_order == "asc":
+                query = query.order_by(column.asc())
+            else:
+                query = query.order_by(column.desc())
+        else:
+            # Mặc định sắp xếp theo thời gian cập nhật mới nhất
+            query = query.order_by(DeviceInfo.updated_at.desc(), DeviceInfo.created_at.desc())
+
         query = query.offset(skip).limit(limit)
         result = await db.execute(query)
         return result.scalars().all()
@@ -175,7 +189,8 @@ class DeviceInfoRepository:
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
-        query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
+        # Sắp xếp theo thời gian cập nhật mới nhất, sau đó theo thời gian tạo
+        query = query.order_by(DeviceInfo.updated_at.desc(), DeviceInfo.created_at.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()
@@ -185,7 +200,9 @@ class DeviceInfoRepository:
         db: AsyncSession, 
         skip: int = 0, 
         limit: int = 100, 
-        search: Optional[str] = None
+        search: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy mặc định (không có user_id).
@@ -203,8 +220,19 @@ class DeviceInfoRepository:
         
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
-            
-        query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
+
+        # Sắp xếp
+        if sort_by and hasattr(DeviceInfo, sort_by):
+            column = getattr(DeviceInfo, sort_by)
+            if sort_order == "asc":
+                query = query.order_by(column.asc())
+            else:
+                query = query.order_by(column.desc())
+        else:
+            # Mặc định sắp xếp theo thời gian cập nhật mới nhất
+            query = query.order_by(DeviceInfo.updated_at.desc())
+
+        query = query.offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()
@@ -215,7 +243,9 @@ class DeviceInfoRepository:
         user_id: uuid.UUID, 
         skip: int = 0, 
         limit: int = 100, 
-        search: Optional[str] = None
+        search: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy mặc định và của người dùng cụ thể.
@@ -235,8 +265,19 @@ class DeviceInfoRepository:
         
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
-        
-        query = query.order_by(DeviceInfo.release_date.desc()).offset(skip).limit(limit)
+
+        # Sắp xếp
+        if sort_by and hasattr(DeviceInfo, sort_by):
+            column = getattr(DeviceInfo, sort_by)
+            if sort_order == "asc":
+                query = query.order_by(column.asc())
+            else:
+                query = query.order_by(column.desc())
+        else:
+            # Mặc định sắp xếp theo thời gian cập nhật mới nhất
+            query = query.order_by(DeviceInfo.updated_at.desc())
+
+        query = query.offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()

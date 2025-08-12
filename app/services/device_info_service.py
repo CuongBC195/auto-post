@@ -140,7 +140,9 @@ class DeviceInfoService:
         skip: int, 
         limit: int, 
         current_user: Optional[User] = None,
-        search: Optional[str] = None
+        search: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
         """
         Lấy danh sách thông tin máy với phân trang và tìm kiếm.
@@ -151,21 +153,22 @@ class DeviceInfoService:
             limit: Số lượng bản ghi tối đa trả về
             current_user: Người dùng hiện tại
             search: Từ khóa tìm kiếm
-            brand: Thương hiệu
+            sort_by: Trường để sắp xếp
+            sort_order: Thứ tự sắp xếp (asc/desc)
             
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
         # Nếu là admin, lấy tất cả thiết bị
         if current_user and current_user.is_admin:
-            return await DeviceInfoRepository.get_all(db, skip, limit, search)
+            return await DeviceInfoRepository.get_all(db, skip, limit, search, sort_by, sort_order)
         
         # Nếu là người dùng thường, chỉ lấy thiết bị mặc định (user_id=None) và thiết bị của họ
         if current_user:
-            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search)
+            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, sort_by, sort_order)
         
         # Nếu không có người dùng, chỉ lấy thiết bị mặc định
-        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search)
+        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search, sort_by, sort_order)
         
     @staticmethod
     async def count_device_infos(

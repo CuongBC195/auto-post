@@ -197,8 +197,8 @@ class ColorRepository:
             search_term = f"%{search}%"
             query = query.where(Color.name.ilike(search_term))
         
-        # Thêm phân trang
-        query = query.order_by(Color.created_at.desc()).offset(skip).limit(limit)
+        # Thêm phân trang - sắp xếp theo thời gian cập nhật mới nhất
+        query = query.order_by(Color.updated_at.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
         return result.scalars().all()

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.database.database import get_db
 from app.dto.subscription_dto import SubscriptionCreate, SubscriptionCreateSimple, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
@@ -146,7 +146,7 @@ async def create_subscription(
         
         # Kiểm tra xem gói hiện tại có hết hạn chưa
         is_expired = False
-        if existing_subscription.end_date and existing_subscription.end_date < datetime.utcnow():
+        if existing_subscription.end_date and existing_subscription.end_date < datetime.now(timezone.utc):
             is_expired = True
         
         # Nếu gói chưa hết hạn và đang hoạt động, kiểm tra giá tiền
@@ -159,7 +159,7 @@ async def create_subscription(
         # Cập nhật gói đăng ký hiện có thay vì tạo mới
         update_data = SubscriptionUpdate(
             subscription_id=data.subscription_id,
-            start_date=datetime.utcnow(),
+            start_date=datetime.now(timezone.utc),
             end_date=None,
             is_active=False  # Đặt là False để chờ xác nhận thanh toán
         )
@@ -170,7 +170,7 @@ async def create_subscription(
     full_data = SubscriptionCreate(
         user_id=current_user.id,
         subscription_id=data.subscription_id,
-        start_date=datetime.utcnow(),
+        start_date=datetime.now(timezone.utc),
         end_date=None,
         is_active=False  # Đặt là False để chờ xác nhận thanh toán
     )

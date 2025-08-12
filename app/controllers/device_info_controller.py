@@ -73,6 +73,8 @@ async def get_all_device_infos(
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
     search: Optional[str] = Query(None, description="Tìm kiếm theo tên model"),
+    sort_by: Optional[str] = Query(None, description="Trường để sắp xếp"),
+    sort_order: Optional[str] = Query("desc", description="Thứ tự sắp xếp (asc hoặc desc)"),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional)
 ):
@@ -80,7 +82,7 @@ async def get_all_device_infos(
     Lấy danh sách thông tin thiết bị với phân trang và tìm kiếm.
     """
     try:
-        device_infos = await DeviceInfoService.get_all_device_infos(db, skip, limit, current_user, search)
+        device_infos = await DeviceInfoService.get_all_device_infos(db, skip, limit, current_user, search, sort_by, sort_order)
         # Đếm tổng số bản ghi để phân trang
         total_count = await DeviceInfoService.count_device_infos(db, current_user, search)
         total_pages = max(1, (total_count + limit - 1) // limit)  # Ceiling division
