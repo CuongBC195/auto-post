@@ -9,6 +9,7 @@ from app.models.user_device import UserDevice
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
 from app.models.device_storage import DeviceStorage
 from app.models.color import Color
+from app.models.device_info import DeviceInfo
 
 
 class UserDeviceRepository:
@@ -154,25 +155,41 @@ class UserDeviceRepository:
         return result.scalars().first()
     
     @staticmethod
-    async def get_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100) -> List[UserDevice]:
-        """
-        Lấy danh sách thiết bị của người dùng bằng user_id.
+    def _apply_filters(query, filters: Optional[dict] = None):
+        if not filters:
+            return query
+
+        if filters.get("brand"):
+            query = query.join(DeviceInfo).where(DeviceInfo.brand.ilike(f"%{filters['brand']}%"))
         
-        Args:
-            db: Database session
-            user_id: ID của người dùng
-            skip: Số lượng bản ghi bỏ qua
-            limit: Số lượng bản ghi tối đa trả về
+        if filters.get("inventory_min") is not None:
+            query = query.where(UserDevice.inventory >= filters["inventory_min"])
+        if filters.get("inventory_max") is not None:
+            query = query.where(UserDevice.inventory <= filters["inventory_max"])
             
-        Returns:
-            Danh sách các đối tượng UserDevice
-        """
-        result = await db.execute(
-            select(UserDevice)
-            .where(UserDevice.user_id == user_id)
-            .offset(skip)
-            .limit(limit)
-        )
+        if filters.get("price_min") is not None:
+            query = query.where(UserDevice.price >= filters["price_min"])
+        if filters.get("price_max") is not None:
+            query = query.where(UserDevice.price <= filters["price_max"])
+            
+        if filters.get("storage_capacity") is not None:
+            # We need to join with DeviceStorage to filter by capacity
+            query = query.join(DeviceStorage).where(DeviceStorage.capacity == filters["storage_capacity"])
+            
+        return query
+
+    @staticmethod
+    async def get_by_user_id(
+        db: AsyncSession, 
+        user_id: uuid.UUID, 
+        skip: int = 0, 
+        limit: int = 100,
+        filters: Optional[dict] = None
+    ) -> List[UserDevice]:
+        query = select(UserDevice).where(UserDevice.user_id == user_id)
+        query = UserDeviceRepository._apply_filters(query, filters)
+        query = query.offset(skip).limit(limit)
+        result = await db.execute(query)
         return result.scalars().all()
     
     @staticmethod
@@ -182,7 +199,8 @@ class UserDeviceRepository:
         skip: int = 0, 
         limit: int = 100,
         sort_by: Optional[str] = None,
-        sort_order: Optional[str] = 'asc'
+        sort_order: Optional[str] = 'asc',
+        filters: Optional[dict] = None
     ) -> List[UserDevice]:
         query = (
             select(UserDevice)
@@ -193,6 +211,8 @@ class UserDeviceRepository:
             )
             .where(UserDevice.user_id == user_id)
         )
+        
+        query = UserDeviceRepository._apply_filters(query, filters)
 
         # Sắp xếp
         if sort_by:
@@ -220,7 +240,7 @@ class UserDeviceRepository:
         query = query.offset(skip).limit(limit)
         
         result = await db.execute(query)
-        return result.scalars().all()
+        return result.scalars().unique().all()
     
     @staticmethod
     async def update(db: AsyncSession, user_device_id: uuid.UUID, data: UserDeviceUpdate) -> Optional[UserDevice]:
@@ -400,7 +420,7 @@ class UserDeviceRepository:
         return result.scalars().first()
     
     @staticmethod
-    async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> int:
+    async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID, filters: Optional[dict] = None) -> int:
         """
         Đếm số lượng thiết bị của người dùng.
         
@@ -411,8 +431,6 @@ class UserDeviceRepository:
         Returns:
             Số lượng thiết bị của người dùng
         """
-        result = await db.execute(
-            select(func.count(UserDevice.id))
-            .where(UserDevice.user_id == user_id)
-        )
-        return result.scalar_one()
+        query = select(func.count(UserDevice.id)).where(UserDevice.user_id == user_id)
+        query = UserDeviceRepository._apply_filters(query, filters)
+        return await db.scalar(query)

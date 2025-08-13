@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from sqlalchemy import Column, String, DateTime, ForeignKey
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, ARRAY
 from sqlalchemy.orm import relationship
 from app.utils.time import get_vn_now
 from app.database.database import Base
@@ -14,6 +14,7 @@ class Service(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, nullable=False, index=True)  # Tên dịch vụ (vd: Thay pin)
+    conditions = Column(ARRAY(String), nullable=True) # Điều kiện
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)

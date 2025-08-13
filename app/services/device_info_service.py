@@ -141,6 +141,7 @@ class DeviceInfoService:
         limit: int, 
         current_user: Optional[User] = None,
         search: Optional[str] = None,
+        brand: Optional[str] = None,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
@@ -153,6 +154,7 @@ class DeviceInfoService:
             limit: Số lượng bản ghi tối đa trả về
             current_user: Người dùng hiện tại
             search: Từ khóa tìm kiếm
+            brand: Tên thương hiệu để lọc
             sort_by: Trường để sắp xếp
             sort_order: Thứ tự sắp xếp (asc/desc)
             
@@ -161,20 +163,21 @@ class DeviceInfoService:
         """
         # Nếu là admin, lấy tất cả thiết bị
         if current_user and current_user.is_admin:
-            return await DeviceInfoRepository.get_all(db, skip, limit, search, sort_by, sort_order)
+            return await DeviceInfoRepository.get_all(db, skip, limit, search, brand, sort_by, sort_order)
         
         # Nếu là người dùng thường, chỉ lấy thiết bị mặc định (user_id=None) và thiết bị của họ
         if current_user:
-            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, sort_by, sort_order)
+            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, brand, sort_by, sort_order)
         
         # Nếu không có người dùng, chỉ lấy thiết bị mặc định
-        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search, sort_by, sort_order)
+        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand, sort_by, sort_order)
         
     @staticmethod
     async def count_device_infos(
         db: AsyncSession, 
         current_user: Optional[User] = None,
-        search: Optional[str] = None
+        search: Optional[str] = None,
+        brand: Optional[str] = None
     ) -> int:
         """
         Đếm tổng số thông tin máy.
@@ -190,14 +193,21 @@ class DeviceInfoService:
         """
         # Nếu là admin, đếm tất cả thiết bị
         if current_user and current_user.is_admin:
-            return await DeviceInfoRepository.count_all(db, search)
+            return await DeviceInfoRepository.count_all(db, search, brand)
         
         # Nếu là người dùng thường, chỉ đếm thiết bị mặc định (user_id=None) và thiết bị của họ
         if current_user:
-            return await DeviceInfoRepository.count_all_for_user(db, current_user.id, search)
+            return await DeviceInfoRepository.count_for_user(db, current_user.id, search, brand)
         
         # Nếu không có người dùng, chỉ đếm thiết bị mặc định
-        return await DeviceInfoRepository.count_default_devices(db, search)
+        return await DeviceInfoRepository.count_default_devices(db, search, brand)
+    
+    @staticmethod
+    async def get_all_brands(db: AsyncSession) -> List[str]:
+        """
+        Lấy danh sách tất cả các thương hiệu duy nhất.
+        """
+        return await DeviceInfoRepository.get_distinct_brands(db)
     
     @staticmethod
     async def get_device_infos_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:
@@ -218,7 +228,7 @@ class DeviceInfoService:
         return await DeviceInfoRepository.get_by_user_id(db, user_id, skip, limit, search, brand)
     
     @staticmethod
-    async def add_color_to_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID, current_user) -> bool:
+    async def add_color_to_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID, current_user: User) -> bool:
         """
         Thêm một màu sắc cho thiết bị.
         
