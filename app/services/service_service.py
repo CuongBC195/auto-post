@@ -15,6 +15,7 @@ class ServiceService:
         
         service_to_create = Service(
             name=data.name,
+            conditions=data.conditions,
             user_id=user_id
         )
 
@@ -29,10 +30,17 @@ class ServiceService:
 
     @staticmethod
     async def update_service(db: AsyncSession, service_id: uuid.UUID, data: ServiceUpdate) -> Service:
-        updated_service = await ServiceRepository.update(db, service_id, data)
-        if not updated_service:
+        db_service = await ServiceRepository.get_by_id(db, service_id)
+        if not db_service:
             raise Exception("Không tìm thấy dịch vụ để cập nhật")
-        return updated_service
+        
+        update_data = data.model_dump(exclude_unset=True)
+        for key, value in update_data.items():
+            setattr(db_service, key, value)
+            
+        await db.commit()
+        await db.refresh(db_service)
+        return db_service
 
     @staticmethod
     async def delete_service(db: AsyncSession, service_id: uuid.UUID) -> bool:

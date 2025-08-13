@@ -106,7 +106,8 @@ class UserDeviceService:
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = 'asc',
         skip: int = 0,
-        limit: int = 100
+        limit: int = 100,
+        filters: Optional[dict] = None
     ) -> List[UserDevice]:
         """
         Lấy danh sách thiết bị của một người dùng.
@@ -119,30 +120,32 @@ class UserDeviceService:
             sort_order: Thứ tự sắp xếp ('asc' hoặc 'desc')
             skip: Số lượng bản ghi bỏ qua
             limit: Số lượng bản ghi tối đa trả về
+            filters: Bộ lọc
             
         Returns:
             Danh sách các đối tượng UserDevice
         """
         if with_details:
             return await UserDeviceRepository.get_by_user_id_with_details(
-                db, user_id, skip=skip, limit=limit, sort_by=sort_by, sort_order=sort_order
+                db, user_id, skip=skip, limit=limit, sort_by=sort_by, sort_order=sort_order, filters=filters
             )
         else:
-            return await UserDeviceRepository.get_by_user_id(db, user_id, skip=skip, limit=limit)
+            return await UserDeviceRepository.get_by_user_id(db, user_id, skip=skip, limit=limit, filters=filters)
     
     @staticmethod
-    async def count_user_devices(db: AsyncSession, user_id: uuid.UUID) -> int:
+    async def count_user_devices(db: AsyncSession, user_id: uuid.UUID, filters: Optional[dict] = None) -> int:
         """
         Đếm số lượng thiết bị của một người dùng.
         
         Args:
             db: Database session
             user_id: ID của người dùng
+            filters: Bộ lọc
             
         Returns:
             Số lượng thiết bị của người dùng
         """
-        return await UserDeviceRepository.count_by_user_id(db, user_id)
+        return await UserDeviceRepository.count_by_user_id(db, user_id, filters=filters)
     
     @staticmethod
     async def update_user_device(db: AsyncSession, device_id: uuid.UUID, data: UserDeviceUpdate, current_user: User, background_tasks: BackgroundTasks) -> UserDevice:

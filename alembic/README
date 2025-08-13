@@ -1,1 +1,2 @@
 Generic single-database configuration.
+//lenh tao: alembic revision --autogenerate -m "Add note to brand and conditions to service"

@@ -149,22 +149,46 @@ async def get_my_devices(
     sort_by: Optional[str] = Query(None, description="Tên trường để sắp xếp"),
     sort_order: Optional[str] = Query('asc', description="Thứ tự sắp xếp ('asc' hoặc 'desc')"),
     skip: int = Query(0, ge=0, description="Số lượng bản ghi bỏ qua"),
-    limit: int = Query(10, ge=1, le=100, description="Số lượng bản ghi tối đa trả về")
+    limit: int = Query(10, ge=1, le=100, description="Số lượng bản ghi tối đa trả về"),
+    brand: Optional[str] = Query(None, description="Lọc theo tên hãng sản xuất"),
+    inventory_min: Optional[int] = Query(None, description="Tồn kho tối thiểu"),
+    inventory_max: Optional[int] = Query(None, description="Tồn kho tối đa"),
+    price_min: Optional[float] = Query(None, description="Giá tối thiểu"),
+    price_max: Optional[float] = Query(None, description="Giá tối đa"),
+    storage_capacity: Optional[int] = Query(None, description="Lọc theo dung lượng bộ nhớ (GB)")
 ):
     """
-    Lấy danh sách thiết bị của người dùng hiện tại với đầy đủ chi tiết và phân trang.
+    Lấy danh sách thiết bị của người dùng hiện tại với bộ lọc, chi tiết và phân trang.
     """
+    filters = {
+        "brand": brand,
+        "inventory_min": inventory_min,
+        "inventory_max": inventory_max,
+        "price_min": price_min,
+        "price_max": price_max,
+        "storage_capacity": storage_capacity
+    }
+    # Loại bỏ các giá trị None khỏi bộ lọc
+    active_filters = {k: v for k, v in filters.items() if v is not None}
+
     try:
-        # Lấy tổng số thiết bị của người dùng
-        total_devices = await UserDeviceService.count_user_devices(db, current_user.id)
+        # Lấy tổng số thiết bị của người dùng với bộ lọc
+        total_devices = await UserDeviceService.count_user_devices(db, current_user.id, filters=active_filters)
         
-        # Lấy danh sách thiết bị với phân trang
+        # Lấy danh sách thiết bị với phân trang và bộ lọc
         user_devices = await UserDeviceService.get_user_devices_by_user_id(
-            db, current_user.id, with_details=True, sort_by=sort_by, sort_order=sort_order, skip=skip, limit=limit
+            db, 
+            current_user.id, 
+            with_details=True, 
+            sort_by=sort_by, 
+            sort_order=sort_order, 
+            skip=skip, 
+            limit=limit,
+            filters=active_filters
         )
         
         # Tính toán thông tin phân trang
-        total_pages = (total_devices + limit - 1) // limit  # Làm tròn lên
+        total_pages = (total_devices + limit - 1) // limit if limit > 0 else 0
         
         return ResponseModel.success(
             data=user_devices,

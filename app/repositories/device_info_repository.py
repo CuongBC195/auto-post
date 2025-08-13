@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func, distinct
 from typing import Optional, List
 import uuid
 
@@ -146,6 +146,7 @@ class DeviceInfoRepository:
         skip: int = 0, 
         limit: int = 100, 
         search: Optional[str] = None,
+        brand: Optional[str] = None,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
@@ -154,6 +155,9 @@ class DeviceInfoRepository:
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         
+        if brand:
+            query = query.where(DeviceInfo.brand == brand)
+            
         # Sắp xếp
         if sort_by and hasattr(DeviceInfo, sort_by):
             column = getattr(DeviceInfo, sort_by)
@@ -201,6 +205,7 @@ class DeviceInfoRepository:
         skip: int = 0, 
         limit: int = 100, 
         search: Optional[str] = None,
+        brand: Optional[str] = None,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
@@ -220,6 +225,9 @@ class DeviceInfoRepository:
         
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
+            
+        if brand:
+            query = query.where(DeviceInfo.brand == brand)
 
         # Sắp xếp
         if sort_by and hasattr(DeviceInfo, sort_by):
@@ -244,6 +252,7 @@ class DeviceInfoRepository:
         skip: int = 0, 
         limit: int = 100, 
         search: Optional[str] = None,
+        brand: Optional[str] = None,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = "desc"
     ) -> List[DeviceInfo]:
@@ -265,6 +274,9 @@ class DeviceInfoRepository:
         
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
+            
+        if brand:
+            query = query.where(DeviceInfo.brand == brand)
 
         # Sắp xếp
         if sort_by and hasattr(DeviceInfo, sort_by):
@@ -283,7 +295,7 @@ class DeviceInfoRepository:
         return result.scalars().all()
         
     @staticmethod
-    async def count_all(db: AsyncSession, search: Optional[str] = None) -> int:
+    async def count_all(db: AsyncSession, search: Optional[str] = None, brand: Optional[str] = None) -> int:
         """
         Đếm tổng số thông tin máy.
         
@@ -294,12 +306,12 @@ class DeviceInfoRepository:
         Returns:
             Tổng số bản ghi
         """
-        from sqlalchemy import func
-        
         query = select(func.count(DeviceInfo.id))
         
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
+        if brand:
+            query = query.where(DeviceInfo.brand == brand)
         
         result = await db.execute(query)
         return result.scalar_one()
@@ -328,7 +340,7 @@ class DeviceInfoRepository:
         return result.scalar_one()
     
     @staticmethod
-    async def count_default_devices(db: AsyncSession, search: Optional[str] = None) -> int:
+    async def count_default_devices(db: AsyncSession, search: Optional[str] = None, brand: Optional[str] = None) -> int:
         """
         Đếm tổng số thông tin máy mặc định (không có user_id).
         
@@ -339,35 +351,29 @@ class DeviceInfoRepository:
         Returns:
             Tổng số bản ghi
         """
-        from sqlalchemy import func
-        
-        query = select(func.count(DeviceInfo.id)).select_from(DeviceInfo).where(DeviceInfo.user_id == None)
-        
+        query = select(func.count(DeviceInfo.id)).where(DeviceInfo.user_id == None)
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
-        
-        result = await db.execute(query)
-        return result.scalar_one()
+        if brand:
+            query = query.where(DeviceInfo.brand == brand)
+        return await db.scalar(query)
     
     @staticmethod
-    async def count_all_for_user(db: AsyncSession, user_id: uuid.UUID, search: Optional[str] = None) -> int:
+    async def count_for_user(db: AsyncSession, user_id: uuid.UUID, search: Optional[str] = None, brand: Optional[str] = None) -> int:
         """
-        Đếm tổng số thông tin máy mặc định và của người dùng cụ thể.
-        
-        Args:
-            db: Database session
-            user_id: ID của người dùng
-            search: Từ khóa tìm kiếm
-            
-        Returns:
-            Tổng số bản ghi
+        Đếm tổng số thông tin máy của một người dùng (bao gồm cả thiết bị mặc định).
         """
-        from sqlalchemy import func, or_
-        
-        query = select(func.count(DeviceInfo.id)).select_from(DeviceInfo).where(or_(DeviceInfo.user_id == None, DeviceInfo.user_id == user_id))
-        
+        query = select(func.count(DeviceInfo.id)).where(
+            or_(DeviceInfo.user_id == user_id, DeviceInfo.user_id == None)
+        )
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
-        
+        if brand:
+            query = query.where(DeviceInfo.brand == brand)
+        return await db.scalar(query)
+
+    @staticmethod
+    async def get_distinct_brands(db: AsyncSession) -> List[str]:
+        query = select(distinct(DeviceInfo.brand)).order_by(DeviceInfo.brand)
         result = await db.execute(query)
-        return result.scalar_one()
+        return result.scalars().all()

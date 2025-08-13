@@ -16,6 +16,7 @@ class BrandService:
         brand = Brand(
             name=data.name,
             warranty=data.warranty,
+            note=data.note,
             service_id=data.service_id,
             device_brand_id=data.device_brand_id,
             device_type=data.device_type,

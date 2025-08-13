@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from sqlalchemy import Column, String, DateTime, ForeignKey, Integer
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, ARRAY
 from sqlalchemy.orm import relationship
 from app.database.database import Base
 from app.utils.time import get_vn_now
@@ -16,6 +16,7 @@ class Brand(Base):
     service_code = Column(String, nullable=False, unique=True, index=True) # Mã dịch vụ
     name = Column(String, nullable=False, index=True)  # Tên thương hiệu (vd: Pisen, Pin Zin)
     warranty = Column(String, nullable=False)  # Bảo hành (vd: 12 tháng, 24 tháng)
+    note = Column(String, nullable=True) # Ghi chú
     service_id = Column(UUID(as_uuid=True), ForeignKey("services.id"), nullable=False)
     device_brand_id = Column(UUID(as_uuid=True), ForeignKey("device_brands.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=get_vn_now)

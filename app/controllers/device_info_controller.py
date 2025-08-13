@@ -46,6 +46,26 @@ async def create_device_info(
         )
 
 
+@router.get("/brands", response_model=ResponseModel[List[str]])
+async def get_distinct_brands(
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Lấy danh sách các thương hiệu duy nhất.
+    """
+    try:
+        brands = await DeviceInfoService.get_all_brands(db)
+        return ResponseModel.success(
+            data=brands,
+            message="Lấy danh sách thương hiệu thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
 @router.get("/{device_info_id}", response_model=ResponseModel[DeviceInfoRead])
 async def get_device_info(
     device_info_id: uuid.UUID,
@@ -73,6 +93,7 @@ async def get_all_device_infos(
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
     search: Optional[str] = Query(None, description="Tìm kiếm theo tên model"),
+    brand: Optional[str] = Query(None, description="Lọc theo tên thương hiệu"),
     sort_by: Optional[str] = Query(None, description="Trường để sắp xếp"),
     sort_order: Optional[str] = Query("desc", description="Thứ tự sắp xếp (asc hoặc desc)"),
     db: AsyncSession = Depends(get_db),
@@ -82,9 +103,9 @@ async def get_all_device_infos(
     Lấy danh sách thông tin thiết bị với phân trang và tìm kiếm.
     """
     try:
-        device_infos = await DeviceInfoService.get_all_device_infos(db, skip, limit, current_user, search, sort_by, sort_order)
+        device_infos = await DeviceInfoService.get_all_device_infos(db, skip, limit, current_user, search, brand, sort_by, sort_order)
         # Đếm tổng số bản ghi để phân trang
-        total_count = await DeviceInfoService.count_device_infos(db, current_user, search)
+        total_count = await DeviceInfoService.count_device_infos(db, current_user, search, brand)
         total_pages = max(1, (total_count + limit - 1) // limit)  # Ceiling division
         
         return ResponseModel.success(
