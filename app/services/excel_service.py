@@ -13,6 +13,7 @@ from app.repositories.brand_repository import BrandRepository
 from app.dto.user_device_dto import UserDeviceDetailRead
 from app.dto.excel_dto import ImportResult
 from app.dto.brand_dto import BrandCreate, BrandUpdate, BrandRead
+from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate
 from app.repositories.device_info_repository import DeviceInfoRepository
 from app.repositories.color_repository import ColorRepository
 from app.repositories.device_storage_repository import DeviceStorageRepository
@@ -30,6 +31,7 @@ from app.repositories.category_repository import CategoryRepository
 from app.repositories.property_repository import PropertyRepository
 from datetime import datetime
 import pytz
+import re
 
 
 def safe_str(val):
@@ -65,6 +67,158 @@ class ExcelService:
     """
     Service xử lý các thao tác liên quan đến import/export Excel.
     """
+
+    @staticmethod
+    async def export_device_info_template() -> bytes:
+        """
+        Tạo và trả về một file Excel mẫu để import thông tin thiết bị.
+        """
+        data = {
+            'model': ['iPhone 15 Pro Max'],
+            'ra_mat': ['2023-09-22'],
+            'man_hinh': ['6.7" Super Retina XDR OLED'],
+            'chip_/_ram': ['Apple A17 Pro, 8GB RAM'],
+            'camera_sau___truoc': ['Chính 48 MP & Phụ 12 MP, 12 MP'],
+            'pin_(mah)': ['4422 mAh, 20W'],
+            'ket_noi_/_hđh': ['5G, iOS 17'],
+            'mau_sac_tieng_anh': ['Natural Titanium, Blue Titanium, White Titanium, Black Titanium'],
+            'kich_thuoc_/_trong_luong': ['Dài 159.9 mm - Ngang 76.7 mm - Dày 8.25 mm - Nặng 221 g'],
+            'bao_hanh': ['12 tháng'],
+            'brand': ['Apple'],
+            'dung_luong': ['256GB/512GB/1TB'],
+            'mau_sac': ['Titan Tự nhiên, Titan Xanh, Titan Trắng, Titan Đen']
+        }
+        df = pd.DataFrame(data)
+        output = io.BytesIO()
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="DeviceInfo Import", index=False)
+            workbook = writer.book
+            worksheet = writer.sheets["DeviceInfo Import"]
+            header_format = workbook.add_format({'bold': True, 'font_size': 12, 'bg_color': '#D9EAD3', 'border': 1})
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
+                worksheet.set_column(col_num, col_num, len(value) + 10)
+        output.seek(0)
+        return output.getvalue()
+
+    @staticmethod
+    async def import_device_infos(db: AsyncSession, file_content: bytes, current_user: "User") -> ImportResult:
+        df = pd.read_excel(io.BytesIO(file_content))
+        
+        # Chuẩn hóa tên cột
+        original_columns = df.columns
+        df.columns = [
+            str(col).strip().lower()
+            .replace(" ", "_")
+            .replace("→", "_")
+            .replace("/", "_")
+            .replace("(", "")
+            .replace(")", "")
+            for col in df.columns
+        ]
+        column_map = dict(zip(original_columns, df.columns))
+
+        total = len(df)
+        success = error = updated_count = created_count = 0
+        errors = []
+
+        user_id_for_import = None if current_user.is_admin else current_user.id
+
+        for index, row in df.iterrows():
+            model_name = safe_str(row.get("model"))
+            if not model_name:
+                continue
+
+            try:
+                # Kiểm tra xem thiết bị đã tồn tại (của người dùng hoặc mặc định) chưa
+                existing_device = await DeviceInfoRepository.get_by_model(db, model_name)
+                
+                battery_raw = row.get("pin_mah")
+                battery_value = str(battery_raw).replace(" ", "") if pd.notna(battery_raw) else None
+
+                device_data = {
+                    'model': model_name,
+                    'release_date': safe_str(row.get("ra_mat")),
+                    'screen': safe_str(row.get("man_hinh")),
+                    'chip_ram': safe_str(row.get("chip___ram")),
+                    'camera': safe_str(row.get("camera_sau___truoc")),
+                    'battery': battery_value,
+                    'connectivity_os': safe_str(row.get("ket_noi___hđh")),
+                    'color_english': safe_str(row.get("mau_sac_tieng_anh")),
+                    'dimensions_weight': safe_str(row.get("kich_thuoc___trong_luong")),
+                    'warranty': safe_str(row.get("bao_hanh")),
+                    'brand': safe_str(row.get("brand")),
+                    'user_id': user_id_for_import
+                }
+
+                if existing_device:
+                    # Logic import sẽ chỉ cho phép admin cập nhật thiết bị của hệ thống (user_id = null)
+                    # User thường chỉ cập nhật được thiết bị của mình
+                    can_update = False
+                    if current_user.is_admin:
+                        can_update = True # Admin có thể cập nhật mọi thứ
+                    elif existing_device.user_id == current_user.id:
+                        can_update = True
+                    else:
+                        errors.append(f"Dòng {index + 2}: Bạn không có quyền cập nhật model '{model_name}'.")
+                        error += 1
+                        continue
+
+                    # Cập nhật thiết bị
+                    update_data = DeviceInfoUpdate(**{k: v for k, v in device_data.items() if v is not None})
+                    device = await DeviceInfoRepository.update(db, existing_device.id, update_data)
+                    updated_count += 1
+                else:
+                    # Tạo mới thiết bị
+                    create_data = DeviceInfoCreate(**device_data)
+                    device = await DeviceInfoRepository.create(db, create_data)
+                    created_count += 1
+                
+                # Xử lý dung lượng
+                storage_raw = row.get("dung_luong")
+                if pd.notna(storage_raw):
+                    capacities = [cap.strip().upper() for cap in str(storage_raw).replace('-', '/').split('/')]
+                    for cap_str in capacities:
+                        if not cap_str: continue
+                        try:
+                            capacity_gb = int(re.sub(r'[^0-9]', '', cap_str))
+                            if 'TB' in cap_str: capacity_gb *= 1024
+                            
+                            existing_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device.id, capacity_gb)
+                            if not existing_storage:
+                                await DeviceStorageRepository.create(db, {'device_info_id': device.id, 'capacity': capacity_gb, 'user_id': user_id_for_import})
+                        except ValueError:
+                            errors.append(f"Dòng {index + 2}: Giá trị dung lượng không hợp lệ '{cap_str}' cho model '{model_name}'")
+
+                # Xử lý màu sắc
+                colors_raw = row.get("mau_sac")
+                if pd.notna(colors_raw):
+                    color_names = [c.strip() for c in str(colors_raw).split(',')]
+                    for color_name in color_names:
+                        if not color_name: continue
+                        color_obj = await ColorRepository.get_by_name(db, color_name, user_id_for_import)
+                        if not color_obj:
+                            color_obj = await ColorRepository.create(db, {'name': color_name, 'user_id': user_id_for_import})
+                        
+                        existing_link = await ColorRepository.get_device_color_link(db, device.id, color_obj.id)
+                        if not existing_link:
+                            await ColorRepository.create_device_color_link(db, {'device_info_id': device.id, 'color_id': color_obj.id, 'user_id': user_id_for_import})
+                
+                success += 1
+
+            except Exception as e:
+                error += 1
+                errors.append(f"Dòng {index + 2}: Lỗi khi xử lý model '{model_name}': {str(e)}")
+                logging.error(traceback.format_exc())
+
+        return ImportResult(
+            total=total,
+            success=success,
+            error=error,
+            errors=errors,
+            updated_count=updated_count,
+            created_count=created_count
+        )
 
     @staticmethod
     async def import_user_devices(db: AsyncSession, file_content: bytes, user_id: uuid.UUID, background_tasks: BackgroundTasks) -> ImportResult:

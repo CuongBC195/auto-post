@@ -1,12 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List
 import uuid
+import io
 
 from app.database.database import get_db
 from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate, DeviceInfoRead
 from app.services.device_info_service import DeviceInfoService
+from app.services.excel_service import ExcelService
 from app.dto.response import ResponseModel
+from app.dto.excel_dto import ImportResult
 from app.dto.color_dto import ColorRead
 from app.dto.device_storage_dto import DeviceStorageResponse
 from app.middlewares.auth_middleware import get_current_user, get_current_user_optional
@@ -26,13 +30,6 @@ async def create_device_info(
     """
     Tạo thông tin thiết bị mới.
     """
-    # # Chỉ admin mới có quyền tạo thông tin thiết bị
-    # if not current_user.is_admin:
-    #     raise HTTPException(
-    #         status_code=status.HTTP_403_FORBIDDEN,
-    #         detail="Không có quyền thực hiện hành động này"
-    #     )
-    
     try:
         device_info = await DeviceInfoService.create_device_info(db, data, current_user)
         return ResponseModel.success(
@@ -64,6 +61,47 @@ async def get_distinct_brands(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+@router.post("/import", summary="Import thông tin thiết bị từ Excel", response_model=ResponseModel[ImportResult])
+async def import_device_infos_from_excel(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Import thông tin thiết bị, bao gồm dung lượng và màu sắc, từ một file Excel.
+    - Cập nhật thiết bị nếu model đã tồn tại và thuộc về người dùng.
+    - Tạo mới nếu model chưa tồn tại.
+    - Báo lỗi nếu model thuộc về hệ thống (không có user_id).
+    """
+    if not file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(status_code=400, detail="Định dạng file không hợp lệ, chỉ chấp nhận .xlsx và .xls")
+    
+    content = await file.read()
+    try:
+        result = await ExcelService.import_device_infos(db, content, current_user)
+        return ResponseModel.success(
+            data=result,
+            message="Import file Excel hoàn tất."
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Lỗi khi import file: {str(e)}")
+
+
+@router.get("/export-template", summary="Export file Excel mẫu cho thông tin thiết bị")
+async def export_device_info_template():
+    """
+    Tải về một file Excel mẫu với các cột cần thiết để import thông tin thiết bị.
+    """
+    try:
+        file_content = await ExcelService.export_device_info_template()
+        return StreamingResponse(
+            io.BytesIO(file_content),
+            media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            headers={"Content-Disposition": "attachment; filename=mau_import_thiet_bi.xlsx"}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Không thể xuất file mẫu: {str(e)}")
 
 
 @router.get("/{device_info_id}", response_model=ResponseModel[DeviceInfoRead])
@@ -153,7 +191,6 @@ async def delete_device_info(
     """
     Xóa thông tin thiết bị.
     """
-    # Chỉ admin mới có quyền xóa thông tin thiết bị
     try:
         result = await DeviceInfoService.delete_device_info(db, device_info_id, current_user)
         if not result:

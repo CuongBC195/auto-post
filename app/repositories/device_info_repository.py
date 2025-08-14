@@ -25,19 +25,7 @@ class DeviceInfoRepository:
             Đối tượng DeviceInfo đã tạo
         """
         # Tạo đối tượng DeviceInfo
-        db_device_info = DeviceInfo(
-            model=data.model,
-            brand=data.brand,
-            release_date=data.release_date,
-            screen=data.screen,
-            chip_ram=data.chip_ram,
-            camera=data.camera,
-            battery=data.battery,
-            connectivity_os=data.connectivity_os,
-            color_english=data.color_english,
-            dimensions_weight=data.dimensions_weight,
-            warranty=data.warranty
-        )
+        db_device_info = DeviceInfo(**data.dict())
         
         # Lưu vào database
         db.add(db_device_info)
@@ -86,7 +74,20 @@ class DeviceInfoRepository:
         Returns:
             Đối tượng DeviceInfo hoặc None nếu không tìm thấy
         """
-        result = await db.execute(select(DeviceInfo).where(DeviceInfo.model == model))
+        query = select(DeviceInfo).where(DeviceInfo.model == model)
+        result = await db.execute(query)
+        return result.scalars().first()
+    
+    @staticmethod
+    async def get_by_model_and_user(db: AsyncSession, model: str, user_id: uuid.UUID) -> Optional[DeviceInfo]:
+        """
+        Lấy thông tin máy bằng tên model và user_id.
+        """
+        query = select(DeviceInfo).where(
+            DeviceInfo.model == model,
+            or_(DeviceInfo.user_id == user_id, DeviceInfo.user_id.is_(None))
+        )
+        result = await db.execute(query)
         return result.scalars().first()
     
     @staticmethod
