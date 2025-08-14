@@ -1,7 +1,7 @@
 from fastapi import HTTPException, status, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from datetime import datetime
-from typing import List, Optional, Dict
+from datetime import datetime, timedelta
+from typing import List, Optional, Dict, Any
 from zoneinfo import ZoneInfo
 import json
 import traceback
@@ -25,6 +25,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.future import select
 from app.models.platform_post import PlatformPost
 from app.models.social_account import SocialAccount
+
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 
 class ScheduledPostService:
@@ -189,8 +193,8 @@ class ScheduledPostService:
                 "file_type": file_type,
                 "url": uploaded_urls,
                 "size_bytes": new_files_total_size,
-                "uploaded_at": datetime.utcnow(),
-                "updated_at": datetime.utcnow(),
+                "uploaded_at": now_vn_naive(),
+                "updated_at": now_vn_naive(),
                 "prompt_for_content": prompt,
                 "brand_name": brand_name,
                 "posting_purpose": posting_purpose

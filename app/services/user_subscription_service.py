@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.orm import selectinload
 
 from app.dto.subscription_dto import SubscriptionCreate, SubscriptionUpdate
@@ -71,7 +71,7 @@ class UserSubscriptionService:
             raise BadRequestException("Gói đăng ký đã được kích hoạt.")
         
         subscription.is_active = True
-        subscription.updated_at = datetime.utcnow()
+        subscription.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await db.commit()
         await db.refresh(subscription)
         return subscription
@@ -98,7 +98,7 @@ class UserSubscriptionService:
             return False
         
         # Kiểm tra ngày hết hạn
-        if subscription.end_date and subscription.end_date < datetime.utcnow():
+        if subscription.end_date and subscription.end_date.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
             # Tự động cập nhật trạng thái nếu đã hết hạn
             subscription.is_active = False
             await db.commit()

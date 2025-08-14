@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, Dict, Any
+from zoneinfo import ZoneInfo
 
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
@@ -27,6 +28,10 @@ from sqlalchemy.exc import NoResultFound
 # Sử dụng hàm _extract_urls đã khai báo trong InstagramService để tái sử dụng logic tách URL JSON/list
 from app.services.instagram_acc_service import InstagramService
 from app.models.platform_post_media_asset import platform_post_media_asset
+
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 
 class FacebookService:
@@ -203,7 +208,7 @@ class FacebookService:
             existing_account.is_active = True
             if thumbnail:
                 existing_account.thumbnail = thumbnail
-            existing_account.updated_at = datetime.utcnow()
+            existing_account.updated_at = now_vn_naive()
             await db.commit()
             await db.refresh(existing_account)
             return existing_account
@@ -669,7 +674,7 @@ class FacebookService:
             platform_post.platform_specific_data = platform_post.platform_specific_data or {}
             platform_post.platform_specific_data["error"] = str(e)
             platform_post.published_at = None
-            platform_post.updated_at = datetime.utcnow()
+            platform_post.updated_at = now_vn_naive()
             await db.commit()
             await db.refresh(platform_post)
             raise BadRequestException(f"Đăng bài lên Facebook thất bại: {str(e)}")
@@ -682,8 +687,8 @@ class FacebookService:
         platform_post.post_url = post_url
         platform_post.platform_specific_data = platform_post.platform_specific_data or {}
         platform_post.platform_specific_data["fb_type"] = fb_post_type
-        platform_post.published_at = datetime.utcnow()
-        platform_post.updated_at = datetime.utcnow()
+        platform_post.published_at = now_vn_naive()
+        platform_post.updated_at = now_vn_naive()
         await db.commit()
         await db.refresh(platform_post)
         return {
@@ -905,7 +910,7 @@ class FacebookService:
             existing_account.access_token = encrypted_token
             existing_account.account_name = account_name
             existing_account.is_active = True
-            existing_account.updated_at = datetime.utcnow()
+            existing_account.updated_at = now_vn_naive()
             if thumbnail:
                 existing_account.thumbnail = thumbnail
             await db.commit()

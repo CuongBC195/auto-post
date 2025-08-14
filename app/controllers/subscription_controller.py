@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from app.database.database import get_db
 from app.dto.subscription_dto import SubscriptionCreate, SubscriptionCreateSimple, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
@@ -146,7 +146,7 @@ async def create_subscription(
         
         # Kiểm tra xem gói hiện tại có hết hạn chưa
         is_expired = False
-        if existing_subscription.end_date and existing_subscription.end_date < datetime.now(timezone.utc):
+        if existing_subscription.end_date and existing_subscription.end_date.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
             is_expired = True
         
         # Nếu gói chưa hết hạn và đang hoạt động, kiểm tra giá tiền
@@ -157,21 +157,29 @@ async def create_subscription(
             )
         
         # Cập nhật gói đăng ký hiện có thay vì tạo mới
+        # Tính toán end_date dựa trên duration_days của gói mới
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None)
+        end_date = start_date + timedelta(days=new_subscription_plan.duration_days)
+        
         update_data = SubscriptionUpdate(
             subscription_id=data.subscription_id,
-            start_date=datetime.now(timezone.utc),
-            end_date=None,
+            start_date=start_date,
+            end_date=end_date,
             is_active=False  # Đặt là False để chờ xác nhận thanh toán
         )
         
         return await UserSubscriptionService.update_subscription(db, existing_subscription.id, update_data)
     
     # Nếu người dùng chưa có gói đăng ký, tạo mới
+    # Tính toán end_date dựa trên duration_days của gói
+    start_date = datetime.now(timezone.utc).replace(tzinfo=None)
+    end_date = start_date + timedelta(days=new_subscription_plan.duration_days)
+    
     full_data = SubscriptionCreate(
         user_id=current_user.id,
         subscription_id=data.subscription_id,
-        start_date=datetime.now(timezone.utc),
-        end_date=None,
+        start_date=start_date,
+        end_date=end_date,
         is_active=False  # Đặt là False để chờ xác nhận thanh toán
     )
 

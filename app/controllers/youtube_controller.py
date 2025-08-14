@@ -4,7 +4,8 @@ from typing import List, Optional
 import uuid
 import os
 import tempfile
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from app.database.database import get_db
 from app.services.youtube_acc_service import YouTubeService
 from app.exceptions.api_exceptions import BadRequestException, UnauthorizedException, NotFoundException
@@ -381,7 +382,7 @@ async def youtube_service_health():
         data={
             "service": "youtube",
             "status": "healthy",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": now_vn_naive().isoformat(),
             "features": [
                 "oauth_authentication",
                 "video_upload",

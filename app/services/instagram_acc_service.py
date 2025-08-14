@@ -17,8 +17,13 @@ from app.exceptions.api_exceptions import BadRequestException
 from sqlalchemy.orm import selectinload
 from typing import List
 from sqlalchemy import join
+from zoneinfo import ZoneInfo
 
 INSTAGRAM_GRAPH_API_URL = "https://graph.facebook.com/v23.0"
+
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 class InstagramService:
     @staticmethod
@@ -218,8 +223,8 @@ class InstagramService:
                 if permalink:
                     psd["permalink"] = permalink
                 platform_post.platform_specific_data = psd
-                platform_post.published_at = datetime.utcnow() if status_code == "FINISHED" else None
-                platform_post.updated_at = datetime.utcnow()
+                platform_post.published_at = now_vn_naive() if status_code == "FINISHED" else None
+                platform_post.updated_at = now_vn_naive()
 
                 await db.commit()
                 await db.refresh(platform_post)
@@ -243,7 +248,7 @@ class InstagramService:
                 psd.update({"error": str(e), "error_response": error_text})
                 platform_post.status = "failed"
                 platform_post.platform_specific_data = psd
-                platform_post.updated_at = datetime.utcnow()
+                platform_post.updated_at = now_vn_naive()
                 await db.commit()
                 await db.refresh(platform_post)
 

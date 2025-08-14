@@ -1,7 +1,7 @@
 import uuid
 import secrets
 import httpx
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -146,7 +146,7 @@ class YouTubeService(ISocialAccountService):
                 encrypted_refresh_token = token_encryption.encrypt(token_info['refresh_token'])
             
             # Tính thời gian hết hạn token
-            expires_at = datetime.utcnow() + timedelta(seconds=token_info.get('expires_in', 3600))
+            expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=token_info.get('expires_in', 3600))
             
             if existing_account:
                 # Cập nhật token và thông tin nếu tài khoản đã tồn tại
@@ -159,7 +159,7 @@ class YouTubeService(ISocialAccountService):
                 setattr(existing_account, 'token_expires_at', expires_at)
                 setattr(existing_account, 'account_name', channel_info['channel_name'])
                 setattr(existing_account, 'is_active', True)
-                setattr(existing_account, 'updated_at', datetime.utcnow())
+                setattr(existing_account, 'updated_at', datetime.now(timezone.utc).replace(tzinfo=None))
                 
                 # Cập nhật thumbnail nếu có
                 if thumbnail_url:
@@ -301,7 +301,7 @@ class YouTubeService(ISocialAccountService):
         
         # Kiểm tra token còn hạn không
         token_expires_at = getattr(account, 'token_expires_at', None)
-        if token_expires_at and datetime.utcnow() < token_expires_at:
+        if token_expires_at and datetime.now(timezone.utc).replace(tzinfo=None) < token_expires_at.replace(tzinfo=None):
             return {
                 'access_token': access_token,
                 'channel_name': account.account_name,
@@ -319,12 +319,12 @@ class YouTubeService(ISocialAccountService):
                 if new_token_info:
                     # Cập nhật token mới vào database
                     encrypted_access_token = token_encryption.encrypt(new_token_info['access_token'])
-                    expires_at = datetime.utcnow() + timedelta(seconds=new_token_info.get('expires_in', 3600))
+                    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=new_token_info.get('expires_in', 3600))
                     
                     # Cập nhật các thuộc tính của account
                     setattr(account, 'access_token', encrypted_access_token)
                     setattr(account, 'token_expires_at', expires_at)
-                    setattr(account, 'updated_at', datetime.utcnow())
+                    setattr(account, 'updated_at', datetime.now(timezone.utc).replace(tzinfo=None))
                     await db.commit()
                     
                     return {
@@ -566,8 +566,8 @@ class YouTubeService(ISocialAccountService):
             platform_post.status = "published"
             platform_post.platform_post_id = result.get("video_id")
             platform_post.post_url = result.get("video_url")
-            platform_post.published_at = datetime.utcnow()
-            platform_post.updated_at = datetime.utcnow()
+            platform_post.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            platform_post.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
             await db.commit()
             await db.refresh(platform_post)
             return result
@@ -577,7 +577,7 @@ class YouTubeService(ISocialAccountService):
             platform_post.status = "failed"
             platform_post.platform_specific_data = platform_post.platform_specific_data or {}
             platform_post.platform_specific_data["publish_error"] = str(e)
-            platform_post.updated_at = datetime.utcnow()
+            platform_post.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
             await db.commit()
             await db.refresh(platform_post)
             raise BadRequestException(f"Đăng video lên YouTube thất bại: {str(e)}")

@@ -94,7 +94,7 @@ class DeviceInfoService:
             raise NotFoundException("Không tìm thấy thông tin máy")
         # Kiểm tra quyền: admin có thể sửa mọi thiết bị, user chỉ có thể sửa thiết bị của mình
         if not current_user.is_admin and device_info.user_id != current_user.id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Không có quyền sửa thông tin thiết bị này")
+            raise PermissionException("Không có quyền sửa thông tin thiết bị này")
         
         # Cập nhật dữ liệu
         update_data = data.dict(exclude_unset=True)
@@ -123,9 +123,9 @@ class DeviceInfoService:
         # Nếu là user thường, chỉ xóa thiết bị của mình
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
-            return False
+            raise NotFoundException("Không tìm thấy thông tin máy để xóa")
         if not current_user.is_admin and getattr(device_info, 'user_id', None) != current_user.id:
-            return False
+            raise PermissionException("Không có quyền xóa thông tin thiết bị này")
         # Xóa các liên kết liên quan (device_color, device_storage, ...)
         from app.repositories.device_color_repository import DeviceColorRepository
         from app.repositories.device_storage_repository import DeviceStorageRepository

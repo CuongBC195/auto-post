@@ -6,6 +6,7 @@ import uuid
 from app.models.color import Color
 from app.dto.color_dto import ColorCreate, ColorUpdate
 from app.models.device_info import DeviceInfo
+from app.models.device_color import DeviceColor
 
 
 class ColorRepository:
@@ -14,7 +15,7 @@ class ColorRepository:
     """
     
     @staticmethod
-    async def create(db: AsyncSession, data: ColorCreate, user_id: Optional[uuid.UUID] = None) -> Color:
+    async def create(db: AsyncSession, data: dict, user_id: Optional[uuid.UUID] = None) -> Color:
         """
         Tạo một màu sắc mới.
         
@@ -26,14 +27,10 @@ class ColorRepository:
         Returns:
             Đối tượng Color đã tạo
         """
-        # Tạo đối tượng Color
-        db_color = Color(
-            name=data.name,
-            hex_code=data.hex_code,
-            user_id=user_id
-        )
+        db_color = Color(**data)
+        if user_id:
+            db_color.user_id = user_id
         
-        # Lưu vào database
         db.add(db_color)
         await db.commit()
         await db.refresh(db_color)
@@ -75,8 +72,6 @@ class ColorRepository:
         Returns:
             List[DeviceInfo]: Danh sách các đối tượng DeviceInfo
         """
-        from app.models.device_color import DeviceColor
-        
         query = select(DeviceInfo).join(
             DeviceColor, DeviceInfo.id == DeviceColor.device_info_id
         ).where(DeviceColor.color_id == color_id)
@@ -88,6 +83,30 @@ class ColorRepository:
         result = await db.execute(query)
         return result.scalars().all()
     
+    @staticmethod
+    async def get_device_color_link(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID) -> Optional[DeviceColor]:
+        """
+        Kiểm tra xem một thiết bị đã được liên kết với một màu sắc hay chưa.
+        """
+        result = await db.execute(
+            select(DeviceColor).where(
+                DeviceColor.device_info_id == device_info_id,
+                DeviceColor.color_id == color_id
+            )
+        )
+        return result.scalars().first()
+
+    @staticmethod
+    async def create_device_color_link(db: AsyncSession, data: dict) -> DeviceColor:
+        """
+        Tạo một liên kết mới giữa thiết bị và màu sắc.
+        """
+        db_device_color = DeviceColor(**data)
+        db.add(db_device_color)
+        await db.commit()
+        await db.refresh(db_device_color)
+        return db_device_color
+
     @staticmethod
     async def get_by_name(db: AsyncSession, name: str, user_id: Optional[uuid.UUID] = None) -> Optional[Color]:
         """
@@ -106,6 +125,9 @@ class ColorRepository:
         # Nếu có user_id, chỉ lấy màu sắc của user đó hoặc màu sắc mặc định
         if user_id:
             query = query.where((Color.user_id == user_id) | (Color.user_id.is_(None)))
+        else:
+            # Lấy tất cả các màu nếu không có user_id
+            pass
         
         result = await db.execute(query)
         return result.scalars().first()

@@ -6,6 +6,11 @@ from sqlalchemy import insert
 from datetime import datetime
 from sqlalchemy.future import select
 from sqlalchemy.exc import NoResultFound
+from zoneinfo import ZoneInfo
+
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 async def schedule_platform_post(
     db: AsyncSession,
@@ -30,8 +35,8 @@ async def schedule_platform_post(
         scheduled_at=scheduled_at,
         status="scheduled",
         platform_specific_data=platform_specific_data,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=now_vn_naive(),
+        updated_at=now_vn_naive(),
     )
     db.add(platform_post)
     await db.flush()  # Để lấy id

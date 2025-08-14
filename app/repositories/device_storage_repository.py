@@ -15,23 +15,18 @@ class DeviceStorageRepository:
     """
     
     @staticmethod
-    async def create(db: AsyncSession, data: DeviceStorageCreate, user_id: Optional[uuid.UUID] = None) -> DeviceStorage:
+    async def create(db: AsyncSession, data: dict) -> DeviceStorage:
         """
         Tạo một bản ghi dung lượng thiết bị mới.
         
         Args:
             db: Database session
             data: Dữ liệu tạo dung lượng thiết bị
-            user_id: ID của người dùng (nếu None thì lưu user_id = null)
             
         Returns:
             Đối tượng DeviceStorage đã tạo
         """
-        device_storage = DeviceStorage(
-            device_info_id=data.device_info_id,
-            capacity=data.capacity,
-            user_id=user_id
-        )
+        device_storage = DeviceStorage(**data)
         db.add(device_storage)
         await db.commit()
         await db.refresh(device_storage)
