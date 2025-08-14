@@ -7,8 +7,11 @@ import httpx
 from app.database.database import get_db
 from app.services.google_auth_service import get_google_auth_flow
 from app.models.user import User
+from app.models.subscription import Subscription
+from app.models.user_subscription import UserSubscription
 from app.middlewares.auth_middleware import create_access_token
 from app.configs.settings import settings
+from datetime import datetime, timedelta, timezone
 
 
 router = APIRouter()
@@ -72,6 +75,28 @@ async def auth_google_callback(request: Request, db: AsyncSession = Depends(get_
             is_active=True
         )
         db.add(user)
+        await db.flush()  # Sử dụng flush để lấy user.id trước khi commit
+
+        # Tìm gói "Miễn phí"
+        free_plan_result = await db.execute(
+            select(Subscription).filter(Subscription.name.ilike('%miễn phí%'))
+        )
+        free_plan = free_plan_result.scalars().first()
+
+        if free_plan:
+            # Gán gói "Miễn phí" cho người dùng mới
+            start_date = datetime.now(timezone.utc)
+            end_date = start_date + timedelta(days=free_plan.duration_days)
+            
+            new_subscription = UserSubscription(
+                user_id=user.id,
+                subscription_id=free_plan.id,
+                start_date=start_date,
+                end_date=end_date,
+                is_active=True  # Kích hoạt ngay lập tức
+            )
+            db.add(new_subscription)
+
         await db.commit()
         await db.refresh(user)
     elif not user.google_id:
