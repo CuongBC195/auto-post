@@ -67,6 +67,14 @@ async def import_product_components(
     
     return import_result
 
+@router.get("/filter-options", response_model=dict)
+async def get_filter_options(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Lấy các tùy chọn bộ lọc cho thành phần sản phẩm."""
+    return await ProductComponentService.get_filter_options(db=db, user_id=current_user.id)
+
 @router.get("/{product_component_id}", response_model=ProductComponentRead)
 async def get_product_component(
     product_component_id: str,
@@ -101,7 +109,7 @@ async def update_product_component(
         )
     return await ProductComponentService.update_product_component(db=db, product_component_id=product_component_id, data=data)
 
-@router.get("/", response_model=List[ProductComponentRead])
+@router.get("/", response_model=dict)
 async def get_all_product_components(
     skip: int = 0,
     limit: int = 100,
@@ -110,10 +118,9 @@ async def get_all_product_components(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Lấy danh sách tất cả thành phần sản phẩm."""
+    """Lấy danh sách tất cả thành phần sản phẩm với phân trang."""
     # Cho phép người dùng đã xác thực xem danh sách thành phần sản phẩm của họ
-    # Đây là một cách tiếp cận đơn giản, trong thực tế có thể cần phân trang và lọc theo user_id
-    return await ProductComponentService.get_all_product_components(db=db, skip=skip, limit=limit, sort_by=sort_by, sort_order=sort_order)
+    return await ProductComponentService.get_all_product_components(db=db, skip=skip, limit=limit, sort_by=sort_by, sort_order=sort_order, user_id=current_user.id)
 
 @router.delete("/{product_component_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_product_component(

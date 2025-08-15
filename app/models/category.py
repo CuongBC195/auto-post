@@ -21,8 +21,5 @@ class Category(Base):
                             backref=backref('parent', remote_side=[id]),
                             cascade="all, delete-orphan")
 
-    # One-to-many relationship with ProductComponent
-    product_components = relationship("ProductComponent", back_populates="category")
-
     def __repr__(self):
         return f"<Category(name='{self.name}')>"
