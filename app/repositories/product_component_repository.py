@@ -273,3 +273,4 @@ class ProductComponentRepository:
         result = await db.execute(query)
         properties = result.scalars().all()
         return [prop for prop in properties if prop]
+    

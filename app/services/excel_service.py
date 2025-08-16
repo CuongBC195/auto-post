@@ -697,14 +697,15 @@ class ExcelService:
                 # Xử lý thuộc tính
                 property_key = safe_str(row.get("PROPERTIES"))
                 properties_json_str = None
-                if property_key:
+                if property_key and property_key.strip() != '0':
                     # Parse the string back into a list of dictionaries
-                    property_parts = [p.strip() for p in property_key.split(',')]
+                    property_parts = re.split(r',(?=\s*[^:]+:)', property_key)
                     parsed_properties = []
                     for part in property_parts:
-                        match = re.match(r"(\w+):(.+)", part)
+                        part = part.strip()
+                        match = re.match(r"([^:]+):(.+)", part)
                         if match:
-                            key = match.group(1)
+                            key = match.group(1).strip()
                             values_str = match.group(2)
                             values = [v.strip() for v in values_str.split('/')]
                             parsed_properties.append({'key': key, 'values': values})
