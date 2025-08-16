@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List
 import uuid
+import json
 
 from app.models.product_component import ProductComponent
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
@@ -65,14 +66,28 @@ class ProductComponentService:
         return ProductComponentRead(**updated_product_component.__dict__)
     
     @staticmethod
-    async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[ProductComponentRead]:
-        """Lấy danh sách tất cả thành phần sản phẩm."""
-        product_components = await ProductComponentRepository.get_all(db, skip, limit, sort_by, sort_order, user_id)
+    async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> dict:
+        """Lấy danh sách tất cả thành phần sản phẩm với phân trang."""
+        product_components, total = await ProductComponentRepository.get_all(db, skip, limit, sort_by, sort_order, user_id)
+        
+        # Tính toán thông tin phân trang
+        total_pages = (total + limit - 1) // limit  # Math.ceil(total / limit)
+        current_page = (skip // limit) + 1
+        
         result = []
         for pc in product_components:
             # Properties are already stored as JSON string, no need to modify
             result.append(ProductComponentRead(**pc.__dict__))
-        return result
+        
+        return {
+            "data": result,
+            "total": total,
+            "page": current_page,
+            "limit": limit,
+            "total_pages": total_pages,
+            "has_next": current_page < total_pages,
+            "has_prev": current_page > 1
+        }
     
     @staticmethod
     async def delete_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> bool:
@@ -115,3 +130,45 @@ class ProductComponentService:
                 i += 1
         
         return new_code
+
+    @staticmethod
+    async def get_filter_options(db: AsyncSession, user_id: uuid.UUID) -> dict:
+        """Lấy các tùy chọn bộ lọc cho thành phần sản phẩm."""
+        # Lấy danh sách danh mục không trùng lặp
+        categories = await ProductComponentRepository.get_distinct_categories(db, user_id)
+        
+        # Lấy danh sách thương hiệu không trùng lặp
+        trademarks = await ProductComponentRepository.get_distinct_trademarks(db, user_id)
+        
+        # Lấy danh sách thuộc tính và giá trị
+        properties_data = await ProductComponentRepository.get_distinct_properties(db, user_id)
+        
+        # Xử lý dữ liệu thuộc tính
+        property_keys = []
+        property_values: dict = {}
+        
+        for prop_data in properties_data:
+            try:
+                if isinstance(prop_data, str):
+                    parsed_props = json.loads(prop_data)
+                    if isinstance(parsed_props, list):
+                        for prop in parsed_props:
+                            if isinstance(prop, dict) and 'key' in prop:
+                                key = prop['key']
+                                if key not in property_keys:
+                                    property_keys.append(key)
+                                    property_values[key] = []
+                                
+                                if 'values' in prop and isinstance(prop['values'], list):
+                                    for value in prop['values']:
+                                        if value not in property_values[key]:
+                                            property_values[key].append(value)
+            except (json.JSONDecodeError, TypeError):
+                continue
+        
+        return {
+            "categories": categories,
+            "trademarks": trademarks,
+            "property_keys": property_keys,
+            "property_values": property_values
+        }

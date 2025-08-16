@@ -16,7 +16,7 @@ class ProductComponentCreate(BaseModel):
     product_photo: Optional[str] = Field(None, description="Đường dẫn ảnh sản phẩm")
     product_link: Optional[str] = Field(None, description="Đường dẫn liên kết sản phẩm")
     user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng sở hữu")
-    category_id: Optional[uuid.UUID] = Field(None, description="ID của danh mục")
+    category: Optional[str] = Field(None, description="Tên danh mục")
     properties: Optional[str] = Field(None, description="Thuộc tính dưới dạng chuỗi JSON")
 
 
@@ -33,7 +33,7 @@ class ProductComponentRead(BaseModel):
     product_photo: Optional[str] = None
     product_link: Optional[str] = None
     user_id: uuid.UUID
-    category_id: Optional[uuid.UUID] = None
+    category: Optional[str] = None
     properties: Optional[str] = None
     created_at: datetime
     updated_at: datetime
@@ -53,8 +53,19 @@ class ProductComponentUpdate(BaseModel):
     description: Optional[str] = Field(None, description="Mô tả sản phẩm")
     product_photo: Optional[str] = Field(None, description="Đường dẫn ảnh sản phẩm")
     product_link: Optional[str] = Field(None, description="Đường dẫn liên kết sản phẩm")
-    category_id: Optional[uuid.UUID] = Field(None, description="ID của danh mục")
+    category: Optional[str] = Field(None, description="Tên danh mục")
     properties: Optional[str] = Field(None, description="Thuộc tính dưới dạng chuỗi JSON")
     
     class Config:
         from_attributes = True
+
+
+class PaginatedProductComponentResponse(BaseModel):
+    """DTO cho response trả về danh sách thành phần sản phẩm có phân trang."""
+    data: List[ProductComponentRead]
+    total: int
+    page: int
+    limit: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool

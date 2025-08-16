@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Optional
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import BackgroundTasks
+import json
 
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
 from app.repositories.user_device_repository import UserDeviceRepository
@@ -32,6 +33,7 @@ from app.repositories.property_repository import PropertyRepository
 from datetime import datetime
 import pytz
 import re
+from app.dto.property_dto import PropertyCreate
 
 
 def safe_str(val):
@@ -537,60 +539,77 @@ class ExcelService:
         data = []
         for component in product_components:
             # Lấy tên danh mục
-            category_name = None
-            if component.category_id:
-                category = await CategoryRepository.get_by_id(db, component.category_id)
-                if category:
-                    category_name = category.name
+            category_name = component.category
             
-            # Lấy key của thuộc tính
-            property_key = None
-            if component.property_id:
-                property = await PropertyRepository.get_by_id(db, component.property_id)
-                if property:
-                    property_key = property.key
-            
-            # Preserve original database datetime values exactly as they are
-            # For timezone-aware datetimes, we need to convert to naive while preserving the exact time value
-            if component.created_at:
-                if component.created_at.tzinfo is not None:
-                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
-                    created_at = component.created_at.replace(tzinfo=None)
+            # Lấy key và values của thuộc tính
+            property_display = None
+            if component.properties:
+                if isinstance(component.properties, str):
+                    # Nếu là chuỗi JSON
+                    try:
+                        prop_data = json.loads(component.properties)
+                        if isinstance(prop_data, list) and len(prop_data) > 0:
+                            # Nếu là array, xử lý từng phần tử
+                            property_parts = []
+                            for prop in prop_data:
+                                if isinstance(prop, dict):
+                                    key = prop.get('key', '')
+                                    values = prop.get('values', [])
+                                    if key and values:
+                                        values_str = '/'.join(str(v) for v in values)
+                                        property_parts.append(f"{key}:{values_str}")
+                            if property_parts:
+                                property_display = ','.join(property_parts)
+                        elif isinstance(prop_data, dict):
+                            # Nếu là dict trực tiếp
+                            key = prop_data.get('key', '')
+                            values = prop_data.get('values', [])
+                            if key and values:
+                                values_str = '/'.join(str(v) for v in values)
+                                property_display = f"{key}:{values_str}"
+                    except (json.JSONDecodeError, TypeError):
+                        property_display = component.properties
+                elif isinstance(component.properties, list) and len(component.properties) > 0:
+                    # Nếu đã là list (đã được deserialize)
+                    property_parts = []
+                    for prop in component.properties:
+                        if isinstance(prop, dict):
+                            key = prop.get('key', '')
+                            values = prop.get('values', [])
+                            if key and values:
+                                values_str = '/'.join(str(v) for v in values)
+                                property_parts.append(f"{key}:{values_str}")
+                    if property_parts:
+                        property_display = ','.join(property_parts)
+                elif isinstance(component.properties, dict):
+                    # Nếu đã là dict (đã được deserialize)
+                    key = component.properties.get('key', '')
+                    values = component.properties.get('values', [])
+                    if key and values:
+                        values_str = '/'.join(str(v) for v in values)
+                        property_display = f"{key}:{values_str}"
                 else:
-                    # For naive datetimes, use as-is
-                    created_at = component.created_at
-            else:
-                created_at = None
-            
-            if component.updated_at:
-                if component.updated_at.tzinfo is not None:
-                    # For timezone-aware datetimes, remove timezone info without adjusting the time value
-                    updated_at = component.updated_at.replace(tzinfo=None)
-                else:
-                    # For naive datetimes, use as-is
-                    updated_at = component.updated_at
-            else:
-                updated_at = None
+                    # Fallback: chuyển thành string
+                    property_display = str(component.properties)
             
             data.append({
-                "Mã sản phẩm": component.product_code,
-                "Tên sản phẩm": component.product_name,
-                "Số lượng": component.amount,
-                "Thương hiệu": component.trademark,
-                "Bảo hành": component.guarantee,
-                "Tồn kho": component.stock,
-                "Mô tả": component.description,
-                "Ảnh sản phẩm": component.product_photo,
-                "Liên kết sản phẩm": component.product_link,
-                "Danh mục": category_name,
-                "Thuộc tính": property_key,
-                "Ngày tạo": created_at,
-                "Ngày cập nhật": updated_at
+                "Product code": component.product_code,
+                "Product name": component.product_name,
+                "category": category_name,
+                "PROPERTIES": property_display,
+                "amount": component.amount,
+                "trademark": component.trademark,
+                "guarantee": component.guarantee,
+                "stock": component.stock,
+                "description": component.description,
+                "Product photo": component.product_photo,
+                "Product link": component.product_link
             })
 
         # Sort by product name (Tên sản phẩm) A-Z
         df = pd.DataFrame(data)
-        df = df.sort_values(by=["Tên sản phẩm"])
+        if "Product name" in df.columns:
+            df = df.sort_values(by=["Product name"])
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
             df.to_excel(writer, sheet_name="Linh kiện", index=False)
@@ -602,17 +621,16 @@ class ExcelService:
 
             last_col = len(df.columns)
             worksheet.write(0, last_col + 1, "HƯỚNG DẪN SỬ DỤNG MÃ SẢN PHẨM:", header_format)
-            worksheet.write(1, last_col + 1, "1. Cột 'Mã sản phẩm' dùng để cập nhật linh kiện hiện có", content_format)
+            worksheet.write(1, last_col + 1, "1. Cột 'Product code' dùng để cập nhật linh kiện hiện có", content_format)
             worksheet.write(2, last_col + 1, "2. Khi import lại, hệ thống sẽ tìm linh kiện dựa vào mã sản phẩm", content_format)
             worksheet.write(3, last_col + 1, "3. Không thay đổi giá trị mã sản phẩm để tránh lỗi", content_format)
             worksheet.write(4, last_col + 1, "4. Nếu muốn tạo linh kiện mới, hãy để trống mã sản phẩm", content_format)
             worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
-            money_format = workbook.add_format({'num_format': '#,##0 ₫'})
-            worksheet.set_column('C:C', 15, money_format)  # Cột 'Số lượng'
-            date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
-            worksheet.set_column('K:L', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
+            money_format = workbook.add_format({'num_format': '#,##0'})
+            worksheet.set_column('E:E', 15, money_format)  # Cột 'amount'
+            worksheet.set_column('H:H', 15, money_format)  # Cột 'stock'
 
             for i, col in enumerate(df.columns):
                 col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
@@ -635,15 +653,13 @@ class ExcelService:
 
         # Kiểm tra các trường bắt buộc
         product_code_column = None
-        if "Mã sản phẩm" in df.columns:
-            product_code_column = "Mã sản phẩm"
+        if "Product code" in df.columns:
+            product_code_column = "Product code"
 
         total = len(df)
         success = error = updated_count = created_count = 0
         errors = []
         
-
-
         for index, row in df.iterrows():
             try:
                 current_row = index + 2  # Dòng thực tế trong Excel
@@ -652,7 +668,7 @@ class ExcelService:
                 required_fields = []
                 if product_code_column:
                     required_fields.append(product_code_column)
-                required_fields += ["Tên sản phẩm"]
+                required_fields += ["Product name"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in required_fields):
                     continue
 
@@ -662,30 +678,44 @@ class ExcelService:
                     product_code = str(row.get(product_code_column)).strip() or None
 
                 # Xử lý các trường dữ liệu
-                product_name = safe_str(row.get("Tên sản phẩm"))
-                amount = float(row["Số lượng"]) if "Số lượng" in row and not pd.isna(row["Số lượng"]) else 0
-                trademark = safe_str(row.get("Thương hiệu"))
-                guarantee = safe_str(row.get("Bảo hành"))
-                stock = int(float(row["Tồn kho"])) if "Tồn kho" in row and not pd.isna(row["Tồn kho"]) else 0
-                description = safe_str(row.get("Mô tả"))
-                product_photo = safe_str(row.get("Ảnh sản phẩm"))
-                product_link = safe_str(row.get("Liên kết sản phẩm"))
+                product_name = safe_str(row.get("Product name"))
+                amount = float(row["amount"]) if "amount" in row and not pd.isna(row["amount"]) else 0
+                trademark = safe_str(row.get("trademark"))
+                guarantee = safe_str(row.get("guarantee"))
+                stock = int(float(row["stock"])) if "stock" in row and not pd.isna(row["stock"]) else 0
+                description = safe_str(row.get("description"))
+                product_photo = safe_str(row.get("Product photo"))
+                product_link = safe_str(row.get("Product link"))
                 
                 # Xử lý danh mục
-                category_name = safe_str(row.get("Danh mục"))
-                category_id = None
-                if category_name:
-                    category = await CategoryRepository.get_by_name(db, category_name)
-                    if category:
-                        category_id = category.id
+                raw_category = row.get("category")
+                category_name = safe_str(raw_category)
+                # Nếu category_name là None hoặc empty string, gán None
+                # Nếu có giá trị, gán trực tiếp
+                category = category_name if category_name else None
                 
                 # Xử lý thuộc tính
-                property_key = safe_str(row.get("Thuộc tính"))
-                property_id = None
-                if property_key:
-                    property = await PropertyRepository.get_by_key(db, property_key)
-                    if property:
-                        property_id = property.id
+                property_key = safe_str(row.get("PROPERTIES"))
+                properties_json_str = None
+                if property_key and property_key.strip() != '0':
+                    # Parse the string back into a list of dictionaries
+                    property_parts = re.split(r',(?=\s*[^:]+:)', property_key)
+                    parsed_properties = []
+                    for part in property_parts:
+                        part = part.strip()
+                        match = re.match(r"([^:]+):(.+)", part)
+                        if match:
+                            key = match.group(1).strip()
+                            values_str = match.group(2)
+                            values = [v.strip() for v in values_str.split('/')]
+                            parsed_properties.append({'key': key, 'values': values})
+                        else:
+                            # Fallback for older format or unexpected input
+                            parsed_properties.append({'key': part, 'values': []})
+                    
+                    # Create a JSON string for the database
+                    properties_json_str = json.dumps(parsed_properties)
+
 
                 if product_code:
                     # Cập nhật linh kiện hiện có
@@ -710,20 +740,10 @@ class ExcelService:
                             update_fields['product_photo'] = product_photo
                         if product_link is not None:
                             update_fields['product_link'] = product_link
-                        if category_id is not None:
-                            update_fields['category_id'] = category_id
-                        if property_id is not None:
-                            update_fields['property_id'] = property_id
-                        
-                        # Handle datetime fields from Excel as Vietnam time for updates
-                        if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
-                            created_at = convert_to_vietnam_time(row["Ngày tạo"])
-                            if created_at is not None:
-                                update_fields['created_at'] = created_at
-                        if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
-                            updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
-                            if updated_at is not None:
-                                update_fields['updated_at'] = updated_at
+                        if category is not None:
+                            update_fields['category'] = category
+                        if properties_json_str is not None:
+                            update_fields['properties'] = properties_json_str
                         
                         if update_fields:
                             update_data = ProductComponentUpdate(**update_fields)
@@ -733,22 +753,47 @@ class ExcelService:
                         else:
                             success += 1
                     else:
-                        error += 1
-                        errors.append(f"Dòng {current_row}: Không tìm thấy linh kiện với mã sản phẩm '{product_code}' thuộc người dùng hiện tại")
+                        # Không tìm thấy linh kiện với mã sản phẩm này, tạo mới
+                        # Kiểm tra trùng lặp trong database bằng logic mới
+                        duplicate_component = await ProductComponentRepository.find_duplicate(
+                            db, user_id=user_id, product_name=product_name, trademark=trademark, category=category
+                        )
+                        if duplicate_component:
+                            error += 1
+                            errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại trong hệ thống với mã sản phẩm {duplicate_component.product_code}")
+                            continue
+
+                        component_data = ProductComponentCreate(
+                            product_code=product_code,  # Sử dụng mã sản phẩm từ Excel
+                            product_name=product_name,
+                            amount=amount,
+                            trademark=trademark,
+                            guarantee=guarantee,
+                            stock=stock,
+                            description=description,
+                            product_photo=product_photo,
+                            product_link=product_link,
+                            user_id=user_id,
+                            category=category,
+                            properties=properties_json_str,
+                        )
+                        try:
+                            new_component = await ProductComponentRepository.create(db, component_data)
+                            created_count += 1
+                            success += 1
+                        except Exception as create_error:
+                            error += 1
+                            errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
                 else:
-                    # Tạo linh kiện mới
+                    # Tạo linh kiện mới (không có mã sản phẩm)
                     # Kiểm tra trùng lặp trong database bằng logic mới
                     duplicate_component = await ProductComponentRepository.find_duplicate(
-                        db, user_id=user_id, product_name=product_name, trademark=trademark, category_id=category_id
+                        db, user_id=user_id, product_name=product_name, trademark=trademark, category=category
                     )
                     if duplicate_component:
                         error += 1
                         errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại trong hệ thống với mã sản phẩm {duplicate_component.product_code}")
                         continue
-
-                    # Handle datetime fields from Excel as Vietnam time
-                    created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
-                    updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
 
                     component_data = ProductComponentCreate(
                         product_code=None,  # Mã sản phẩm sẽ được tạo tự động nếu không có
@@ -761,10 +806,8 @@ class ExcelService:
                         product_photo=product_photo,
                         product_link=product_link,
                         user_id=user_id,
-                        category_id=category_id,
-                        property_id=property_id,
-                        created_at=created_at,
-                        updated_at=updated_at
+                        category=category,
+                        properties=properties_json_str,
                     )
                     try:
                         new_component = await ProductComponentRepository.create(db, component_data)

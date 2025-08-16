@@ -3,6 +3,7 @@ from sqlalchemy import select
 from typing import Optional, List
 import uuid
 from sqlalchemy.orm import selectinload
+from sqlalchemy import func
 
 from app.models.product_component import ProductComponent
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate
@@ -20,7 +21,7 @@ class ProductComponentRepository:
             user_id=data.user_id,
             product_name=data.product_name,
             trademark=data.trademark,
-            category_id=data.category_id
+            category=data.category
         )
         if existing_component:
             raise ValueError(f"Linh kiện '{data.product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_component.product_code}")
@@ -37,7 +38,7 @@ class ProductComponentRepository:
             product_photo=data.product_photo,
             product_link=data.product_link,
             user_id=data.user_id,
-            category_id=data.category_id
+            category=data.category
         )
         
         # Handle properties as JSON string if provided
@@ -120,13 +121,14 @@ class ProductComponentRepository:
         user_id: uuid.UUID, 
         product_name: str, 
         trademark: Optional[str],
-        category_id: Optional[uuid.UUID]
+        category: Optional[str]
     ) -> Optional[ProductComponent]:
+        # Tìm linh kiện có cùng user_id, product_name, trademark, và category
         query = select(ProductComponent).where(
             ProductComponent.user_id == user_id,
             ProductComponent.product_name == product_name,
             ProductComponent.trademark == trademark,
-            ProductComponent.category_id == category_id
+            ProductComponent.category == category
         )
         result = await db.execute(query)
         return result.scalars().first()
@@ -167,7 +169,7 @@ class ProductComponentRepository:
         return db_product_component
     
     @staticmethod
-    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[ProductComponent]:
+    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> tuple[List[ProductComponent], int]:
         """
         Lấy danh sách thành phần sản phẩm với phân trang và sắp xếp.
         
@@ -180,8 +182,17 @@ class ProductComponentRepository:
             user_id: ID của người dùng (nếu được cung cấp, chỉ lấy sản phẩm của người dùng này)
             
         Returns:
-            Danh sách các đối tượng ProductComponent
+            Tuple (danh sách ProductComponent, tổng số bản ghi)
         """
+        # Query để đếm tổng số bản ghi
+        count_query = select(func.count(ProductComponent.id))
+        if user_id:
+            count_query = count_query.where(ProductComponent.user_id == user_id)
+        
+        total_result = await db.execute(count_query)
+        total = total_result.scalar()
+        
+        # Query để lấy dữ liệu
         query = select(ProductComponent)
         
         # Lọc theo user_id nếu được cung cấp
@@ -198,7 +209,9 @@ class ProductComponentRepository:
         
         query = query.offset(skip).limit(limit)
         result = await db.execute(query)
-        return result.scalars().all()
+        data = result.scalars().all()
+        
+        return data, total
     
     @staticmethod
     async def delete(db: AsyncSession, product_component_id: uuid.UUID) -> bool:
@@ -221,3 +234,43 @@ class ProductComponentRepository:
         await db.commit()
         
         return True
+
+    @staticmethod
+    async def get_distinct_categories(db: AsyncSession, user_id: uuid.UUID) -> List[str]:
+        """Lấy danh sách danh mục không trùng lặp của người dùng."""
+        query = select(ProductComponent.category).where(
+            ProductComponent.user_id == user_id,
+            ProductComponent.category.isnot(None),
+            ProductComponent.category != ''
+        ).distinct()
+        
+        result = await db.execute(query)
+        categories = result.scalars().all()
+        return [cat for cat in categories if cat]
+
+    @staticmethod
+    async def get_distinct_trademarks(db: AsyncSession, user_id: uuid.UUID) -> List[str]:
+        """Lấy danh sách thương hiệu không trùng lặp của người dùng."""
+        query = select(ProductComponent.trademark).where(
+            ProductComponent.user_id == user_id,
+            ProductComponent.trademark.isnot(None),
+            ProductComponent.trademark != ''
+        ).distinct()
+        
+        result = await db.execute(query)
+        trademarks = result.scalars().all()
+        return [trademark for trademark in trademarks if trademark]
+
+    @staticmethod
+    async def get_distinct_properties(db: AsyncSession, user_id: uuid.UUID) -> List[str]:
+        """Lấy danh sách thuộc tính không trùng lặp của người dùng."""
+        query = select(ProductComponent.properties).where(
+            ProductComponent.user_id == user_id,
+            ProductComponent.properties.isnot(None),
+            ProductComponent.properties != ''
+        ).distinct()
+        
+        result = await db.execute(query)
+        properties = result.scalars().all()
+        return [prop for prop in properties if prop]
+    

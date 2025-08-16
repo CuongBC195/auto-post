@@ -19,10 +19,10 @@ class ProductComponent(Base):
     product_photo = Column(String, nullable=True)
     product_link = Column(String, nullable=True)
     properties = Column(String, nullable=True) # Store properties as a JSON string
+    category = Column(String, nullable=True) # Store category name as string
     
     # Foreign Keys
     user_id = Column(pgUUID(as_uuid=True), ForeignKey('users.id'), nullable=False)
-    category_id = Column(pgUUID(as_uuid=True), ForeignKey('categories.id'), nullable=True)
 
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -30,8 +30,6 @@ class ProductComponent(Base):
 
     # Relationships
     user = relationship("User", back_populates="product_components")
-    category = relationship("Category", back_populates="product_components")
-    # product_component_properties relationship removed due to schema change
 
     def __repr__(self):
         return f"<ProductComponent(product_name='{self.product_name}', product_code='{self.product_code}')>" 
