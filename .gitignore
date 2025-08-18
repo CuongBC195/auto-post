@@ -24,7 +24,7 @@ __pycache__/
 
 # OS specific
 .DS_Store
-
+venv/
 .cursor
 .roo
 .venv

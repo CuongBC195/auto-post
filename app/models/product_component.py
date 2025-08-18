@@ -18,7 +18,7 @@ class ProductComponent(Base):
     description = Column(Text, nullable=True)
     product_photo = Column(String, nullable=True)
     product_link = Column(String, nullable=True)
-    properties = Column(String, nullable=True) # Store properties as a JSON string
+    properties = Column(Text, nullable=True) # Store properties as a JSON string with Unicode support
     category = Column(String, nullable=True) # Store category name as string
     
     # Foreign Keys

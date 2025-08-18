@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 from fastapi.responses import StreamingResponse
@@ -111,16 +111,48 @@ async def update_product_component(
 
 @router.get("/", response_model=dict)
 async def get_all_product_components(
+    request: Request,
     skip: int = 0,
     limit: int = 100,
+    search: Optional[str] = None,
+    category: Optional[str] = None,
+    trademark: Optional[str] = None,
+    price_range_min: Optional[float] = None,
+    price_range_max: Optional[float] = None,
     sort_by: Optional[str] = None,
     sort_order: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Lấy danh sách tất cả thành phần sản phẩm với phân trang."""
+    """Lấy danh sách tất cả thành phần sản phẩm với phân trang, tìm kiếm và filter."""
+    # Tạo dict filters từ các tham số query
+    filters = {}
+    if category:
+        filters['category'] = category
+    if trademark:
+        filters['trademark'] = trademark
+    
+    # Xử lý các property filters (property_COMBO, property_RAM, etc.)
+    for key, value in request.query_params.items():
+        if key.startswith('property_') and value:
+            filters[key] = value
+    
+    if price_range_min is not None:
+        filters['price_range_min'] = price_range_min
+    if price_range_max is not None:
+        filters['price_range_max'] = price_range_max
+    
     # Cho phép người dùng đã xác thực xem danh sách thành phần sản phẩm của họ
-    return await ProductComponentService.get_all_product_components(db=db, skip=skip, limit=limit, sort_by=sort_by, sort_order=sort_order, user_id=current_user.id)
+    return await ProductComponentService.get_all_product_components(
+        db=db, 
+        skip=skip, 
+        limit=limit, 
+        search=search,
+        sort_by=sort_by, 
+        sort_order=sort_order, 
+        user_id=current_user.id,
+        filters=filters if filters else None
+    )
 
 @router.delete("/{product_component_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_product_component(

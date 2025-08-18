@@ -66,9 +66,9 @@ class ProductComponentService:
         return ProductComponentRead(**updated_product_component.__dict__)
     
     @staticmethod
-    async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> dict:
-        """Lấy danh sách tất cả thành phần sản phẩm với phân trang."""
-        product_components, total = await ProductComponentRepository.get_all(db, skip, limit, sort_by, sort_order, user_id)
+    async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None, filters: Optional[dict] = None) -> dict:
+        """Lấy danh sách tất cả thành phần sản phẩm với phân trang, tìm kiếm và filter."""
+        product_components, total = await ProductComponentRepository.get_all(db, skip, limit, search, sort_by, sort_order, user_id, filters)
         
         # Tính toán thông tin phân trang
         total_pages = (total + limit - 1) // limit  # Math.ceil(total / limit)
