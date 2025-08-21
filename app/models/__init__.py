@@ -19,6 +19,10 @@ from app.models.category import Category
 from app.models.property import Property
 from app.models.product_component import ProductComponent
 from app.models.warranty_service import WarrantyService
+from app.models.chatbot_service import ChatbotService
+from app.models.chatbot_plan import ChatbotPlan, chatbot_plan_service_association
+from app.models.user_chatbot_subscription import UserChatbotSubscription
+from app.models.user_api_key import UserApiKey
 # ProductComponentProperty model removed due to schema change
 
 __all__ = [
@@ -43,4 +47,9 @@ __all__ = [
     "ProductComponent",
     # "ProductComponentProperty",
     "WarrantyService",
+    "ChatbotService",
+    "ChatbotPlan",
+    "chatbot_plan_service_association",
+    "UserChatbotSubscription",
+    "UserApiKey",
 ]

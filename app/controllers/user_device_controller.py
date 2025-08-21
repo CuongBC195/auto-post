@@ -126,6 +126,7 @@ async def create_user_device(
             device_type=data.get("device_type"),
             battery_condition=data.get("battery_condition"),
             price=data.get("price"),
+            wholesale_price=data.get("wholesale_price"),
             inventory=data.get("inventory"),
             notes=data.get("notes")
         )

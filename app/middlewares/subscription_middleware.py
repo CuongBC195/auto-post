@@ -72,5 +72,5 @@ def check_active_subscription(
             )
 
         return current_user
-
     return dependency
+

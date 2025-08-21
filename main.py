@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import traceback
@@ -6,16 +6,46 @@ import os
 
 from app.configs.settings import settings
 from app.middlewares.error_handler import ErrorHandlerMiddleware
-from app.controllers.api_router import api_router
-from app.api.v1.auth_router import router as auth_router
-from app.api.v1.registration_router import router as registration_router
-from app.celery_app import celery_app
+from app.middlewares.subscription_middleware import check_active_subscription
+
+# Import tất cả các controller
+from app.api.v1 import auth_router, registration_router
+from app.controllers import (
+    user_controller, 
+    subscription_controller, 
+    youtube_controller, 
+    websocket_controller, 
+    task_controller,
+    user_config_controller,
+    document_controller,
+    chatbot_controller,
+    chatbot_subscription_controller,
+    # Thêm các controller còn lại
+    brand_controller,
+    service_controller,
+    facebook_controller,
+    instagram_controller,
+    scheduled_video_controller,
+    admin_controller,
+    device_info_controller,
+    color_controller,
+    user_device_controller,
+    device_color_controller,
+    device_storage_controller,
+    device_brand_controller,
+    product_component_controller,
+    category_controller,
+    property_controller,
+    warranty_service_controller
+)
+from app.controllers.device_storage_controller import router as storage_router
+from fastapi import APIRouter
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     description="API cho ứng dụng đăng bài tự động lên mạng xã hội",
     version="1.0.0",
-    debug=True,  # Thêm debug nếu chưa có
 )
 
 # 📌 Middleware log lỗi chi tiết cho tất cả các request
@@ -44,11 +74,47 @@ app.add_middleware(
 # Middleware xử lý lỗi (nếu bạn có custom handler logic riêng)
 app.add_middleware(ErrorHandlerMiddleware)
 
-# Đăng ký router API
-app.include_router(api_router, prefix="/api/v1")
-app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
-app.include_router(registration_router, prefix="/api/v1/registration", tags=["registration"])
-app.include_router(registration_router, prefix="/api/v1/users", tags=["users"])
+# --- Đăng ký router ---
+# Các router không yêu cầu gói subscription
+app.include_router(auth_router.router, prefix="/api/v1/auth", tags=["Auth"])
+app.include_router(registration_router.router, prefix="/api/v1/registration", tags=["Registration"])
+app.include_router(subscription_controller.router, prefix="/api/v1/subscriptions", tags=["Subscriptions"])
+app.include_router(chatbot_controller.router, prefix="/api/v1/chatbot", tags=["Chatbot"])
+app.include_router(chatbot_subscription_controller.router, prefix="/api/v1", tags=["Chatbot Subscriptions"])
+app.include_router(user_config_controller.router, prefix="/api/v1", tags=["User Config"])
+app.include_router(document_controller.router, prefix="/api/v1", tags=["Documents"])
+# Các router quản lý chung, có thể không cần check sub, chỉ cần login
+app.include_router(admin_controller.router, prefix="/api/v1/admin", tags=["Admin"])
+app.include_router(task_controller.task_router, prefix="/api/v1/tasks", tags=["Tasks"])
+
+
+# Các router YÊU CẦU có gói subscription video đang hoạt động
+protected_video_router = APIRouter(dependencies=[Depends(check_active_subscription)])
+protected_video_router.include_router(user_controller.router, prefix="/users", tags=["Users"])
+protected_video_router.include_router(youtube_controller.router, prefix="/youtube", tags=["YouTube"])
+protected_video_router.include_router(facebook_controller.router, prefix="/facebook", tags=["Facebook"])
+protected_video_router.include_router(instagram_controller.router, prefix="/instagram", tags=["Instagram"])
+protected_video_router.include_router(scheduled_video_controller.router, prefix="/scheduled-videos", tags=["Scheduled Videos"])
+# ... thêm các router khác cần check sub video vào đây
+
+app.include_router(protected_video_router, prefix="/api/v1")
+
+
+# Các router quản lý sản phẩm, thiết bị (chỉ cần login)
+app.include_router(device_info_controller.router, prefix="/api/v1", tags=["Device Info"])
+app.include_router(color_controller.router, prefix="/api/v1", tags=["Colors"])
+app.include_router(user_device_controller.router, prefix="/api/v1", tags=["User Devices"])
+app.include_router(device_color_controller.router, prefix="/api/v1", tags=["Device Colors"])
+app.include_router(device_storage_controller.router, prefix="/api/v1", tags=["Device Storages"])
+app.include_router(brand_controller.router, prefix="/api/v1", tags=["Brands"])
+app.include_router(service_controller.router, prefix="/api/v1", tags=["Services"])
+app.include_router(storage_router, prefix="/api/v1", tags=["Storages"])
+app.include_router(device_brand_controller.router, prefix="/api/v1", tags=["Device Brands"])
+app.include_router(product_component_controller.router, prefix="/api/v1/product-components", tags=["Product Components"])
+app.include_router(category_controller.router, prefix="/api/v1/categories", tags=["Categories"])
+app.include_router(property_controller.router, prefix="/api/v1/properties", tags=["Properties"])
+app.include_router(warranty_service_controller.router, prefix="/api/v1/warranty-services", tags=["Warranty Services"])
+
 
 @app.get("/")
 def root():

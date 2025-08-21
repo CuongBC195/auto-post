@@ -26,6 +26,7 @@ class UserDevice(Base):
     device_type = Column(String, nullable=False)  # Loại máy (mới hay cũ)
     battery_condition = Column(String, nullable=True)  # Tình trạng pin
     price = Column(Float, nullable=False)  # Giá
+    wholesale_price = Column(Float, nullable=True)  # Giá bán buôn
     inventory = Column(Integer, default=0)  # Tồn kho
     notes = Column(Text, nullable=True)  # Ghi chú
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
