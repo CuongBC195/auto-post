@@ -9,6 +9,13 @@ from app.dto.chatbot_service_dto import ChatbotServiceCreate, ChatbotServiceUpda
 class ChatbotServiceRepository:
     @staticmethod
     async def create_service(db: AsyncSession, data: ChatbotServiceCreate) -> ChatbotService:
+        # Kiểm tra tên dịch vụ đã tồn tại chưa
+        existing_service = await db.execute(
+            select(ChatbotService).filter(ChatbotService.name == data.name)
+        )
+        if existing_service.scalars().first():
+            raise ValueError(f"Dịch vụ với tên '{data.name}' đã tồn tại. Vui lòng chọn tên khác.")
+        
         service = ChatbotService(**data.dict())
         db.add(service)
         await db.commit()
@@ -30,7 +37,20 @@ class ChatbotServiceRepository:
         result = await db.execute(select(ChatbotService).filter(ChatbotService.id == service_id))
         service = result.scalars().first()
         if service:
-            for key, value in data.dict(exclude_unset=True).items():
+            update_data = data.dict(exclude_unset=True)
+            
+            # Kiểm tra tên dịch vụ đã tồn tại chưa (nếu có thay đổi tên)
+            if 'name' in update_data and update_data['name'] != service.name:
+                existing_service = await db.execute(
+                    select(ChatbotService).filter(
+                        ChatbotService.name == update_data['name'],
+                        ChatbotService.id != service_id
+                    )
+                )
+                if existing_service.scalars().first():
+                    raise ValueError(f"Dịch vụ với tên '{update_data['name']}' đã tồn tại. Vui lòng chọn tên khác.")
+            
+            for key, value in update_data.items():
                 setattr(service, key, value)
             await db.commit()
             await db.refresh(service)

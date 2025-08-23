@@ -20,6 +20,7 @@ from app.controllers import (
     document_controller,
     chatbot_controller,
     chatbot_subscription_controller,
+    auth_controller,
     # Thêm các controller còn lại
     brand_controller,
     service_controller,
@@ -86,7 +87,7 @@ app.include_router(document_controller.router, prefix="/api/v1", tags=["Document
 # Các router quản lý chung, có thể không cần check sub, chỉ cần login
 app.include_router(admin_controller.router, prefix="/api/v1/admin", tags=["Admin"])
 app.include_router(task_controller.task_router, prefix="/api/v1/tasks", tags=["Tasks"])
-
+app.include_router(auth_controller.router, prefix="/api/v1/auth", tags=["Auth"])
 
 # Các router YÊU CẦU có gói subscription video đang hoạt động
 protected_video_router = APIRouter(dependencies=[Depends(check_active_subscription)])

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, DateTime, ForeignKey, Boolean, Integer
+from sqlalchemy import Column, DateTime, ForeignKey, Boolean, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from app.database.database import Base
@@ -17,7 +17,8 @@ class UserChatbotSubscription(Base):
     end_date = Column(DateTime(timezone=True), nullable=False)
     months_subscribed = Column(Integer, nullable=False, default=1)
     total_price = Column(Integer, nullable=False) # Giá cuối cùng sau khi đã áp dụng tất cả giảm giá
-    is_active = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=False)  # Chỉ active khi admin phê duyệt
+    status = Column(String, default='pending', nullable=False)  # 'pending', 'approved', 'rejected'
     
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)

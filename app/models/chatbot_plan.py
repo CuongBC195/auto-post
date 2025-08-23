@@ -1,5 +1,6 @@
 import uuid
-from sqlalchemy import Column, String, Text, Integer, Table, ForeignKey
+from datetime import datetime
+from sqlalchemy import Column, String, Text, Integer, Table, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
 from sqlalchemy.dialects.postgresql import UUID
 from app.database.database import Base
@@ -19,6 +20,8 @@ class ChatbotPlan(Base):
     name = Column(String, nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
     monthly_price = Column(Integer, nullable=False) # Giá của gói theo tháng (đã giảm giá combo)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     services = relationship(
         "ChatbotService",

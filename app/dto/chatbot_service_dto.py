@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from pydantic import BaseModel
 from typing import Optional
 
@@ -15,6 +16,8 @@ class ChatbotServiceUpdate(ChatbotServiceBase):
 
 class ChatbotServiceRead(ChatbotServiceBase):
     id: uuid.UUID
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True 

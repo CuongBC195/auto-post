@@ -22,24 +22,236 @@ class ChatbotSubscriptionService:
     # --- Admin Services for ChatbotService ---
     @staticmethod
     async def create_service(db: AsyncSession, data: ChatbotServiceCreate):
-        return await ChatbotServiceRepository.create_service(db, data)
+        try:
+            return await ChatbotServiceRepository.create_service(db, data)
+        except Exception as e:
+            # Kiểm tra xem có phải lỗi duplicate name không
+            if "duplicate key value violates unique constraint" in str(e) and "chatbot_services_name_key" in str(e):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Dịch vụ với tên '{data.name}' đã tồn tại. Vui lòng chọn tên khác."
+                )
+            # Lỗi database khác
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi tạo dịch vụ: {str(e)}"
+            )
 
     @staticmethod
-    async def get_all_services(db: AsyncSession, skip: int, limit: int):
+    async def list_services(db: AsyncSession, skip: int, limit: int):
         return await ChatbotServiceRepository.get_all_services(db, skip, limit)
-    
-    # ... (thêm các hàm get, update, delete cho ChatbotService)
+
+    @staticmethod
+    async def update_service(db: AsyncSession, service_id: uuid.UUID, data: ChatbotServiceCreate):
+        try:
+            result = await ChatbotServiceRepository.update_service(db, service_id, data)
+            if not result:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Không tìm thấy dịch vụ"
+                )
+            return result
+        except Exception as e:
+            # Kiểm tra xem có phải lỗi duplicate name không
+            if "duplicate key value violates unique constraint" in str(e) and "chatbot_services_name_key" in str(e):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Dịch vụ với tên '{data.name}' đã tồn tại. Vui lòng chọn tên khác."
+                )
+            # Lỗi database khác
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi cập nhật dịch vụ: {str(e)}"
+            )
+
+    @staticmethod
+    async def delete_service(db: AsyncSession, service_id: uuid.UUID):
+        return await ChatbotServiceRepository.delete_service(db, service_id)
 
     # --- Admin Services for ChatbotPlan ---
     @staticmethod
     async def create_plan(db: AsyncSession, data: ChatbotPlanCreate):
-        return await ChatbotPlanRepository.create_plan(db, data)
+        try:
+            return await ChatbotPlanRepository.create_plan(db, data)
+        except ValueError as e:
+            # Lỗi validation (duplicate name, etc.)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(e)
+            )
+        except Exception as e:
+            # Lỗi database khác
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi tạo gói cước: {str(e)}"
+            )
     
     @staticmethod
-    async def get_all_plans(db: AsyncSession, skip: int, limit: int):
+    async def list_plans(db: AsyncSession, skip: int, limit: int):
         return await ChatbotPlanRepository.get_all_plans(db, skip, limit)
 
-    # ... (thêm các hàm get, update, delete cho ChatbotPlan)
+    @staticmethod
+    async def update_plan(db: AsyncSession, plan_id: uuid.UUID, data: ChatbotPlanCreate):
+        try:
+            result = await ChatbotPlanRepository.update_plan(db, plan_id, data)
+            if not result:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Không tìm thấy gói cước"
+                )
+            return result
+        except ValueError as e:
+            # Lỗi validation (duplicate name, etc.)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(e)
+            )
+        except Exception as e:
+            # Lỗi database khác
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi cập nhật gói cước: {str(e)}"
+            )
+
+    @staticmethod
+    async def delete_plan(db: AsyncSession, plan_id: uuid.UUID):
+        return await ChatbotPlanRepository.delete_plan(db, plan_id)
+
+    # --- Admin Services for User Subscriptions ---
+    @staticmethod
+    async def list_user_subscriptions(db: AsyncSession, skip: int, limit: int):
+        return await UserChatbotSubscriptionRepository.get_all_subscriptions(db, skip, limit)
+
+    @staticmethod
+    async def list_pending_subscriptions(db: AsyncSession, skip: int, limit: int):
+        """Lấy danh sách các subscription đang chờ phê duyệt"""
+        return await UserChatbotSubscriptionRepository.get_pending_subscriptions(db, skip, limit)
+
+    @staticmethod
+    async def approve_subscription(db: AsyncSession, subscription_id: uuid.UUID, admin_notes: str = None):
+        """Admin phê duyệt subscription và xóa các gói cũ"""
+        try:
+            # Lấy subscription cần phê duyệt
+            subscription = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, subscription_id)
+            if not subscription:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Không tìm thấy subscription"
+                )
+            
+            if subscription.status != 'pending':
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Subscription này không ở trạng thái chờ phê duyệt"
+                )
+
+            # Xóa các gói cũ của user này
+            await UserChatbotSubscriptionRepository.deactivate_existing_subscriptions(db, subscription.user_id)
+            
+            # Phê duyệt gói mới
+            subscription.status = 'approved'
+            subscription.is_active = True
+            subscription.updated_at = get_vn_now()
+            
+            # Tạo hoặc cập nhật API Key với scopes từ plan
+            scopes = [service.name for service in subscription.plan.services]
+            await UserApiKeyRepository.create_or_update_api_key(db, user_id=subscription.user_id, scopes=scopes)
+            
+            await db.commit()
+            await db.refresh(subscription)
+            
+            return subscription
+            
+        except Exception as e:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi phê duyệt subscription: {str(e)}"
+            )
+
+    @staticmethod
+    async def reject_subscription(db: AsyncSession, subscription_id: uuid.UUID, admin_notes: str = None):
+        """Admin từ chối subscription"""
+        try:
+            subscription = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, subscription_id)
+            if not subscription:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Không tìm thấy subscription"
+                )
+            
+            if subscription.status != 'pending':
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Subscription này không ở trạng thái chờ phê duyệt"
+                )
+
+            subscription.status = 'rejected'
+            subscription.is_active = False
+            subscription.updated_at = get_vn_now()
+            
+            await db.commit()
+            await db.refresh(subscription)
+            
+            return subscription
+            
+        except Exception as e:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi từ chối subscription: {str(e)}"
+            )
+
+    @staticmethod
+    async def create_user_subscription(db: AsyncSession, data: UserChatbotSubscriptionCreate):
+        # This is business logic, should stay in the service
+        plan = await ChatbotPlanRepository.get_plan(db, data.plan_id)
+        if not plan:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found")
+
+        # You would also fetch user info if needed
+        # user = await UserRepository.get_by_id(db, data.user_id) ...
+
+        subscription = UserChatbotSubscription(
+            user_id=data.user_id,
+            plan_id=data.plan_id,
+            start_date=datetime.utcnow(),
+            end_date=datetime.utcnow() + relativedelta(months=data.months_subscribed),
+            months_subscribed=data.months_subscribed,
+            total_price=plan.monthly_price * data.months_subscribed,  # Example price calculation
+            is_active=False,  # Mặc định không active, cần admin phê duyệt
+            status='pending'  # Mặc định chờ phê duyệt
+        )
+        return await UserChatbotSubscriptionRepository.create_subscription(db, subscription)
+
+    @staticmethod
+    async def update_user_subscription(db: AsyncSession, subscription_id: uuid.UUID, data: dict):
+        return await UserChatbotSubscriptionRepository.update_subscription(db, subscription_id, data)
+
+    @staticmethod
+    async def delete_user_subscription(db: AsyncSession, subscription_id: uuid.UUID):
+        return await UserChatbotSubscriptionRepository.delete_subscription(db, subscription_id)
+
+    # --- Permissions Services ---
+    @staticmethod
+    async def list_permissions(db: AsyncSession, skip: int, limit: int):
+        # Tạm thời trả về empty list cho đến khi implement permissions
+        return []
+
+    @staticmethod
+    async def create_permission(db: AsyncSession, data: dict):
+        # Tạm thời trả về success cho đến khi implement permissions
+        return {"message": "Permission created successfully"}
+
+    @staticmethod
+    async def update_permission(db: AsyncSession, permission_id: uuid.UUID, data: dict):
+        # Tạm thời trả về success cho đến khi implement permissions
+        return {"message": "Permission updated successfully"}
+
+    @staticmethod
+    async def delete_permission(db: AsyncSession, permission_id: uuid.UUID):
+        # Tạm thời trả về success cho đến khi implement permissions
+        return {"message": "Permission deleted successfully"}
 
 
     # --- User-facing Services ---
@@ -86,10 +298,7 @@ class ChatbotSubscriptionService:
         total_discount = total_price_before_discount * discount_rate
         final_price = total_price_before_discount - total_discount
 
-        # 2. Vô hiệu hóa các subscription cũ
-        await UserChatbotSubscriptionRepository.deactivate_existing_subscriptions(db, current_user.id)
-
-        # 3. Tạo subscription mới
+        # 2. Tạo subscription mới (chờ admin phê duyệt)
         start_date = get_vn_now()
         end_date = start_date + relativedelta(months=data.months_subscribed)
         
@@ -100,15 +309,12 @@ class ChatbotSubscriptionService:
             end_date=end_date,
             months_subscribed=data.months_subscribed,
             total_price=final_price,
-            is_active=True
+            is_active=False,  # Chỉ active khi admin phê duyệt
+            status='pending'  # Chờ admin phê duyệt
         )
         created_subscription = await UserChatbotSubscriptionRepository.create_subscription(db, new_subscription)
 
-        # 4. Tạo hoặc cập nhật API Key với scopes từ plan
-        scopes = [service.name for service in plan.services]
-        await UserApiKeyRepository.create_or_update_api_key(db, user_id=current_user.id, scopes=scopes)
-        
-        # 5. Lấy lại subscription với đầy đủ thông tin để trả về response
+        # 3. Lấy lại subscription với đầy đủ thông tin để trả về response
         full_subscription = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, created_subscription.id)
 
         return full_subscription 
