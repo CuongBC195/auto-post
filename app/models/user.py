@@ -37,5 +37,9 @@ class User(Base):
     product_components = relationship("ProductComponent", back_populates="user", cascade="all, delete-orphan")
     warranty_services = relationship("WarrantyService", back_populates="user", cascade="all, delete-orphan")
 
+    # Chatbot Relationships
+    chatbot_subscriptions = relationship("UserChatbotSubscription", back_populates="user", cascade="all, delete-orphan")
+    api_key = relationship("UserApiKey", back_populates="user", uselist=False, cascade="all, delete-orphan")
+
     def __repr__(self):
         return f"<User(email='{self.email}')>"

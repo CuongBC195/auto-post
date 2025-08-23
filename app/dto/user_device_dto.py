@@ -23,6 +23,7 @@ class UserDeviceCreate(BaseModel):
     device_type: str = Field(..., description="Loại máy (mới hay cũ)")
     battery_condition: Optional[str] = Field(None, description="Tình trạng pin")
     price: float = Field(..., description="Giá")
+    wholesale_price: Optional[float] = Field(None, description="Giá bán buôn")
     inventory: int = Field(0, description="Tồn kho")
     notes: Optional[str] = Field(None, description="Ghi chú")
 
@@ -40,6 +41,7 @@ class UserDeviceUpdate(BaseModel):
     device_type: Optional[str] = Field(None, description="Loại máy (mới hay cũ)")
     battery_condition: Optional[str] = Field(None, description="Tình trạng pin")
     price: Optional[float] = Field(None, description="Giá")
+    wholesale_price: Optional[float] = Field(None, description="Giá bán buôn")
     inventory: Optional[int] = Field(None, description="Tồn kho")
     notes: Optional[str] = Field(None, description="Ghi chú")
 
@@ -59,6 +61,7 @@ class UserDeviceRead(BaseModel):
     device_type: str
     battery_condition: Optional[str] = None
     price: float
+    wholesale_price: Optional[float] = None
     inventory: int
     notes: Optional[str] = None
     created_at: datetime
@@ -80,6 +83,7 @@ class UserDeviceDetailRead(BaseModel):
     device_type: str
     battery_condition: Optional[str] = None
     price: float
+    wholesale_price: Optional[float] = None
     inventory: int
     notes: Optional[str] = None
     created_at: datetime

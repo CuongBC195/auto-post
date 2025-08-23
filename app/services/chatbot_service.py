@@ -3,6 +3,7 @@ from typing import Dict, Any
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
+from fastapi import HTTPException, status
 
 from app.models.user_device import UserDevice
 from app.models.user import User
@@ -156,17 +157,24 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi xóa sản phẩm khỏi chatbot: {e}")
 
     @staticmethod
-    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str) -> Dict[str, Any]:
+    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None) -> Dict[str, Any]:
         """
         Gửi yêu cầu chat đến chatbot backend.
         """
+        # Chuyển đổi scopes thành access code
+        access = ChatbotService._convert_scopes_to_access(scopes)
+        logger.info(f"Chat request - Thread: {thread_id}, Customer: {customer_id}, LLM: {llm_provider}, Access: {access}")
+        
         url = f"{CHATBOT_API_BASE_URL}/chat/{thread_id}"
         payload = {
             "query": query,
             "customer_id": customer_id,
             "llm_provider": llm_provider,
-            "api_key": api_key
+            "api_key": api_key,
+            "access": access  # Sử dụng access thay vì scopes
         }
+        
+        logger.info(f"Payload gửi đến chatbot: {payload}")
 
         async with httpx.AsyncClient() as client:
             try:
@@ -174,11 +182,97 @@ class ChatbotService:
                 response.raise_for_status()
                 return response.json()
             except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi chat với bot: {e.response.text}")
-                raise
+                logger.error(f"Lỗi từ Chatbot backend (HTTP {e.response.status_code}): {e.response.text}")
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Có lỗi xảy ra khi kết nối đến dịch vụ chatbot. Vui lòng thử lại sau."
+                )
             except Exception as e:
                 logger.error(f"Lỗi không xác định khi chat với bot: {e}")
-                raise
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Lỗi hệ thống không xác định khi xử lý yêu cầu chat."
+                )
+
+    @staticmethod
+    def _convert_scopes_to_access(scopes: list[str] = None) -> int:
+        """
+        Chuyển đổi scopes thành access code cho chatbot API.
+        Dựa trên 3 combo plans thực tế:
+        
+        📋 COMBO PLANS:
+        - Combo Toàn diện 4: Tất cả dịch vụ (access = 123)
+        - Combo Tiết kiệm 2: Sửa chữa + Bán điện thoại (access = 12)  
+        - Combo Nâng cao 3: Sửa chữa + Bán điện thoại + Bán linh kiện (access = 123)
+        
+        🔢 ACCESS CODES:
+        - 0: Không có quyền
+        - 1: Chỉ sản phẩm (Bán điện thoại)
+        - 2: Chỉ dịch vụ (Sửa chữa)
+        - 3: Sản phẩm + Dịch vụ (1 | 2 = 3)
+        - 12: Dịch vụ + Sản phẩm (2 | 1 = 3, nhưng logic đặc biệt)
+        - 123: Tất cả (Sản phẩm + Dịch vụ + Phụ kiện)
+        """
+        if not scopes:
+            logger.info("Không có scopes, trả về access = 0")
+            return 0  # Không có quyền
+        
+        # Nếu có "*" nghĩa là có tất cả quyền (Combo Toàn diện 4)
+        if "*" in scopes:
+            logger.info("Có scope '*' (Combo Toàn diện 4), trả về access = 123")
+            return 123  # Tất cả: sản phẩm + dịch vụ + phụ kiện
+        
+        logger.info(f"Chuyển đổi scopes {scopes} thành access code")
+        
+        # Map scopes thành access code dựa trên combo plans thực tế
+        access_map = {
+            # Combo Tiết kiệm 2: Sửa chữa + Bán điện thoại
+            "sửa chữa": 2,
+            "dịch vụ sửa chữa": 2,
+            "repair": 2,
+            "service": 2,
+            
+            # Bán điện thoại
+            "bán điện thoại": 1,
+            "sản phẩm": 1,
+            "product": 1,
+            "phone": 1,
+            
+            # Bán linh kiện (chỉ có trong Combo Nâng cao 3)
+            "bán linh kiện": 3,
+            "linh kiện": 3,
+            "phụ kiện": 3,
+            "accessory": 3,
+            "component": 3,
+        }
+        
+        access_code = 0
+        for scope in scopes:
+            scope_lower = scope.lower()
+            for key, value in access_map.items():
+                if key in scope_lower:
+                    access_code |= value  # Sử dụng bitwise OR để kết hợp quyền
+                    logger.info(f"Scope '{scope}' -> {key} -> access += {value} (tổng: {access_code})")
+                    break
+        
+        # Xử lý đặc biệt cho Combo Tiết kiệm 2
+        # Nếu có cả sửa chữa (2) và bán điện thoại (1) thì access = 12 (không phải 3)
+        if access_code == 3 and len(scopes) == 2:
+            # Kiểm tra xem có phải là combo tiết kiệm 2 không
+            has_repair = any("sửa chữa" in scope.lower() or "repair" in scope.lower() for scope in scopes)
+            has_sales = any("bán điện thoại" in scope.lower() or "product" in scope.lower() for scope in scopes)
+            
+            if has_repair and has_sales:
+                logger.info("Phát hiện Combo Tiết kiệm 2: Sửa chữa + Bán điện thoại -> access = 12")
+                access_code = 12
+        
+        # Nếu không có quyền nào được map, trả về 0
+        if access_code == 0:
+            logger.warning(f"Không thể map scopes {scopes} thành access code, sử dụng 0")
+            return 0
+            
+        logger.info(f"Kết quả chuyển đổi: scopes {scopes} -> access {access_code}")
+        return access_code
 
     @staticmethod
     async def add_service(brand_id: uuid.UUID, current_user: User):
@@ -239,3 +333,106 @@ class ChatbotService:
                 logger.error(f"Lỗi khi xóa dịch vụ khỏi chatbot: {e.response.text}")
             except Exception as e:
                 logger.error(f"Lỗi không xác định khi xóa dịch vụ khỏi chatbot: {e}")
+
+    @staticmethod
+    async def add_product_component(product_component_id: uuid.UUID, current_user: User):
+        """
+        Thêm một linh kiện mới vào Elasticsearch thông qua Chatbot API.
+        Chạy trong background task với session riêng.
+        """
+        async with async_session() as db:
+            from app.repositories.product_component_repository import ProductComponentRepository
+            product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+            if not product_component:
+                logger.error(f"Không tìm thấy ProductComponent với ID: {product_component_id} trong background task.")
+                return
+
+            customer_id = str(current_user.id)
+            url = f"{CHATBOT_API_BASE_URL}/insert-accessory-row/{customer_id}"
+            
+            # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho chatbot
+            accessory_data = {
+                "accessory_code": product_component.product_code,
+                "accessory_name": product_component.product_name,
+                "lifecare_price": float(product_component.amount) if product_component.amount else None,
+                "trademark": product_component.trademark,
+                "guarantee": product_component.guarantee,
+                "inventory": product_component.stock,
+                "specifications": product_component.description,
+                "avatar_images": product_component.product_photo,
+                "link_accessory": product_component.product_link,
+                "category": product_component.category,
+                "properties": product_component.properties
+            }
+
+            async with httpx.AsyncClient() as client:
+                try:
+                    response = await client.post(url, json=accessory_data)
+                    response.raise_for_status()
+                    logger.info(f"Thêm linh kiện {product_component.product_code} vào chatbot thành công.")
+                except httpx.HTTPStatusError as e:
+                    logger.error(f"Lỗi khi thêm linh kiện vào chatbot: {e.response.text}")
+                except Exception as e:
+                    logger.error(f"Lỗi không xác định khi thêm linh kiện vào chatbot: {e}")
+
+    @staticmethod
+    async def update_product_component(product_component_id: uuid.UUID, current_user: User):
+        """
+        Cập nhật một linh kiện trong Elasticsearch thông qua Chatbot API.
+        Chạy trong background task với session riêng.
+        """
+        async with async_session() as db:
+            from app.repositories.product_component_repository import ProductComponentRepository
+            product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+            if not product_component or not product_component.product_code:
+                logger.error(f"Không tìm thấy ProductComponent hoặc product_code với ID: {product_component_id} trong background task.")
+                return
+
+            customer_id = str(current_user.id)
+            accessory_id = product_component.product_code
+            url = f"{CHATBOT_API_BASE_URL}/accessory/{customer_id}/{accessory_id}"
+            
+            # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho chatbot
+            accessory_data = {
+                "accessory_code": product_component.product_code,
+                "accessory_name": product_component.product_name,
+                "lifecare_price": float(product_component.amount) if product_component.amount else None,
+                "trademark": product_component.trademark,
+                "guarantee": product_component.guarantee,
+                "inventory": product_component.stock,
+                "specifications": product_component.description,
+                "avatar_images": product_component.product_photo,
+                "link_accessory": product_component.product_link,
+                "category": product_component.category,
+                "properties": product_component.properties
+            }
+
+            async with httpx.AsyncClient() as client:
+                try:
+                    response = await client.put(url, json=accessory_data)
+                    response.raise_for_status()
+                    logger.info(f"Cập nhật linh kiện {accessory_id} trong chatbot thành công.")
+                except httpx.HTTPStatusError as e:
+                    logger.error(f"Lỗi khi cập nhật linh kiện trong chatbot: {e.response.text}")
+                except Exception as e:
+                    logger.error(f"Lỗi không xác định khi cập nhật linh kiện trong chatbot: {e}")
+
+    @staticmethod
+    async def delete_product_component(product_code: str, current_user: User):
+        """
+        Xóa một linh kiện khỏi Elasticsearch thông qua Chatbot API.
+        Sử dụng product_code làm ID linh kiện.
+        """
+        customer_id = str(current_user.id)
+        accessory_id = product_code
+        url = f"{CHATBOT_API_BASE_URL}/accessory/{customer_id}/{accessory_id}"
+
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.delete(url)
+                response.raise_for_status()
+                logger.info(f"Xóa linh kiện {product_code} khỏi chatbot thành công.")
+            except httpx.HTTPStatusError as e:
+                logger.error(f"Lỗi khi xóa linh kiện khỏi chatbot: {e.response.text}")
+            except Exception as e:
+                logger.error(f"Lỗi không xác định khi xóa linh kiện khỏi chatbot: {e}")

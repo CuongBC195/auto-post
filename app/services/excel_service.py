@@ -288,7 +288,7 @@ class ExcelService:
                         if device_info and color and device_storage:
                             duplicate_device = await user_device_repository.find_duplicate(
                                 db, user_id, device_info.id, color.id, device_storage.id,
-                                price, device_type, device_condition, battery_condition, warranty
+                                price, None, device_type, device_condition, battery_condition, warranty
                             )
                             if duplicate_device:
                                 error += 1
@@ -321,6 +321,11 @@ class ExcelService:
                         
                         update_fields['price'] = price
                         update_fields['inventory'] = inventory
+                        
+                        # Handle wholesale_price field
+                        wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else None
+                        if wholesale_price is not None:
+                            update_fields['wholesale_price'] = wholesale_price
                         
                         warranty = safe_str(row.get("Bảo hành"))
                         if warranty is not None:
@@ -396,10 +401,13 @@ class ExcelService:
                     warranty = safe_str(row.get("Bảo hành"))
                     notes = safe_str(row.get("Ghi chú"))
                     
+                    # Handle wholesale_price field
+                    wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else None
+                    
                     # Kiểm tra thiết bị trùng lặp trước khi tạo mới
                     duplicate_device = await user_device_repository.find_duplicate(
                         db, user_id, device_info.id, color.id, device_storage.id,
-                        price, device_type, device_condition, battery_condition, warranty
+                        price, wholesale_price, device_type, device_condition, battery_condition, warranty
                     )
                     if duplicate_device:
                         error += 1
@@ -425,6 +433,7 @@ class ExcelService:
                         device_type=device_type,
                         battery_condition=battery_condition,
                         price=price,
+                        wholesale_price=wholesale_price,
                         inventory=inventory,
                         notes=notes,
                         created_at=created_at,
@@ -492,6 +501,7 @@ class ExcelService:
                 "Loại máy": device.device_type,
                 "Tình trạng pin": device.battery_condition,
                 "Giá": device.price,
+                "Giá bán buôn": device.wholesale_price,
                 "Tồn kho": device.inventory,
                 "Bảo hành": device.warranty,
                 "Ghi chú": device.notes,
@@ -750,6 +760,9 @@ class ExcelService:
                             await ProductComponentRepository.update(db, existing_component.id, update_data)
                             updated_count += 1
                             success += 1
+                            
+                            # Thêm background task để đồng bộ với chatbot
+                            background_tasks.add_task(ChatbotService.update_product_component, existing_component.id, current_user)
                         else:
                             success += 1
                     else:
@@ -781,6 +794,9 @@ class ExcelService:
                             new_component = await ProductComponentRepository.create(db, component_data)
                             created_count += 1
                             success += 1
+                            
+                            # Thêm background task để đồng bộ với chatbot
+                            background_tasks.add_task(ChatbotService.add_product_component, new_component.id, current_user)
                         except Exception as create_error:
                             error += 1
                             errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
@@ -813,6 +829,9 @@ class ExcelService:
                         new_component = await ProductComponentRepository.create(db, component_data)
                         created_count += 1
                         success += 1
+                        
+                        # Thêm background task để đồng bộ với chatbot
+                        background_tasks.add_task(ChatbotService.add_product_component, new_component.id, current_user)
                     except Exception as create_error:
                         error += 1
                         errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")

@@ -14,6 +14,7 @@ from app.repositories.user_repository import UserRepository
 from fastapi.security import HTTPBearer
 
 security = HTTPBearer()
+security_optional = HTTPBearer(auto_error=False)  # Không tự động ném lỗi
 
 # ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
 def now_vn_naive():
@@ -90,7 +91,7 @@ async def get_current_active_superuser(current_user: User = Depends(get_current_
     return current_user
 
 
-async def get_current_user_optional(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security), 
+async def get_current_user_optional(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_optional), 
                                   db: AsyncSession = Depends(get_db)) -> Optional[User]:
     """Xác thực và lấy thông tin người dùng hiện tại từ token, nhưng không bắt buộc."""
     if not credentials or not credentials.credentials:

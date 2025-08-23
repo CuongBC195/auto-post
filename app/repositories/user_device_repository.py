@@ -102,6 +102,7 @@ class UserDeviceRepository:
             device_type=data.device_type,
             battery_condition=battery_condition,
             price=data.price,
+            wholesale_price=data.wholesale_price,
             inventory=data.inventory,
             notes=data.notes
         )
@@ -172,6 +173,11 @@ class UserDeviceRepository:
         if filters.get("price_max") is not None:
             query = query.where(UserDevice.price <= filters["price_max"])
             
+        if filters.get("wholesale_price_min") is not None:
+            query = query.where(UserDevice.wholesale_price >= filters["wholesale_price_min"])
+        if filters.get("wholesale_price_max") is not None:
+            query = query.where(UserDevice.wholesale_price <= filters["wholesale_price_max"])
+            
         if filters.get("storage_capacity") is not None:
             # We need to join with DeviceStorage to filter by capacity
             query = query.join(DeviceStorage).where(DeviceStorage.capacity == filters["storage_capacity"])
@@ -236,6 +242,12 @@ class UserDeviceRepository:
                     query = query.order_by(Color.name.desc())
                 else:
                     query = query.order_by(Color.name.asc())
+            elif sort_by in ['wholesale_price']:
+                # Sắp xếp theo giá bán buôn
+                if sort_order == 'desc':
+                    query = query.order_by(UserDevice.wholesale_price.desc().nullslast())
+                else:
+                    query = query.order_by(UserDevice.wholesale_price.asc().nullslast())
 
         query = query.offset(skip).limit(limit)
         
@@ -372,6 +384,7 @@ class UserDeviceRepository:
         color_id: uuid.UUID,
         device_storage_id: uuid.UUID,
         price: float,
+        wholesale_price: Optional[float],
         device_type: str,
         device_condition: str,
         battery_condition: Optional[str],
@@ -388,6 +401,7 @@ class UserDeviceRepository:
             color_id: ID màu sắc
             device_storage_id: ID dung lượng
             price: Giá
+            wholesale_price: Giá bán buôn
             device_type: Loại thiết bị
             device_condition: Tình trạng thiết bị
             battery_condition: Tình trạng pin
@@ -407,6 +421,7 @@ class UserDeviceRepository:
             UserDevice.color_id == color_id,
             UserDevice.device_storage_id == device_storage_id,
             UserDevice.price == price,
+            UserDevice.wholesale_price == wholesale_price,
             UserDevice.device_type == device_type,
             UserDevice.device_condition == device_condition,
             UserDevice.battery_condition == formatted_battery_condition,

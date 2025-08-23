@@ -6,6 +6,8 @@ from datetime import datetime, timezone, timedelta
 
 from app.database.database import get_db
 from app.dto.subscription_dto import SubscriptionCreate, SubscriptionCreateSimple, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
+from app.dto.my_subscription_dto import MySubscriptionsRead # Import DTO mới
+from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionRead # Import DTO
 from app.services.user_subscription_service import UserSubscriptionService
 from app.services.subscription_plan_service import SubscriptionPlanService
 from app.middlewares.auth_middleware import get_current_active_superuser, get_current_user
@@ -13,6 +15,7 @@ from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
 from app.models.subscription import Subscription
 from app.repositories.subscription_repository import SubscriptionRepository
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository # Import repo chatbot
 
 router = APIRouter()
 
@@ -205,19 +208,25 @@ async def get_subscriptions(
     return await UserSubscriptionService.get_all_subscriptions(db, skip, limit)
 
 
-@router.get("/me", response_model=SubscriptionRead)
+@router.get("/me", response_model=MySubscriptionsRead)
 async def get_my_subscription(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
-    [USER] Lấy thông tin gói đăng ký của chính người dùng đang đăng nhập.
-
-    **Chức năng:**
-    - Bất kỳ người dùng nào đã đăng nhập cũng có thể gọi API này.
-    - Trả về chi tiết gói đăng ký (`UserSubscription`) mà họ đang sử dụng.
+    [USER] Lấy thông tin tất cả các gói đăng ký của chính người dùng đang đăng nhập.
     """
-    return await UserSubscriptionService.get_user_subscription(db, current_user.id)
+    video_sub_orm = await UserSubscriptionService.get_user_subscription(db, current_user.id)
+    chatbot_sub_orm = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, current_user.id)
+    
+    # Chuyển đổi tường minh từ SQLAlchemy model sang Pydantic DTO
+    video_sub_dto = SubscriptionRead.from_orm(video_sub_orm) if video_sub_orm else None
+    chatbot_sub_dto = UserChatbotSubscriptionRead.from_orm(chatbot_sub_orm) if chatbot_sub_orm else None
+
+    return MySubscriptionsRead(
+        video_subscription=video_sub_dto,
+        chatbot_subscription=chatbot_sub_dto
+    )
 
 
 @router.get("/{subscription_id}", response_model=SubscriptionPlanRead)

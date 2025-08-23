@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
 from app.database.database import get_db
-from app.middlewares.auth_middleware import get_current_user
+from app.middlewares.api_key_middleware import get_user_for_chatbot
 from app.models.user import User
 from app.dto.chatbot_dto import ChatRequest
 from app.services.chatbot_service import ChatbotService
@@ -11,16 +11,19 @@ from app.dto.response import ResponseModel
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/chatbot", tags=["Chatbot"])
+router = APIRouter(tags=["Chatbot"])
 
 @router.post("/chat")
 async def chat_endpoint(
     request: ChatRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot) # Nhận tuple (user, scopes)
 ):
     try:
-        # If api_key is not provided in request, fetch it from user database
+        # Unpack auth result
+        current_user, scopes = auth_result
+        
+        # Logic lấy API key của LLM provider (Gemini/OpenAI) vẫn như cũ
         api_key = request.api_key
         if not api_key:
             if request.llm_provider == "google_genai":
@@ -51,12 +54,15 @@ async def chat_endpoint(
         thread_id = str(current_user.id)
         customer_id = str(current_user.id)
         
+        logger.info(f"Chatbot request - User: {current_user.id}, Scopes: {scopes}")
+        
         response = await ChatbotService.chat_with_bot(
             thread_id=thread_id,
             query=request.query,
             customer_id=customer_id,
             llm_provider=request.llm_provider,
-            api_key=api_key
+            api_key=api_key,
+            scopes=scopes  # Truyền thêm scopes
         )
         return ResponseModel.success(data=response, message="Chatbot response")
     except HTTPException:
