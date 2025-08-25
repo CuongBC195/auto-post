@@ -74,6 +74,9 @@ class UserDeviceService:
         
         # Thêm sản phẩm vào chatbot trong background
         background_tasks.add_task(ChatbotService.add_product, user_device.id, current_user)
+        
+        # Không cần đồng bộ với ChatbotCustom vì user device không phải là product component
+        # ChatbotCustom chỉ xử lý linh kiện (accessories), không phải thiết bị điện thoại
             
         return user_device
     

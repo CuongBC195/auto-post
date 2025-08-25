@@ -14,6 +14,7 @@ from app.repositories.user_device_repository import UserDeviceRepository
 from app.repositories.brand_repository import BrandRepository
 from app.database.database import async_session
 from app.configs.settings import settings
+from app.services.chatbot_sync_service import ChatbotSyncService
 
 
 logger = logging.getLogger(__name__)
@@ -436,3 +437,106 @@ class ChatbotService:
                 logger.error(f"Lỗi khi xóa linh kiện khỏi chatbot: {e.response.text}")
             except Exception as e:
                 logger.error(f"Lỗi không xác định khi xóa linh kiện khỏi chatbot: {e}")
+
+    # Methods for ChatbotCustom (Linh Kiện Hoàng Mai) integration
+    @staticmethod
+    async def add_product_component_to_custom(component_id: uuid.UUID, user: User):
+        """
+        Thêm linh kiện vào ChatbotCustom (Hoàng Mai)
+        """
+        try:
+            async with async_session() as db:
+                success = await ChatbotSyncService.sync_product_component(
+                    db, str(component_id), user, "create"
+                )
+                if success:
+                    logger.info(f"Thêm linh kiện {component_id} vào ChatbotCustom thành công.")
+                else:
+                    logger.error(f"Lỗi khi thêm linh kiện {component_id} vào ChatbotCustom.")
+        except Exception as e:
+            logger.error(f"Lỗi khi thêm linh kiện vào ChatbotCustom: {e}")
+
+    @staticmethod
+    async def update_product_component_in_custom(component_id: uuid.UUID, user: User):
+        """
+        Cập nhật linh kiện trong ChatbotCustom
+        """
+        try:
+            async with async_session() as db:
+                success = await ChatbotSyncService.sync_product_component(
+                    db, str(component_id), user, "update"
+                )
+                if success:
+                    logger.info(f"Cập nhật linh kiện {component_id} trong ChatbotCustom thành công.")
+                else:
+                    logger.error(f"Lỗi khi cập nhật linh kiện {component_id} trong ChatbotCustom.")
+        except Exception as e:
+            logger.error(f"Lỗi khi cập nhật linh kiện trong ChatbotCustom: {e}")
+
+    @staticmethod
+    async def delete_product_component_from_custom(component_id: str, user: User):
+        """
+        Xóa linh kiện khỏi ChatbotCustom
+        """
+        try:
+            async with async_session() as db:
+                success = await ChatbotSyncService.sync_product_component(
+                    db, component_id, user, "delete"
+                )
+                if success:
+                    logger.info(f"Xóa linh kiện {component_id} khỏi ChatbotCustom thành công.")
+                else:
+                    logger.error(f"Lỗi khi xóa linh kiện {component_id} khỏi ChatbotCustom.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa linh kiện khỏi ChatbotCustom: {e}")
+
+    @staticmethod
+    async def sync_all_user_components_to_custom(user: User):
+        """
+        Đồng bộ toàn bộ linh kiện của user với ChatbotCustom
+        """
+        try:
+            async with async_session() as db:
+                success = await ChatbotSyncService.sync_all_user_components(db, user)
+                if success:
+                    logger.info(f"Đồng bộ toàn bộ linh kiện của user {user.id} với ChatbotCustom thành công.")
+                else:
+                    logger.error(f"Lỗi khi đồng bộ toàn bộ linh kiện của user {user.id} với ChatbotCustom.")
+                return success
+        except Exception as e:
+            logger.error(f"Lỗi khi đồng bộ toàn bộ linh kiện với ChatbotCustom: {e}")
+            return False
+
+    @staticmethod
+    async def sync_excel_import_to_mobile_store(file_content: bytes, user: User):
+        """
+        Đồng bộ dữ liệu từ file Excel import với ChatbotMobileStore
+        Sử dụng API /insert-accessory/{customer_id} để upload file Excel
+        """
+        try:
+            logger.info(f"Bắt đầu đồng bộ Excel import với ChatbotMobileStore cho user: {user.email}")
+            
+            customer_id = str(user.id)
+            url = f"{CHATBOT_API_BASE_URL}/insert-accessory/{customer_id}"
+            logger.info(f"Gọi API ChatbotMobileStore Excel import: {url}")
+            
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                # Tạo form data với file Excel
+                files = {"file": ("import.xlsx", file_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+                
+                response = await client.post(url, files=files)
+                
+                logger.info(f"Response từ ChatbotMobileStore Excel import: {response.status_code}")
+                
+                if response.status_code == 200:
+                    response_data = response.json()
+                    logger.info(f"Excel import thành công: {response_data}")
+                    return True, response_data
+                else:
+                    logger.error(f"Excel import thất bại: {response.status_code} - {response.text}")
+                    return False, f"HTTP {response.status_code}: {response.text}"
+                    
+        except Exception as e:
+            error_msg = f"Lỗi đồng bộ Excel import với ChatbotMobileStore: {str(e)}"
+            logger.error(error_msg, exc_info=True)
+            return False, error_msg

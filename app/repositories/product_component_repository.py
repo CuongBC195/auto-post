@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.product_component import ProductComponent
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate
+from app.dto.product_component_dto import ProductComponentRead
+from app.exceptions.api_exceptions import NotFoundException
 
 
 class ProductComponentRepository:
@@ -22,13 +24,55 @@ class ProductComponentRepository:
             user_id=data.user_id,
             product_name=data.product_name,
             trademark=data.trademark,
-            category=data.category
+            category=data.category,
+            product_code=data.product_code
         )
         if existing_component:
-            raise ValueError(
-                f"Linh kiện '{data.product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_component.product_code}"
-            )
+            if existing_component.product_code == data.product_code:
+                raise ValueError(
+                    f"Linh kiện với mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này"
+                )
+            else:
+                raise ValueError(
+                    f"Linh kiện '{data.product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_component.product_code}"
+                )
 
+        # Tạo đối tượng ProductComponent
+        db_product_component = ProductComponent(
+            product_code=data.product_code,
+            product_name=data.product_name,
+            amount=data.amount,
+            trademark=data.trademark,
+            guarantee=data.guarantee,
+            stock=data.stock,
+            description=data.description,
+            product_photo=data.product_photo,
+            product_link=data.product_link,
+            user_id=data.user_id,
+            category=data.category
+        )
+
+        # Handle properties as JSON string if provided
+        if data.properties is not None:
+            # Validate that properties is a valid JSON string
+            try:
+                import json
+                if data.properties:  # Only validate if not empty
+                    json.loads(data.properties)
+                db_product_component.properties = data.properties
+            except json.JSONDecodeError:
+                raise ValueError("Properties must be a valid JSON string")
+
+        # Lưu vào database
+        db.add(db_product_component)
+        await db.commit()
+        await db.refresh(db_product_component)
+
+        return db_product_component
+
+    @staticmethod
+    async def create_without_duplicate_check(db: AsyncSession, data: ProductComponentCreate) -> ProductComponent:
+        """Tạo một thành phần sản phẩm mới mà không check trùng lặp (dùng cho import Excel khi có product_code)."""
         # Tạo đối tượng ProductComponent
         db_product_component = ProductComponent(
             product_code=data.product_code,
@@ -116,9 +160,17 @@ class ProductComponentRepository:
         user_id: uuid.UUID,
         product_name: str,
         trademark: Optional[str],
-        category: Optional[str]
+        category: Optional[str],
+        product_code: Optional[str] = None
     ) -> Optional[ProductComponent]:
-        """Tìm sản phẩm trùng lặp dựa trên user_id, tên, thương hiệu, danh mục."""
+        """Tìm sản phẩm trùng lặp dựa trên user_id, tên, thương hiệu, danh mục, và product_code."""
+        # Nếu có product_code, kiểm tra trùng lặp theo user_id và product_code trước
+        if product_code:
+            existing_by_code = await ProductComponentRepository.get_by_product_code_and_user_id(db, product_code, user_id)
+            if existing_by_code:
+                return existing_by_code
+        
+        # Kiểm tra trùng lặp theo tên, thương hiệu, danh mục (chỉ trong cùng user_id)
         query = select(ProductComponent).where(
             (ProductComponent.user_id == user_id) &
             (ProductComponent.product_name == product_name)
@@ -137,6 +189,12 @@ class ProductComponentRepository:
         db_product_component = result.scalars().first()
         if not db_product_component:
             return None
+
+        # Nếu cập nhật mã sản phẩm, kiểm tra xem mã mới đã tồn tại cho user này chưa
+        if data.product_code is not None and data.product_code != db_product_component.product_code:
+            existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, data.product_code, db_product_component.user_id)
+            if existing_product:
+                raise ValueError(f"Mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này")
 
         # Cập nhật các trường nếu được cung cấp
         if data.product_code is not None:

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Text, ForeignKey, Numeric, DateTime
+from sqlalchemy import Column, String, Integer, Text, ForeignKey, Numeric, DateTime, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID as pgUUID
 from sqlalchemy.orm import relationship
 from app.database.database import Base
@@ -9,7 +9,7 @@ class ProductComponent(Base):
     __tablename__ = 'product_components'
 
     id = Column(pgUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    product_code = Column(String, unique=True, nullable=False, index=True)
+    product_code = Column(String, nullable=False, index=True)  # Bỏ unique=True
     product_name = Column(String, nullable=False, index=True)
     amount = Column(Numeric(10, 2), nullable=False, default=0)
     trademark = Column(String, nullable=True)
@@ -30,6 +30,11 @@ class ProductComponent(Base):
 
     # Relationships
     user = relationship("User", back_populates="product_components")
+
+    # Tạo unique constraint theo user_id và product_code
+    __table_args__ = (
+        UniqueConstraint('user_id', 'product_code', name='ix_product_components_user_product_code'),
+    )
 
     def __repr__(self):
         return f"<ProductComponent(product_name='{self.product_name}', product_code='{self.product_code}')>" 

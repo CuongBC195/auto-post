@@ -7,6 +7,7 @@ from app.models.product_component import ProductComponent
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
 from app.repositories.product_component_repository import ProductComponentRepository
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
+from app.services.chatbot_sync_service import ChatbotSyncService
 
 
 class ProductComponentService:
@@ -21,10 +22,10 @@ class ProductComponentService:
         if not data.product_code:
             data.product_code = await ProductComponentService.generate_product_code(db, data.user_id)
         
-        # Kiểm tra xem mã sản phẩm đã tồn tại chưa
-        existing_product = await ProductComponentRepository.get_by_product_code(db, data.product_code)
+        # Kiểm tra xem mã sản phẩm đã tồn tại cho user này chưa
+        existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, data.product_code, data.user_id)
         if existing_product:
-            raise BadRequestException("Mã sản phẩm đã tồn tại")
+            raise BadRequestException(f"Mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này")
         
         # Tạo thành phần sản phẩm mới
         new_product_component = await ProductComponentRepository.create(db, data)
@@ -32,6 +33,15 @@ class ProductComponentService:
         # Chuyển đổi sang DTO để trả về
         # Properties are already stored as JSON string, no need to modify
         return ProductComponentRead(**new_product_component.__dict__)
+    
+    @staticmethod
+    async def create_product_component_with_sync(db: AsyncSession, data: ProductComponentCreate, user) -> ProductComponentRead:
+        """Tạo một thành phần sản phẩm mới (đồng bộ với ChatbotCustom được xử lý ở controller)."""
+        # Tạo linh kiện
+        new_component = await ProductComponentService.create_product_component(db, data)
+        
+        # Không cần đồng bộ ở đây vì controller đã có background task
+        return new_component
     
     @staticmethod
     async def get_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> ProductComponentRead:
@@ -50,11 +60,11 @@ class ProductComponentService:
         if not db_product_component:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
         
-        # Nếu cập nhật mã sản phẩm, kiểm tra xem mã mới đã tồn tại chưa
+        # Nếu cập nhật mã sản phẩm, kiểm tra xem mã mới đã tồn tại cho user này chưa
         if data.product_code is not None and data.product_code != db_product_component.product_code:
-            existing_product = await ProductComponentRepository.get_by_product_code(db, data.product_code)
+            existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, data.product_code, db_product_component.user_id)
             if existing_product:
-                raise BadRequestException("Mã sản phẩm đã tồn tại")
+                raise BadRequestException(f"Mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này")
         
         # Cập nhật thành phần sản phẩm
         updated_product_component = await ProductComponentRepository.update(db, product_component_id, data)
@@ -64,6 +74,15 @@ class ProductComponentService:
         # Chuyển đổi sang DTO để trả về
         # Properties are already stored as JSON string, no need to modify
         return ProductComponentRead(**updated_product_component.__dict__)
+    
+    @staticmethod
+    async def update_product_component_with_sync(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate, user) -> ProductComponentRead:
+        """Cập nhật thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
+        # Cập nhật linh kiện
+        updated_component = await ProductComponentService.update_product_component(db, product_component_id, data)
+        
+        # Không cần đồng bộ ở đây vì controller đã có background task
+        return updated_component
     
     @staticmethod
     async def get_all_product_components(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = None, user_id: Optional[uuid.UUID] = None, filters: Optional[dict] = None) -> dict:
@@ -101,6 +120,20 @@ class ProductComponentService:
         return await ProductComponentRepository.delete(db, product_component_id)
     
     @staticmethod
+    async def delete_product_component_with_sync(db: AsyncSession, product_component_id: uuid.UUID, user) -> bool:
+        """Xóa thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
+        # Lấy thông tin linh kiện trước khi xóa để đồng bộ
+        component = await ProductComponentService.get_product_component(db, product_component_id)
+        if not component:
+            raise NotFoundException("Không tìm thấy thành phần sản phẩm")
+        
+        # Xóa linh kiện
+        success = await ProductComponentService.delete_product_component(db, product_component_id)
+        
+        # Không cần đồng bộ ở đây vì controller đã có background task
+        return success
+    
+    @staticmethod
     async def generate_product_code(db: AsyncSession, user_id: uuid.UUID) -> str:
         """Tạo mã sản phẩm tự động theo định dạng LK000001, LK000002, ... cho từng người dùng."""
         # Đếm số lượng sản phẩm của người dùng
@@ -117,14 +150,14 @@ class ProductComponentService:
         # Tạo mã sản phẩm mới
         new_code = f"LK{count + 1:06d}"
         
-        # Kiểm tra xem mã đã tồn tại chưa (phòng trường hợp có xóa sản phẩm)
-        existing_product = await ProductComponentRepository.get_by_product_code(db, new_code)
+        # Kiểm tra xem mã đã tồn tại cho user này chưa (phòng trường hợp có xóa sản phẩm)
+        existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, new_code, user_id)
         if existing_product:
-            # Nếu đã tồn tại, tìm mã tiếp theo chưa sử dụng
+            # Nếu đã tồn tại, tìm mã tiếp theo chưa sử dụng cho user này
             i = count + 1
             while True:
                 new_code = f"LK{i:06d}"
-                existing_product = await ProductComponentRepository.get_by_product_code(db, new_code)
+                existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, new_code, user_id)
                 if not existing_product:
                     break
                 i += 1

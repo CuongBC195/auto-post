@@ -3,7 +3,7 @@ import io
 import logging
 import traceback
 from typing import List, Dict, Any, Optional
-import uuid
+import uuid 
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import BackgroundTasks
 import json
@@ -25,6 +25,7 @@ from app.models.brand import Brand
 from app.models.device_brand import DeviceBrand
 from app.repositories.device_brand_repository import DeviceBrandRepository
 from app.services.chatbot_service import ChatbotService
+from app.services.chatbot_sync_service import ChatbotSyncService
 from app.repositories.product_component_repository import ProductComponentRepository
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
 from app.models.product_component import ProductComponent
@@ -34,6 +35,10 @@ from datetime import datetime
 import pytz
 import re
 from app.dto.property_dto import PropertyCreate
+from app.services.product_component_service import ProductComponentService
+
+# Setup logger
+logger = logging.getLogger(__name__)
 
 
 def safe_str(val):
@@ -88,7 +93,8 @@ class ExcelService:
             'bao_hanh': ['12 tháng'],
             'brand': ['Apple'],
             'dung_luong': ['256GB/512GB/1TB'],
-            'mau_sac': ['Titan Tự nhiên, Titan Xanh, Titan Trắng, Titan Đen']
+            'mau_sac': ['Titan Tự nhiên, Titan Xanh, Titan Trắng, Titan Đen'],
+            'ghi_chu': ['Ghi chú mẫu về thiết bị']
         }
         df = pd.DataFrame(data)
         output = io.BytesIO()
@@ -349,6 +355,11 @@ class ExcelService:
                         await user_device_repository.update(db, existing_device.id, update_data)
                         updated_count += 1
                         success += 1
+                        
+                        # Thêm cập nhật sản phẩm vào chatbot trong background
+                        user = await UserRepository.get_by_id(db, user_id)
+                        if user:
+                            background_tasks.add_task(ChatbotService.update_product, existing_device.id, user)
                     else:
                         error += 1
                         errors.append(f"Dòng {current_row}: Không tìm thấy thiết bị với mã sản phẩm '{product_code}' thuộc người dùng hiện tại")
@@ -547,17 +558,44 @@ class ExcelService:
     @staticmethod
     async def export_product_components(db: AsyncSession, product_components: List[ProductComponentRead]) -> bytes:
         data = []
-        for component in product_components:
-            # Lấy tên danh mục
-            category_name = component.category
+        # Kiểm tra xem product_components có phải là response object không
+        if hasattr(product_components, 'data') and hasattr(product_components, 'total'):
+            # Nếu là response object, lấy danh sách components từ .data
+            actual_components = product_components.data
+        elif isinstance(product_components, dict) and 'data' in product_components:
+            # Nếu là dict, lấy danh sách components từ ['data']
+            actual_components = product_components['data']
+        else:
+            # Nếu là danh sách trực tiếp
+            actual_components = product_components
+        
+        for component in actual_components:
+            # Lấy tên danh mục - kiểm tra xem component có phải là object không
+            try:
+                if hasattr(component, 'category'):
+                    category_name = component.category
+                elif isinstance(component, dict) and 'category' in component:
+                    category_name = component['category']
+                else:
+                    category_name = ''
+            except Exception as e:
+                category_name = ''
             
             # Lấy key và values của thuộc tính
             property_display = None
-            if component.properties:
-                if isinstance(component.properties, str):
+            properties_value = None
+            
+            # Lấy properties từ component
+            if hasattr(component, 'properties'):
+                properties_value = component.properties
+            elif isinstance(component, dict) and 'properties' in component:
+                properties_value = component['properties']
+            
+            if properties_value:
+                if isinstance(properties_value, str):
                     # Nếu là chuỗi JSON
                     try:
-                        prop_data = json.loads(component.properties)
+                        prop_data = json.loads(properties_value)
                         if isinstance(prop_data, list) and len(prop_data) > 0:
                             # Nếu là array, xử lý từng phần tử
                             property_parts = []
@@ -578,7 +616,7 @@ class ExcelService:
                                 values_str = '/'.join(str(v) for v in values)
                                 property_display = f"{key}:{values_str}"
                     except (json.JSONDecodeError, TypeError):
-                        property_display = component.properties
+                        property_display = str(properties_value)
                 elif isinstance(component.properties, list) and len(component.properties) > 0:
                     # Nếu đã là list (đã được deserialize)
                     property_parts = []
@@ -600,22 +638,30 @@ class ExcelService:
                         property_display = f"{key}:{values_str}"
                 else:
                     # Fallback: chuyển thành string
-                    property_display = str(component.properties)
+                    property_display = str(component.properties) if hasattr(component, 'properties') else ''
+            
+            # Helper function để lấy giá trị từ component (object hoặc dict)
+            def get_value(key, default=''):
+                if hasattr(component, key):
+                    return getattr(component, key)
+                elif isinstance(component, dict) and key in component:
+                    return component[key]
+                return default
             
             data.append({
-                "Product code": component.product_code,
-                "Product name": component.product_name,
+                "Product code": get_value('product_code', ''),
+                "Product name": get_value('product_name', ''),
                 "category": category_name,
                 "PROPERTIES": property_display,
-                "amount": component.amount,
-                "trademark": component.trademark,
-                "guarantee": component.guarantee,
-                "stock": component.stock,
-                "description": component.description,
-                "Product photo": component.product_photo,
-                "Product link": component.product_link
-            })
-
+                "amount": get_value('amount', 0),
+                "trademark": get_value('trademark', ''),
+                "guarantee": get_value('guarantee', ''),
+                "stock": get_value('stock', 0),
+                "description": get_value('description', ''),
+                "Product photo": get_value('product_photo', ''),
+                "Product link": get_value('product_link', '')
+                        })
+        
         # Sort by product name (Tên sản phẩm) A-Z
         df = pd.DataFrame(data)
         if "Product name" in df.columns:
@@ -757,25 +803,17 @@ class ExcelService:
                         
                         if update_fields:
                             update_data = ProductComponentUpdate(**update_fields)
-                            await ProductComponentRepository.update(db, existing_component.id, update_data)
+                            await ProductComponentService.update_product_component_with_sync(db, existing_component.id, update_data, current_user)
                             updated_count += 1
                             success += 1
                             
-                            # Thêm background task để đồng bộ với chatbot
-                            background_tasks.add_task(ChatbotService.update_product_component, existing_component.id, current_user)
+                            # Không cần sync từng component với ChatbotMobileStore khi import Excel
+                            # Sẽ sync toàn bộ file Excel sau khi xử lý xong
                         else:
                             success += 1
                     else:
                         # Không tìm thấy linh kiện với mã sản phẩm này, tạo mới
-                        # Kiểm tra trùng lặp trong database bằng logic mới
-                        duplicate_component = await ProductComponentRepository.find_duplicate(
-                            db, user_id=user_id, product_name=product_name, trademark=trademark, category=category
-                        )
-                        if duplicate_component:
-                            error += 1
-                            errors.append(f"Dòng {current_row}: Linh kiện '{product_name}' đã tồn tại trong hệ thống với mã sản phẩm {duplicate_component.product_code}")
-                            continue
-
+                        # Không cần check trùng lặp vì đã có product_code
                         component_data = ProductComponentCreate(
                             product_code=product_code,  # Sử dụng mã sản phẩm từ Excel
                             product_name=product_name,
@@ -791,18 +829,19 @@ class ExcelService:
                             properties=properties_json_str,
                         )
                         try:
-                            new_component = await ProductComponentRepository.create(db, component_data)
+                            # Sử dụng create_without_duplicate_check khi có product_code
+                            new_component = await ProductComponentRepository.create_without_duplicate_check(db, component_data)
                             created_count += 1
                             success += 1
                             
-                            # Thêm background task để đồng bộ với chatbot
-                            background_tasks.add_task(ChatbotService.add_product_component, new_component.id, current_user)
+                            # Không cần sync từng component với ChatbotMobileStore khi import Excel
+                            # Sẽ sync toàn bộ file Excel sau khi xử lý xong
                         except Exception as create_error:
                             error += 1
                             errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
                 else:
                     # Tạo linh kiện mới (không có mã sản phẩm)
-                    # Kiểm tra trùng lặp trong database bằng logic mới
+                    # Chỉ check trùng lặp khi không có product_code
                     duplicate_component = await ProductComponentRepository.find_duplicate(
                         db, user_id=user_id, product_name=product_name, trademark=trademark, category=category
                     )
@@ -826,12 +865,13 @@ class ExcelService:
                         properties=properties_json_str,
                     )
                     try:
-                        new_component = await ProductComponentRepository.create(db, component_data)
+                        # Sử dụng create bình thường (có check trùng lặp) khi không có product_code
+                        new_component = await ProductComponentService.create_product_component_with_sync(db, component_data, current_user)
                         created_count += 1
                         success += 1
                         
-                        # Thêm background task để đồng bộ với chatbot
-                        background_tasks.add_task(ChatbotService.add_product_component, new_component.id, current_user)
+                        # Không cần sync từng component với ChatbotMobileStore khi import Excel
+                        # Sẽ sync toàn bộ file Excel sau khi xử lý xong
                     except Exception as create_error:
                         error += 1
                         errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
@@ -839,6 +879,21 @@ class ExcelService:
                 error += 1
                 errors.append(f"Dòng {index + 2}: {str(e)}")
                 logging.error(traceback.format_exc())
+
+        # Sau khi xử lý xong tất cả các dòng Excel, sync toàn bộ file với ChatbotCustom và ChatbotMobileStore
+        if success > 0:
+            try:
+                # Thêm background task để đồng bộ toàn bộ file Excel với ChatbotCustom
+                background_tasks.add_task(ChatbotSyncService.sync_excel_import_to_chatbot, db, current_user, file_content)
+                logger.info(f"Đã thêm background task để sync Excel import với ChatbotCustom cho user: {current_user.email}")
+                
+                # Thêm background task để đồng bộ toàn bộ file Excel với ChatbotMobileStore
+                background_tasks.add_task(ChatbotService.sync_excel_import_to_mobile_store, file_content, current_user)
+                logger.info(f"Đã thêm background task để sync Excel import với ChatbotMobileStore cho user: {current_user.email}")
+                
+            except Exception as sync_error:
+                logger.error(f"Lỗi khi thêm background task sync Excel: {str(sync_error)}")
+                # Không ảnh hưởng đến kết quả import chính
 
         return ImportResult(
             total=total,
@@ -876,8 +931,10 @@ class ExcelService:
             try:
                 current_row = index + 2  # Dòng thực tế trong Excel
 
-                # Nếu tất cả các trường đều trống thì bỏ qua dòng này
-                if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in df.columns):
+                # Nếu tất cả các trường dữ liệu chính đều trống thì bỏ qua dòng này (không báo lỗi)
+                # Chỉ kiểm tra các trường có thể có dữ liệu, bỏ qua các trường như "Ngày tạo", "Ngày cập nhật"
+                data_fields = ["Tên dịch vụ", "Hãng dịch vụ", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá", "Ghi chú"]
+                if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in data_fields):
                     continue
 
                 service_code = None
@@ -892,6 +949,7 @@ class ExcelService:
                 device_type = safe_str(row.get("Loại máy"))
                 color = safe_str(row.get("Màu sắc"))
                 price = safe_str(row.get("Giá"))
+                note = safe_str(row.get("Ghi chú"))
 
                 if service_code:
                     brand_to_update = await BrandRepository.get_by_service_code(db, service_code)
@@ -914,6 +972,8 @@ class ExcelService:
                             update_fields['color'] = color
                         if price is not None:
                             update_fields['price'] = price
+                        if note is not None:
+                            update_fields['note'] = note
                         
                         if update_fields:
                             update_data = BrandUpdate(**update_fields)
@@ -926,6 +986,7 @@ class ExcelService:
                         continue # Move to next row after successful update
 
                 # Logic to create a new brand
+                # Chỉ kiểm tra các trường bắt buộc thực sự cần thiết
                 has_error = False
                 if not service_name:
                     errors.append(f"Dòng {current_row}: Thiếu trường 'Tên dịch vụ'")
@@ -982,6 +1043,7 @@ class ExcelService:
                     device_type=device_type,
                     color=color,
                     price=price,
+                    note=note,
                     created_at=created_at,
                     updated_at=updated_at,
                     service_code=None # Sẽ được tạo tự động
@@ -1040,6 +1102,7 @@ class ExcelService:
                 "Màu sắc": brand.color,
                 "Giá": brand.price,
                 "Bảo hành": brand.warranty,
+                "Ghi chú": brand.note,
                 "Ngày tạo": created_at,
                 "Ngày cập nhật": updated_at
             })
