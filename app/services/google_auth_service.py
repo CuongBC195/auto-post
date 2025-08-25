@@ -2,10 +2,9 @@ import os
 from google_auth_oauthlib.flow import Flow
 from app.configs.settings import settings
 
-# Lấy thông tin cấu hình từ biến môi trường
-# Chúng ta sẽ sử dụng lại cấu hình của Youtube vì nó cũng là Google OAuth2
-GOOGLE_CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID")
-GOOGLE_CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET")
+# Sử dụng cấu hình từ settings thay vì biến môi trường
+GOOGLE_CLIENT_ID = settings.GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET = settings.GOOGLE_CLIENT_SECRET
 # Cần phải thêm URI này vào trong Google Cloud Console
 GOOGLE_REDIRECT_URI = f"{settings.SERVER_HOST}/api/v1/auth/google/callback"
 

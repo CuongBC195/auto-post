@@ -30,7 +30,8 @@ class UserChatbotSubscriptionRepository:
         result = await db.execute(
             select(UserChatbotSubscription)
             .options(selectinload(UserChatbotSubscription.plan).selectinload(ChatbotPlan.services))
-            .filter(UserChatbotSubscription.user_id == user_id, UserChatbotSubscription.is_active == True)
+            .filter(UserChatbotSubscription.user_id == user_id)
+            .order_by(UserChatbotSubscription.created_at.desc())
         )
         return result.scalars().first()
     

@@ -27,10 +27,15 @@ async def create_product_component(
     # Cho phép người dùng đã xác thực tạo thành phần sản phẩm
     # Gán user_id từ người dùng hiện tại
     data.user_id = current_user.id
-    created_component = await ProductComponentService.create_product_component(db=db, data=data)
     
-    # Thêm background task để đồng bộ với chatbot
+    # Tạo linh kiện và đồng bộ với ChatbotCustom
+    created_component = await ProductComponentService.create_product_component_with_sync(db=db, data=data, user=current_user)
+    
+    # Thêm background task để đồng bộ với ChatbotMobileStore (Elasticsearch)
     background_tasks.add_task(ChatbotService.add_product_component, created_component.id, current_user)
+    
+    # Thêm background task để đồng bộ với ChatbotCustom (Hoàng Mai)
+    background_tasks.add_task(ChatbotService.add_product_component_to_custom, created_component.id, current_user)
     
     return created_component
 
@@ -117,10 +122,14 @@ async def update_product_component(
             detail="Bạn không có quyền cập nhật thành phần sản phẩm này"
         )
     
-    updated_component = await ProductComponentService.update_product_component(db=db, product_component_id=product_component_id, data=data)
+    # Cập nhật linh kiện và đồng bộ với ChatbotCustom
+    updated_component = await ProductComponentService.update_product_component_with_sync(db=db, product_component_id=product_component_id, data=data, user=current_user)
     
-    # Thêm background task để đồng bộ với chatbot
+    # Thêm background task để đồng bộ với ChatbotMobileStore (Elasticsearch)
     background_tasks.add_task(ChatbotService.update_product_component, updated_component.id, current_user)
+    
+    # Thêm background task để đồng bộ với ChatbotCustom (Hoàng Mai)
+    background_tasks.add_task(ChatbotService.update_product_component_in_custom, updated_component.id, current_user)
     
     return updated_component
 
@@ -188,15 +197,19 @@ async def delete_product_component(
     # Lưu product_code trước khi xóa để sử dụng trong background task
     product_code = product_component.product_code
     
-    success = await ProductComponentService.delete_product_component(db=db, product_component_id=product_component_id)
+    # Xóa linh kiện và đồng bộ với ChatbotCustom
+    success = await ProductComponentService.delete_product_component_with_sync(db=db, product_component_id=product_component_id, user=current_user)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy thành phần sản phẩm"
         )
     
-    # Thêm background task để đồng bộ với chatbot
+    # Thêm background task để đồng bộ với ChatbotMobileStore (Elasticsearch)
     if product_code:
         background_tasks.add_task(ChatbotService.delete_product_component, product_code, current_user)
+    
+    # Thêm background task để đồng bộ với ChatbotCustom (Hoàng Mai)
+    background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_code, current_user)
     
     return {"message": "Thành phần sản phẩm đã được xóa thành công"}

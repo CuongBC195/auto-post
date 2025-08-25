@@ -82,7 +82,7 @@ class Settings(BaseSettings):
     
     # Chatbot API settings
     CHATBOT_API_BASE_URL: str = "http://192.168.1.161:8010"
-    
+    CHATBOT_CUSTOM_API_BASE_URL:str = "http://192.168.1.161:8010"
     class Config:
         env_file = BASE_DIR / ".env"
         env_file_encoding = 'utf-8'

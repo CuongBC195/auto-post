@@ -37,7 +37,8 @@ from app.controllers import (
     product_component_controller,
     category_controller,
     property_controller,
-    warranty_service_controller
+    warranty_service_controller,
+    chatbot_linhkien_controller
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -115,6 +116,7 @@ app.include_router(product_component_controller.router, prefix="/api/v1/product-
 app.include_router(category_controller.router, prefix="/api/v1/categories", tags=["Categories"])
 app.include_router(property_controller.router, prefix="/api/v1/properties", tags=["Properties"])
 app.include_router(warranty_service_controller.router, prefix="/api/v1/warranty-services", tags=["Warranty Services"])
+app.include_router(chatbot_linhkien_controller.router, prefix="/api/v1/chatbot-linhkien", tags=["Chatbot Linh Kiện"])
 
 
 @app.get("/")
