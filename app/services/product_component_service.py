@@ -134,6 +134,21 @@ class ProductComponentService:
         return success
     
     @staticmethod
+    async def bulk_delete_product_components_with_sync(db: AsyncSession, product_component_ids: list[uuid.UUID], user) -> int:
+        """Xóa hàng loạt thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
+        # Xóa hàng loạt linh kiện
+        deleted_count = await ProductComponentRepository.bulk_delete(db, product_component_ids)
+        
+        # Không cần đồng bộ ở đây vì controller đã có background task
+        return deleted_count
+
+    @staticmethod
+    async def delete_all_product_components(db: AsyncSession, user_id: uuid.UUID) -> int:
+        """Xóa tất cả thành phần sản phẩm của một người dùng."""
+        deleted_count = await ProductComponentRepository.delete_all_by_user_id(db, user_id)
+        return deleted_count
+    
+    @staticmethod
     async def generate_product_code(db: AsyncSession, user_id: uuid.UUID) -> str:
         """Tạo mã sản phẩm tự động theo định dạng LK000001, LK000002, ... cho từng người dùng."""
         # Đếm số lượng sản phẩm của người dùng

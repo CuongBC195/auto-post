@@ -1,18 +1,20 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
-from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
 from fastapi.responses import StreamingResponse
-import io
+from sqlalchemy.ext.asyncio import AsyncSession
+from uuid import UUID
 import uuid
+import io
+from typing import Optional
 
 from app.database.database import get_db
-from app.dto.product_component_dto import ProductComponentCreate, ProductComponentRead, ProductComponentUpdate
-from app.services.product_component_service import ProductComponentService
 from app.middlewares.auth_middleware import get_current_user
+from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead, PaginatedProductComponentResponse
+from app.services.product_component_service import ProductComponentService
 from app.models.user import User
-from app.services.excel_service import ExcelService
 from app.services.chatbot_service import ChatbotService
-from fastapi import File, UploadFile, BackgroundTasks
+from app.exceptions.api_exceptions import NotFoundException
+from app.services.excel_service import ExcelService
+from fastapi import File, UploadFile
 
 router = APIRouter()
 
@@ -87,6 +89,80 @@ async def get_filter_options(
 ):
     """Lấy các tùy chọn bộ lọc cho thành phần sản phẩm."""
     return await ProductComponentService.get_filter_options(db=db, user_id=current_user.id)
+
+@router.delete("/bulk", status_code=status.HTTP_200_OK)
+async def bulk_delete_product_components(
+    background_tasks: BackgroundTasks,
+    product_component_ids: list[uuid.UUID] = Query(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Xóa hàng loạt thành phần sản phẩm."""
+    if not product_component_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng cung cấp danh sách ID để xóa"
+        )
+    
+    # Lấy thông tin các thành phần sản phẩm trước khi xóa để đồng bộ
+    product_components = []
+    for product_component_id in product_component_ids:
+        product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id)
+        if product_component.user_id != current_user.id and not current_user.is_superuser:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Bạn không có quyền xóa thành phần sản phẩm với ID {product_component_id}"
+            )
+        product_components.append(product_component)
+    
+    # Xóa hàng loạt linh kiện và đồng bộ với ChatbotCustom
+    deleted_count = await ProductComponentService.bulk_delete_product_components_with_sync(
+        db=db, 
+        product_component_ids=product_component_ids, 
+        user=current_user
+    )
+    
+    # Thêm background tasks để đồng bộ với ChatbotMobileStore (Elasticsearch) và ChatbotCustom (Hoàng Mai)
+    for product_component in product_components:
+        if product_component.product_code:
+            # Đồng bộ với ChatbotMobileStore (Elasticsearch)
+            background_tasks.add_task(ChatbotService.delete_product_component, product_component.product_code, current_user)
+            # Đồng bộ với ChatbotCustom (Hoàng Mai)
+            background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_component.product_code, current_user)
+    
+    return {
+        "message": f"Đã xóa thành công {deleted_count} thành phần sản phẩm",
+        "deleted_count": deleted_count
+    }
+
+@router.delete("/all", status_code=status.HTTP_200_OK)
+async def delete_all_product_components(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Xóa tất cả thành phần sản phẩm của người dùng hiện tại."""
+    
+    # Lấy tất cả product_codes trước khi xóa để đồng bộ
+    all_components = await ProductComponentService.get_all_product_components(
+        db=db, 
+        skip=0, 
+        limit=10000, # Giới hạn lớn để lấy hết
+        user_id=current_user.id
+    )
+    product_codes = [pc.product_code for pc in all_components['data'] if pc.product_code]
+
+    deleted_count = await ProductComponentService.delete_all_product_components(db=db, user_id=current_user.id)
+
+    # Đồng bộ xóa trên các hệ thống khác
+    for product_code in product_codes:
+        background_tasks.add_task(ChatbotService.delete_product_component, product_code, current_user)
+        background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_code, current_user)
+
+    return {
+        "message": f"Đã xóa thành công {deleted_count} thành phần sản phẩm",
+        "deleted_count": deleted_count
+    }
 
 @router.get("/{product_component_id}", response_model=ProductComponentRead)
 async def get_product_component(
@@ -213,3 +289,5 @@ async def delete_product_component(
     background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_code, current_user)
     
     return {"message": "Thành phần sản phẩm đã được xóa thành công"}
+
+

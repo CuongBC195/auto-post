@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_, and_, func, cast
+from sqlalchemy import select, or_, and_, func, cast, delete
 from typing import Optional, List
 import uuid
 import re
@@ -241,6 +241,25 @@ class ProductComponentRepository:
         await db.delete(product)
         await db.commit()
         return True
+
+    @staticmethod
+    async def bulk_delete(db: AsyncSession, product_component_ids: list[uuid.UUID]) -> int:
+        """Xóa hàng loạt thành phần sản phẩm theo danh sách ID một cách hiệu quả."""
+        if not product_component_ids:
+            return 0
+
+        delete_stmt = delete(ProductComponent).where(ProductComponent.id.in_(product_component_ids))
+        result = await db.execute(delete_stmt)
+        await db.commit()
+        return result.rowcount
+
+    @staticmethod
+    async def delete_all_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> int:
+        """Xóa tất cả thành phần sản phẩm của một người dùng."""
+        delete_stmt = delete(ProductComponent).where(ProductComponent.user_id == user_id)
+        result = await db.execute(delete_stmt)
+        await db.commit()
+        return result.rowcount
 
     @staticmethod
     async def get_all(
