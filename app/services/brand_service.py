@@ -21,7 +21,8 @@ class BrandService:
             device_brand_id=data.device_brand_id,
             device_type=data.device_type,
             color=data.color,
-            price=data.price
+            price=data.price,
+            wholesale_price=data.wholesale_price
         )
         created_brand = await BrandRepository.create(db, brand)
         # Eager load relationships before returning

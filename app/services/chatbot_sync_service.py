@@ -156,6 +156,7 @@ class ChatbotSyncService:
             "category": component.category,
             "properties": properties_str,
             "lifecare_price": float(component.amount) if component.amount else None,
+            "sale_price": float(component.wholesale_price) if component.wholesale_price else None,
             "trademark": component.trademark,
             "guarantee": None,  # Không có trong ProductComponent
             "inventory": component.stock or 0,

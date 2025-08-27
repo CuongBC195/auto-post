@@ -24,7 +24,8 @@ class BrandBase(BaseModel):
     note: Optional[str] = Field(None, description="Ghi chú")
     service_id: uuid.UUID = Field(..., description="ID của dịch vụ liên quan")
     device_brand_id: Optional[uuid.UUID] = Field(None, description="ID của hãng điện thoại")
-    price: Optional[str] = Field(None, description="Giá")
+    price: Optional[str] = Field(None, description="Giá bán lẻ")
+    wholesale_price: Optional[str] = Field(None, description="Giá bán buôn")
     device_type: Optional[str] = Field(None, description="Tên loại máy")
     color: Optional[str] = Field(None, description="Màu sắc của máy")
 
@@ -35,6 +36,7 @@ class BrandCreate(BaseModel):
     service_id: uuid.UUID
     device_brand_id: Optional[uuid.UUID] = None
     price: Optional[str] = None
+    wholesale_price: Optional[str] = None
     device_type: Optional[str] = None
     color: Optional[str] = None
 
@@ -44,6 +46,7 @@ class BrandUpdate(BaseModel):
     note: Optional[str] = None
     device_brand_id: Optional[uuid.UUID] = None
     price: Optional[str] = None
+    wholesale_price: Optional[str] = None
     device_type: Optional[str] = None
     color: Optional[str] = None
     service_code: Optional[str] = None
@@ -59,6 +62,7 @@ class BrandRead(BaseModel):
     device_type: Optional[str]
     color: Optional[str]
     price: Optional[str]
+    wholesale_price: Optional[str]
     created_at: datetime
     updated_at: datetime
     

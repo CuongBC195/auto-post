@@ -26,22 +26,36 @@ class DeviceBrandRepository:
         return result.scalars().first()
 
     @staticmethod
-    async def get_by_name_and_user(db: AsyncSession, name: str, user_id: uuid.UUID) -> Optional[DeviceBrand]:
-        query = select(DeviceBrand).where(DeviceBrand.name == name, DeviceBrand.user_id == user_id)
+    async def get_by_name_and_user(db: AsyncSession, name: str, user_id: Optional[uuid.UUID]) -> Optional[DeviceBrand]:
+        # If user_id is None (admin), find brand by name only (no user filter)
+        # If user_id is provided, find brand by name and user_id
+        if user_id is None:
+            query = select(DeviceBrand).where(DeviceBrand.name == name, DeviceBrand.user_id.is_(None))
+        else:
+            query = select(DeviceBrand).where(DeviceBrand.name == name, DeviceBrand.user_id == user_id)
         result = await db.execute(query)
         return result.scalars().first()
 
     @staticmethod
     async def get_all_for_user(
         db: AsyncSession,
-        user_id: uuid.UUID,
+        user_id: Optional[uuid.UUID],
         skip: int = 0,
         limit: int = 100,
         search: Optional[str] = None,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = 'asc'
     ) -> List[DeviceBrand]:
-        query = select(DeviceBrand).where(DeviceBrand.user_id == user_id)
+        # If user_id is None (admin), show all brands
+        # If user_id is provided (regular user), show both:
+        # 1. Brands with user_id = null (admin-created brands)
+        # 2. Brands with user_id = provided user_id (user's own brands)
+        if user_id is None:
+            query = select(DeviceBrand)
+        else:
+            query = select(DeviceBrand).where(
+                (DeviceBrand.user_id == user_id) | (DeviceBrand.user_id.is_(None))
+            )
 
         if search:
             search_term = f"%{search}%"

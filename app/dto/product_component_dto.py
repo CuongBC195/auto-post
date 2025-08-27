@@ -9,6 +9,7 @@ class ProductComponentCreate(BaseModel):
     product_code: Optional[str] = Field(None, description="Mã sản phẩm, phải là duy nhất")
     product_name: str = Field(..., description="Tên sản phẩm")
     amount: float = Field(..., description="Số lượng")
+    wholesale_price: Optional[float] = Field(None, description="Giá bán buôn")
     trademark: Optional[str] = Field(None, description="Thương hiệu")
     guarantee: Optional[str] = Field(None, description="Bảo hành")
     stock: int = Field(..., description="Tồn kho")
@@ -26,6 +27,7 @@ class ProductComponentRead(BaseModel):
     product_code: str
     product_name: str
     amount: float
+    wholesale_price: Optional[float] = None
     trademark: Optional[str] = None
     guarantee: Optional[str] = None
     stock: int
@@ -47,6 +49,7 @@ class ProductComponentUpdate(BaseModel):
     product_code: Optional[str] = Field(None, description="Mã sản phẩm, phải là duy nhất")
     product_name: Optional[str] = Field(None, description="Tên sản phẩm")
     amount: Optional[float] = Field(None, description="Số lượng")
+    wholesale_price: Optional[float] = Field(None, description="Giá bán buôn")
     trademark: Optional[str] = Field(None, description="Thương hiệu")
     guarantee: Optional[str] = Field(None, description="Bảo hành")
     stock: Optional[int] = Field(None, description="Tồn kho")

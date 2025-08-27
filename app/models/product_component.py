@@ -12,6 +12,7 @@ class ProductComponent(Base):
     product_code = Column(String, nullable=False, index=True)  # Bỏ unique=True
     product_name = Column(String, nullable=False, index=True)
     amount = Column(Numeric(10, 2), nullable=False, default=0)
+    wholesale_price = Column(Numeric(10, 2), nullable=True)  # Giá bán buôn
     trademark = Column(String, nullable=True)
     guarantee = Column(String, nullable=True) # Bảo hành
     stock = Column(Integer, nullable=False, default=0) # Tồn kho

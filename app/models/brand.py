@@ -21,10 +21,11 @@ class Brand(Base):
     device_brand_id = Column(UUID(as_uuid=True), ForeignKey("device_brands.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)
-    price = Column(String, nullable=True)  # Giá của máy
+    price = Column(String, nullable=True)  # Giá bán lẻ của máy
+    wholesale_price = Column(String, nullable=True)  # Giá bán buôn của máy
     device_type = Column(String, nullable=True)  # Tên loại máy
     color = Column(String, nullable=True)  # Màu sắc của máy
 
     # Relationships
     service = relationship("Service", back_populates="brands")
-    device_brand = relationship("DeviceBrand", back_populates="brands") 
+    device_brand = relationship("DeviceBrand", back_populates="brands")

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
@@ -56,15 +57,28 @@ async def chat_endpoint(
         
         logger.info(f"Chatbot request - User: {current_user.id}, Scopes: {scopes}")
         
-        response = await ChatbotService.chat_with_bot(
-            thread_id=thread_id,
-            query=request.query,
-            customer_id=customer_id,
-            llm_provider=request.llm_provider,
-            api_key=api_key,
-            scopes=scopes  # Truyền thêm scopes
-        )
-        return ResponseModel.success(data=response, message="Chatbot response")
+        if request.stream:
+            return StreamingResponse(
+                ChatbotService.stream_chat_with_bot(
+                    thread_id=thread_id,
+                    query=request.query,
+                    customer_id=customer_id,
+                    llm_provider=request.llm_provider,
+                    api_key=api_key,
+                    scopes=scopes
+                ),
+                media_type="text/event-stream"
+            )
+        else:
+            response = await ChatbotService.chat_with_bot(
+                thread_id=thread_id,
+                query=request.query,
+                customer_id=customer_id,
+                llm_provider=request.llm_provider,
+                api_key=api_key,
+                scopes=scopes
+            )
+            return ResponseModel.success(data=response, message="Chatbot response")
     except HTTPException:
         # Re-raise HTTP exceptions without modification
         raise

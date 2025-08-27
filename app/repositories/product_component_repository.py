@@ -42,6 +42,7 @@ class ProductComponentRepository:
             product_code=data.product_code,
             product_name=data.product_name,
             amount=data.amount,
+            wholesale_price=data.wholesale_price,
             trademark=data.trademark,
             guarantee=data.guarantee,
             stock=data.stock,
@@ -78,6 +79,7 @@ class ProductComponentRepository:
             product_code=data.product_code,
             product_name=data.product_name,
             amount=data.amount,
+            wholesale_price=data.wholesale_price,
             trademark=data.trademark,
             guarantee=data.guarantee,
             stock=data.stock,
@@ -203,6 +205,8 @@ class ProductComponentRepository:
             db_product_component.product_name = data.product_name
         if data.amount is not None:
             db_product_component.amount = data.amount
+        if data.wholesale_price is not None:
+            db_product_component.wholesale_price = data.wholesale_price
         if data.trademark is not None:
             db_product_component.trademark = data.trademark
         if data.guarantee is not None:

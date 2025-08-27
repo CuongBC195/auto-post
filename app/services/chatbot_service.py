@@ -52,6 +52,7 @@ async def get_product_data(db: AsyncSession, user_device: UserDevice) -> Dict[st
         "loai_thiet_bi": user_device.device_type,
         "tinh_trang_pin": parse_battery_condition(user_device.battery_condition),
         "gia": user_device.price,
+        "gia_buon": None,  # Không có trong UserDevice
         "ton_kho": user_device.inventory,
         "ghi_chu": user_device.notes,
         "ra_mat": device_info.release_date if device_info else None,
@@ -78,6 +79,7 @@ async def get_service_data(brand: Brand) -> Dict[str, Any]:
         "ten_san_pham": brand.device_type,
         "hang_dich_vu": brand.name,
         "gia": float(brand.price) if brand.price else None,
+        "gia_buon": None,  # Không có trong Brand
         "bao_hanh": brand.warranty,
         "mau_sac_san_pham": brand.color,
     }
@@ -156,6 +158,79 @@ class ChatbotService:
                 logger.error(f"Lỗi khi xóa sản phẩm khỏi chatbot: {e.response.text}")
             except Exception as e:
                 logger.error(f"Lỗi không xác định khi xóa sản phẩm khỏi chatbot: {e}")
+
+    @staticmethod
+    async def bulk_delete_products(product_codes: list[str], current_user: User):
+        """
+        Xóa hàng loạt sản phẩm khỏi Elasticsearch thông qua Chatbot API.
+        """
+        if not product_codes:
+            return
+
+        customer_id = str(current_user.id)
+        url = f"{CHATBOT_API_BASE_URL}/products/bulk/{customer_id}"
+        payload = {"ids": product_codes}
+
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.request("DELETE", url, json=payload)
+                response.raise_for_status()
+                logger.info(f"Xóa hàng loạt {len(product_codes)} sản phẩm khỏi chatbot cho user {customer_id} thành công.")
+            except httpx.HTTPStatusError as e:
+                logger.error(f"Lỗi khi xóa hàng loạt sản phẩm khỏi chatbot: {e.response.text}")
+            except Exception as e:
+                logger.error(f"Lỗi không xác định khi xóa hàng loạt sản phẩm khỏi chatbot: {e}")
+
+    @staticmethod
+    async def delete_all_products(current_user: User):
+        """
+        Xóa tất cả sản phẩm của một user khỏi Elasticsearch thông qua Chatbot API.
+        """
+        customer_id = str(current_user.id)
+        url = f"{CHATBOT_API_BASE_URL}/products/{customer_id}"
+
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.delete(url)
+                response.raise_for_status()
+                logger.info(f"Xóa tất cả sản phẩm khỏi chatbot cho user {customer_id} thành công.")
+            except httpx.HTTPStatusError as e:
+                logger.error(f"Lỗi khi xóa tất cả sản phẩm khỏi chatbot: {e.response.text}")
+            except Exception as e:
+                logger.error(f"Lỗi không xác định khi xóa tất cả sản phẩm khỏi chatbot: {e}")
+
+    @staticmethod
+    @staticmethod
+    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None):
+        """
+        Gửi yêu cầu chat đến chatbot backend và stream phản hồi.
+        """
+        access = ChatbotService._convert_scopes_to_access(scopes)
+        logger.info(f"Stream chat request - Thread: {thread_id}, Customer: {customer_id}, LLM: {llm_provider}, Access: {access}")
+        
+        # Thêm cờ stream=True vào payload
+        url = f"{CHATBOT_API_BASE_URL}/chat/{thread_id}"
+        payload = {
+            "query": query,
+            "customer_id": customer_id,
+            "llm_provider": llm_provider,
+            "api_key": api_key,
+            "access": access,
+            "stream": True  # Yêu cầu streaming
+        }
+
+        async with httpx.AsyncClient(timeout=300.0) as client:
+            try:
+                async with client.stream("POST", url, json=payload) as response:
+                    response.raise_for_status()
+                    async for chunk in response.aiter_bytes():
+                        yield chunk
+            except httpx.HTTPStatusError as e:
+                logger.error(f"Lỗi từ Chatbot backend (HTTP {e.response.status_code}): {e.response.text}")
+                # Không thể raise HTTPException trong generator, client sẽ thấy kết nối bị cắt
+                # Cân nhắc cách xử lý lỗi khác nếu cần
+            except Exception as e:
+                logger.error(f"Lỗi không xác định khi stream chat với bot: {e}")
 
     @staticmethod
     async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None) -> Dict[str, Any]:
@@ -356,6 +431,7 @@ class ChatbotService:
                 "accessory_code": product_component.product_code,
                 "accessory_name": product_component.product_name,
                 "lifecare_price": float(product_component.amount) if product_component.amount else None,
+                "sale_price": float(product_component.wholesale_price) if product_component.wholesale_price else None,
                 "trademark": product_component.trademark,
                 "guarantee": product_component.guarantee,
                 "inventory": product_component.stock,
@@ -398,6 +474,7 @@ class ChatbotService:
                 "accessory_code": product_component.product_code,
                 "accessory_name": product_component.product_name,
                 "lifecare_price": float(product_component.amount) if product_component.amount else None,
+                "sale_price": float(product_component.wholesale_price) if product_component.wholesale_price else None,
                 "trademark": product_component.trademark,
                 "guarantee": product_component.guarantee,
                 "inventory": product_component.stock,
@@ -437,6 +514,39 @@ class ChatbotService:
                 logger.error(f"Lỗi khi xóa linh kiện khỏi chatbot: {e.response.text}")
             except Exception as e:
                 logger.error(f"Lỗi không xác định khi xóa linh kiện khỏi chatbot: {e}")
+
+    @staticmethod
+    async def bulk_delete_product_components(product_codes: list[str], current_user: User):
+        """Xóa hàng loạt linh kiện sản phẩm khỏi ChatbotMobileStore (Elasticsearch)."""
+        if not product_codes:
+            return
+        customer_id = str(current_user.id)
+        url = f"{CHATBOT_API_BASE_URL}/accessories/bulk/{customer_id}"
+        payload = {"ids": product_codes}
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.request("DELETE", url, json=payload)
+                response.raise_for_status()
+                logger.info(f"Xóa hàng loạt {len(product_codes)} linh kiện khỏi ChatbotMobileStore cho user {customer_id} thành công.")
+            except httpx.HTTPStatusError as e:
+                logger.error(f"Lỗi khi xóa hàng loạt linh kiện khỏi ChatbotMobileStore: {e.response.text}")
+            except Exception as e:
+                logger.error(f"Lỗi không xác định khi xóa hàng loạt linh kiện khỏi ChatbotMobileStore: {e}")
+
+    @staticmethod
+    async def delete_all_product_components(current_user: User):
+        """Xóa tất cả linh kiện của một user khỏi ChatbotMobileStore (Elasticsearch)."""
+        customer_id = str(current_user.id)
+        url = f"{CHATBOT_API_BASE_URL}/accessories/{customer_id}"
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.delete(url)
+                response.raise_for_status()
+                logger.info(f"Xóa tất cả linh kiện khỏi ChatbotMobileStore cho user {customer_id} thành công.")
+            except httpx.HTTPStatusError as e:
+                logger.error(f"Lỗi khi xóa tất cả linh kiện khỏi ChatbotMobileStore: {e.response.text}")
+            except Exception as e:
+                logger.error(f"Lỗi không xác định khi xóa tất cả linh kiện khỏi ChatbotMobileStore: {e}")
 
     # Methods for ChatbotCustom (Linh Kiện Hoàng Mai) integration
     @staticmethod
@@ -538,5 +648,38 @@ class ChatbotService:
                     
         except Exception as e:
             error_msg = f"Lỗi đồng bộ Excel import với ChatbotMobileStore: {str(e)}"
+            logger.error(error_msg, exc_info=True)
+            return False, error_msg
+
+    @staticmethod
+    async def bulk_sync_products_from_file(file_content: bytes, user: User):
+        """
+        Đồng bộ dữ liệu sản phẩm từ file Excel import với ChatbotMobileStore.
+        Sử dụng API /insert-product/{customer_id} để upload file Excel.
+        """
+        try:
+            logger.info(f"Bắt đầu đồng bộ sản phẩm từ Excel với ChatbotMobileStore cho user: {user.email}")
+            
+            customer_id = str(user.id)
+            url = f"{CHATBOT_API_BASE_URL}/insert-product/{customer_id}"
+            logger.info(f"Gọi API ChatbotMobileStore để đồng bộ sản phẩm từ Excel: {url}")
+            
+            async with httpx.AsyncClient(timeout=300.0) as client:
+                files = {"file": ("products_import.xlsx", file_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+                
+                response = await client.post(url, files=files)
+                
+                logger.info(f"Response từ ChatbotMobileStore (đồng bộ sản phẩm): {response.status_code}")
+                
+                if response.status_code == 200:
+                    response_data = response.json()
+                    logger.info(f"Đồng bộ sản phẩm từ Excel thành công: {response_data}")
+                    return True, response_data
+                else:
+                    logger.error(f"Đồng bộ sản phẩm từ Excel thất bại: {response.status_code} - {response.text}")
+                    return False, f"HTTP {response.status_code}: {response.text}"
+                    
+        except Exception as e:
+            error_msg = f"Lỗi khi đồng bộ sản phẩm từ Excel với ChatbotMobileStore: {str(e)}"
             logger.error(error_msg, exc_info=True)
             return False, error_msg

@@ -54,6 +54,7 @@ class BrandRepository:
             device_type=brand.device_type,
             color=brand.color,
             price=brand.price,
+            wholesale_price=brand.wholesale_price,
             warranty=brand.warranty
         )
         if existing_brand:
@@ -113,6 +114,7 @@ class BrandRepository:
         device_type: Optional[str],
         color: Optional[str],
         price: Optional[str],
+        wholesale_price: Optional[str],
         warranty: Optional[str]
     ) -> Optional[Brand]:
         query = select(Brand).where(
@@ -122,6 +124,7 @@ class BrandRepository:
             Brand.device_type == device_type,
             Brand.color == color,
             Brand.price == price,
+            Brand.wholesale_price == wholesale_price,
             Brand.warranty == warranty
         )
         result = await db.execute(query)

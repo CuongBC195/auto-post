@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 import uuid
 
@@ -95,3 +95,10 @@ class UserDeviceDetailRead(BaseModel):
     
     class Config:
         from_attributes = True
+
+
+class BulkDeleteRequest(BaseModel):
+    """
+    DTO cho request xóa nhiều thiết bị người dùng.
+    """
+    user_device_ids: List[uuid.UUID] = Field(..., description="Danh sách ID của các thiết bị cần xóa")

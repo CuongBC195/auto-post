@@ -15,7 +15,7 @@ from app.services.chatbot_service import ChatbotService
 from app.exceptions.api_exceptions import NotFoundException
 from app.services.excel_service import ExcelService
 from fastapi import File, UploadFile
-
+from app.services.chatbot_sync_service import ChatbotSyncService
 router = APIRouter()
 
 @router.post("/", response_model=ProductComponentRead, status_code=status.HTTP_201_CREATED)
@@ -122,13 +122,13 @@ async def bulk_delete_product_components(
         user=current_user
     )
     
-    # Thêm background tasks để đồng bộ với ChatbotMobileStore (Elasticsearch) và ChatbotCustom (Hoàng Mai)
-    for product_component in product_components:
-        if product_component.product_code:
-            # Đồng bộ với ChatbotMobileStore (Elasticsearch)
-            background_tasks.add_task(ChatbotService.delete_product_component, product_component.product_code, current_user)
-            # Đồng bộ với ChatbotCustom (Hoàng Mai)
-            background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_component.product_code, current_user)
+    # Đồng bộ xóa hàng loạt trên các hệ thống khác
+    product_codes_for_mobile_store = [pc.product_code for pc in product_components if pc.product_code]
+    if product_codes_for_mobile_store:
+        background_tasks.add_task(ChatbotService.bulk_delete_product_components, product_codes_for_mobile_store, current_user)
+
+    for component in product_components:
+        background_tasks.add_task(ChatbotSyncService.sync_product_component, None, current_user, "delete", component.id)
     
     return {
         "message": f"Đã xóa thành công {deleted_count} thành phần sản phẩm",
@@ -154,10 +154,13 @@ async def delete_all_product_components(
 
     deleted_count = await ProductComponentService.delete_all_product_components(db=db, user_id=current_user.id)
 
-    # Đồng bộ xóa trên các hệ thống khác
-    for product_code in product_codes:
-        background_tasks.add_task(ChatbotService.delete_product_component, product_code, current_user)
-        background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_code, current_user)
+    # Đồng bộ xóa tất cả trên các hệ thống khác
+    if product_codes:
+        background_tasks.add_task(ChatbotService.delete_all_product_components, current_user)
+        # For ChatbotCustom, we still need to call sync for each item to be deleted
+        all_component_ids = [pc.id for pc in all_components['data']]
+        for component_id in all_component_ids:
+            background_tasks.add_task(ChatbotSyncService.sync_product_component, None, current_user, "delete", component_id)
 
     return {
         "message": f"Đã xóa thành công {deleted_count} thành phần sản phẩm",

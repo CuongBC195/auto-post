@@ -5,3 +5,4 @@ class ChatRequest(BaseModel):
     query: str
     llm_provider: str
     api_key: Optional[str] = None
+    stream: Optional[bool] = False

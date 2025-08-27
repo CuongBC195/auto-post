@@ -110,9 +110,12 @@ class UserDeviceRepository:
         # Lưu vào database
         db.add(db_user_device)
         await db.commit()
-        await db.refresh(db_user_device)
+
+        # Lấy lại đối tượng với các mối quan hệ đã được tải sẵn (eager loading)
+        # để tránh lỗi MissingGreenlet khi truy cập các mối quan hệ sau này.
+        created_device = await UserDeviceRepository.get_by_id_with_details(db, db_user_device.id)
         
-        return db_user_device
+        return created_device
     
     @staticmethod
     async def get_by_id(db: AsyncSession, user_device_id: uuid.UUID) -> Optional[UserDevice]:
@@ -267,7 +270,8 @@ class UserDeviceRepository:
         Returns:
             Đối tượng UserDevice đã cập nhật hoặc None nếu không tìm thấy
         """
-        db_user_device = await UserDeviceRepository.get_by_id(db, user_device_id)
+        # Sử dụng get_by_id_with_details để tải sẵn các mối quan hệ (eager loading)
+        db_user_device = await UserDeviceRepository.get_by_id_with_details(db, user_device_id)
         
         if not db_user_device:
             return None
@@ -285,9 +289,11 @@ class UserDeviceRepository:
         
         # Lưu thay đổi
         await db.commit()
-        await db.refresh(db_user_device)
         
-        return db_user_device
+        # Tải lại đối tượng với các mối quan hệ để trả về dữ liệu mới nhất
+        updated_device = await UserDeviceRepository.get_by_id_with_details(db, user_device_id)
+
+        return updated_device
     
     @staticmethod
     async def delete(db: AsyncSession, user_device_id: uuid.UUID) -> bool:
@@ -438,14 +444,58 @@ class UserDeviceRepository:
     async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID, filters: Optional[dict] = None) -> int:
         """
         Đếm số lượng thiết bị của người dùng.
-        
+
         Args:
             db: Database session
             user_id: ID của người dùng
-            
+            filters: Bộ lọc
+
         Returns:
-            Số lượng thiết bị của người dùng
+            Số lượng thiết bị
         """
         query = select(func.count(UserDevice.id)).where(UserDevice.user_id == user_id)
         query = UserDeviceRepository._apply_filters(query, filters)
-        return await db.scalar(query)
+        result = await db.execute(query)
+        return result.scalar_one()
+
+    @staticmethod
+    async def get_product_codes_by_ids(db: AsyncSession, user_device_ids: List[uuid.UUID], user_id: uuid.UUID) -> List[str]:
+        """
+        Lấy danh sách product_code từ danh sách ID thiết bị.
+        """
+        query = select(UserDevice.product_code).where(UserDevice.id.in_(user_device_ids), UserDevice.user_id == user_id)
+        result = await db.execute(query)
+        return result.scalars().all()
+
+    @staticmethod
+    async def delete_many(db: AsyncSession, user_device_ids: List[uuid.UUID], user_id: uuid.UUID) -> int:
+        """
+        Xóa nhiều thiết bị người dùng dựa trên danh sách ID.
+        """
+        query = select(UserDevice).where(UserDevice.id.in_(user_device_ids), UserDevice.user_id == user_id)
+        result = await db.execute(query)
+        devices_to_delete = result.scalars().all()
+        count = len(devices_to_delete)
+        if count == 0:
+            return 0
+        for device in devices_to_delete:
+            await db.delete(device)
+        await db.commit()
+        return count
+
+    @staticmethod
+    async def delete_all_by_user(db: AsyncSession, user_id: uuid.UUID) -> (int, List[str]):
+        """
+        Xóa tất cả thiết bị của một người dùng.
+        """
+        query = select(UserDevice).where(UserDevice.user_id == user_id)
+        result = await db.execute(query)
+        devices_to_delete = result.scalars().all()
+        count = len(devices_to_delete)
+        if count == 0:
+            return 0, []
+        product_codes = [device.product_code for device in devices_to_delete if device.product_code]
+        for device in devices_to_delete:
+            await db.delete(device)
+        await db.commit()
+        return count, product_codes

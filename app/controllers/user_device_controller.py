@@ -6,7 +6,7 @@ import uuid
 import io
 
 from app.database.database import get_db
-from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate, UserDeviceRead, UserDeviceDetailRead
+from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate, UserDeviceRead, UserDeviceDetailRead, BulkDeleteRequest
 from app.services.user_device_service import UserDeviceService
 from app.services.excel_service import ExcelService
 from app.dto.response import ResponseModel
@@ -321,6 +321,51 @@ async def update_user_device(
         return ResponseModel.success(
             data=user_device,
             message="Cập nhật thiết bị người dùng thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
+@router.delete("/bulk", response_model=ResponseModel[int])
+async def delete_many_user_devices(
+    request_data: BulkDeleteRequest,
+    background_tasks: BackgroundTasks = BackgroundTasks(),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Xóa nhiều thiết bị người dùng.
+    """
+    try:
+        deleted_count = await UserDeviceService.delete_many_devices(db, request_data.user_device_ids, current_user, background_tasks)
+        return ResponseModel.success(
+            data=deleted_count,
+            message=f"Đã xóa thành công {deleted_count} thiết bị."
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
+@router.delete("/all", response_model=ResponseModel[int])
+async def delete_all_user_devices(
+    background_tasks: BackgroundTasks = BackgroundTasks(),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Xóa tất cả thiết bị của người dùng hiện tại.
+    """
+    try:
+        deleted_count = await UserDeviceService.delete_all_devices(db, current_user, background_tasks)
+        return ResponseModel.success(
+            data=deleted_count,
+            message=f"Đã xóa thành công tất cả {deleted_count} thiết bị của bạn."
         )
     except Exception as e:
         raise HTTPException(

@@ -19,8 +19,12 @@ async def create_device_brand(
     current_user: User = Depends(get_current_user)
 ):
     try:
-        # Set user_id from current user
-        data.user_id = current_user.id
+        # For admin users, set user_id to None (null) so it's available to all users
+        # For regular users, set user_id to their own ID
+        if current_user.role == 'admin' or current_user.is_superuser:
+            data.user_id = None
+        else:
+            data.user_id = current_user.id
         device_brand = await DeviceBrandService.create_device_brand(db, data)
         return ResponseModel.success(data=DeviceBrandRead.from_orm(device_brand), message="Tạo hãng điện thoại thành công")
     except Exception as e:
@@ -47,7 +51,12 @@ async def get_all_device_brands(
     current_user: User = Depends(get_current_user)
 ):
     try:
-        device_brands = await DeviceBrandService.get_all_device_brands(db, current_user.id, skip, limit, search)
+        # For admin users, show all brands (no user filter)
+        # For regular users, the repository will show both their own brands and admin-created brands
+        if current_user.role == 'admin' or current_user.is_superuser:
+            device_brands = await DeviceBrandService.get_all_device_brands(db, None, skip, limit, search)
+        else:
+            device_brands = await DeviceBrandService.get_all_device_brands(db, current_user.id, skip, limit, search)
         brands_read = [DeviceBrandRead.from_orm(b) for b in device_brands]
         return ResponseModel.success(data=brands_read, message="Lấy danh sách hãng điện thoại thành công")
     except Exception as e:
@@ -73,7 +82,12 @@ async def delete_device_brand(
     current_user: User = Depends(get_current_user)
 ):
     try:
-        result = await DeviceBrandService.delete_device_brand(db, device_brand_id)
+        # For admin users, allow deletion of any brand
+        # For regular users, only allow deletion of their own brands
+        if current_user.role == 'admin' or current_user.is_superuser:
+            result = await DeviceBrandService.delete_device_brand(db, device_brand_id, None)
+        else:
+            result = await DeviceBrandService.delete_device_brand(db, device_brand_id, current_user.id)
         return ResponseModel.success(data=result, message="Xóa hãng điện thoại thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

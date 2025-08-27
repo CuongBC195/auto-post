@@ -276,6 +276,55 @@ class UserDeviceService:
             background_tasks.add_task(ChatbotService.delete_product, product_code, current_user)
         
         return True
+
+    @staticmethod
+    async def delete_many_devices(db: AsyncSession, user_device_ids: List[uuid.UUID], current_user: User, background_tasks: BackgroundTasks) -> int:
+        """
+        Xóa nhiều thiết bị người dùng.
+        
+        Args:
+            db: Database session
+            user_device_ids: Danh sách ID của các thiết bị người dùng cần xóa
+            current_user: Người dùng hiện tại
+            background_tasks: Background tasks
+            
+        Returns:
+            Số lượng thiết bị đã xóa
+        """
+        if not user_device_ids:
+            return 0
+            
+        # Lấy product_codes trước khi xóa để đồng bộ với chatbot
+        product_codes = await UserDeviceRepository.get_product_codes_by_ids(db, user_device_ids, current_user.id)
+        
+        deleted_count = await UserDeviceRepository.delete_many(db, user_device_ids, current_user.id)
+        
+        if deleted_count > 0 and product_codes:
+            # Xóa hàng loạt sản phẩm tương ứng khỏi chatbot trong background
+            background_tasks.add_task(ChatbotService.bulk_delete_products, product_codes, current_user)
+                    
+        return deleted_count
+
+    @staticmethod
+    async def delete_all_devices(db: AsyncSession, current_user: User, background_tasks: BackgroundTasks) -> int:
+        """
+        Xóa tất cả thiết bị của người dùng hiện tại.
+        
+        Args:
+            db: Database session
+            current_user: Người dùng hiện tại
+            background_tasks: Background tasks
+            
+        Returns:
+            Số lượng thiết bị đã xóa
+        """
+        deleted_count, product_codes = await UserDeviceRepository.delete_all_by_user(db, current_user.id)
+        
+        if deleted_count > 0:
+            # Xóa tất cả sản phẩm của user khỏi chatbot trong background
+            background_tasks.add_task(ChatbotService.delete_all_products, current_user)
+                    
+        return deleted_count
     
     @staticmethod
     async def get_all_user_devices(db: AsyncSession, skip: int = 0, limit: int = 100, with_details: bool = False) -> List[UserDevice]:

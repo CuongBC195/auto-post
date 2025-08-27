@@ -33,7 +33,7 @@ class DeviceBrandService:
         return device_brand
 
     @staticmethod
-    async def get_all_device_brands(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[DeviceBrand]:
+    async def get_all_device_brands(db: AsyncSession, user_id: Optional[uuid.UUID], skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[DeviceBrand]:
         return await DeviceBrandRepository.get_all_for_user(db, user_id, skip, limit, search)
 
     @staticmethod
@@ -54,9 +54,15 @@ class DeviceBrandService:
         return await DeviceBrandRepository.update(db, device_brand)
 
     @staticmethod
-    async def delete_device_brand(db: AsyncSession, device_brand_id: uuid.UUID) -> bool:
+    async def delete_device_brand(db: AsyncSession, device_brand_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> bool:
         device_brand = await DeviceBrandRepository.get_by_id(db, device_brand_id)
         if not device_brand:
             raise Exception("Không tìm thấy hãng điện thoại để xóa")
+        
+        # If user_id is provided, check if the device brand belongs to the user
+        # If user_id is None (admin), allow deletion of any brand
+        if user_id is not None and device_brand.user_id != user_id:
+            raise Exception("Bạn không có quyền xóa hãng điện thoại này")
+            
         await DeviceBrandRepository.delete(db, device_brand)
         return True

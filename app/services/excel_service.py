@@ -29,6 +29,7 @@ from app.services.chatbot_sync_service import ChatbotSyncService
 from app.repositories.product_component_repository import ProductComponentRepository
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
 from app.models.product_component import ProductComponent
+from app.models.user_device import UserDevice
 from app.repositories.category_repository import CategoryRepository
 from app.repositories.property_repository import PropertyRepository
 from datetime import datetime
@@ -69,6 +70,25 @@ def convert_to_vietnam_time(dt_value):
         return dt.replace(tzinfo=None) if isinstance(dt, datetime) else dt
     except:
         return None
+
+
+def _parse_date_string(date_str: Optional[str]) -> Optional[datetime]:
+    """
+    Safely parse a date string into a datetime object.
+    """
+    if not date_str or pd.isna(date_str):
+        return None
+    try:
+        # pd.to_datetime is flexible and can handle various formats
+        dt = pd.to_datetime(date_str)
+        # Check if parsing resulted in NaT (Not a Time)
+        if pd.isna(dt):
+            return None
+        return dt
+    except (ValueError, TypeError):
+        # Return None if parsing fails
+        return None
+
 
 class ExcelService:
     """
@@ -251,6 +271,7 @@ class ExcelService:
         total = len(df)
         success = error = updated_count = created_count = 0
         errors = []
+        processed_devices = []
 
         user_device_repository = UserDeviceRepository
 
@@ -352,120 +373,104 @@ class ExcelService:
                                 update_fields['updated_at'] = updated_at
                         
                         update_data = UserDeviceUpdate(**update_fields)
-                        await user_device_repository.update(db, existing_device.id, update_data)
+                        updated_device = await user_device_repository.update(db, existing_device.id, update_data)
+                        processed_devices.append(updated_device)
                         updated_count += 1
                         success += 1
                         
-                        # Thêm cập nhật sản phẩm vào chatbot trong background
-                        user = await UserRepository.get_by_id(db, user_id)
-                        if user:
-                            background_tasks.add_task(ChatbotService.update_product, existing_device.id, user)
                     else:
                         error += 1
                         errors.append(f"Dòng {current_row}: Không tìm thấy thiết bị với mã sản phẩm '{product_code}' thuộc người dùng hiện tại")
                 else:
-                    # Kiểm tra từng trường bắt buộc và báo lỗi chi tiết
+                    # Logic to create a new device
                     has_error = False
-                    # Tên thiết bị
                     if "Tên thiết bị" not in row or pd.isna(row["Tên thiết bị"]) or not str(row["Tên thiết bị"]).strip():
-                        error += 1
                         errors.append(f"Dòng {current_row}: Thiếu trường 'Tên thiết bị'")
                         has_error = True
-                    # Màu sắc
                     if "Màu sắc" not in row or pd.isna(row["Màu sắc"]) or not str(row["Màu sắc"]).strip():
-                        error += 1
                         errors.append(f"Dòng {current_row}: Thiếu trường 'Màu sắc'")
                         has_error = True
-                    # Dung lượng
                     if "Dung lượng" not in row or pd.isna(row["Dung lượng"]) or not str(row["Dung lượng"]).strip():
-                        error += 1
                         errors.append(f"Dòng {current_row}: Thiếu trường 'Dung lượng'")
                         has_error = True
+                    
                     if has_error:
+                        error += 1
                         continue
+
                     device_name = str(row["Tên thiết bị"]).strip()
                     device_info = await DeviceInfoRepository.get_by_model(db, device_name)
                     if not device_info:
-                        error += 1
                         errors.append(f"Dòng {current_row}: Không tìm thấy thiết bị '{device_name}'")
+                        error += 1
                         continue
+
                     color_name = str(row["Màu sắc"]).strip()
                     color = await ColorRepository.get_by_name(db, color_name, None)
                     if not color:
-                        error += 1
                         errors.append(f"Dòng {current_row}: Không tìm thấy màu sắc '{color_name}'")
+                        error += 1
                         continue
-                    import re
+
                     dung_luong_str = str(row["Dung lượng"])
                     match = re.search(r"(\d+)", dung_luong_str)
                     if not match:
-                        error += 1
                         errors.append(f"Dòng {current_row}: Dung lượng không hợp lệ '{dung_luong_str}'")
+                        error += 1
                         continue
                     capacity = int(match.group(1))
                     device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity)
                     if not device_storage:
-                        error += 1
                         errors.append(f"Dòng {current_row}: Không tìm thấy dung lượng '{dung_luong_str}' cho thiết bị '{device_name}'")
+                        error += 1
                         continue
+
                     battery_condition = safe_str(row.get("Tình trạng pin"))
                     warranty = safe_str(row.get("Bảo hành"))
                     notes = safe_str(row.get("Ghi chú"))
-                    
-                    # Handle wholesale_price field
                     wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else None
-                    
-                    # Kiểm tra thiết bị trùng lặp trước khi tạo mới
+
                     duplicate_device = await user_device_repository.find_duplicate(
                         db, user_id, device_info.id, color.id, device_storage.id,
                         price, wholesale_price, device_type, device_condition, battery_condition, warranty
                     )
                     if duplicate_device:
-                        error += 1
                         errors.append(f"Dòng {current_row}: Thiết bị đã tồn tại với mã sản phẩm {duplicate_device.product_code}")
+                        error += 1
                         continue
-                    # Handle datetime fields from Excel as Vietnam time
-                    created_at = None
-                    updated_at = None
-                    
-                    # Check if datetime columns exist in the Excel file
-                    if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]):
-                        created_at = convert_to_vietnam_time(row["Ngày tạo"])
-                    if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]):
-                        updated_at = convert_to_vietnam_time(row["Ngày cập nhật"])
-                    
+
+                    created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
+                    updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
+
                     device_data = UserDeviceCreate(
-                        user_id=user_id,
-                        device_info_id=device_info.id,
-                        color_id=color.id,
-                        device_storage_id=device_storage.id,
-                        warranty=warranty,
-                        device_condition=device_condition,
-                        device_type=device_type,
-                        battery_condition=battery_condition,
-                        price=price,
-                        wholesale_price=wholesale_price,
-                        inventory=inventory,
-                        notes=notes,
-                        created_at=created_at,
-                        updated_at=updated_at,
-                        product_code=None  # Mã sản phẩm sẽ được tạo tự động nếu không có
+                        user_id=user_id, device_info_id=device_info.id, color_id=color.id, 
+                        device_storage_id=device_storage.id, warranty=warranty, device_condition=device_condition,
+                        device_type=device_type, battery_condition=battery_condition, price=price,
+                        wholesale_price=wholesale_price, inventory=inventory, notes=notes,
+                        created_at=created_at, updated_at=updated_at, product_code=None
                     )
                     try:
                         new_device = await user_device_repository.create(db, device_data)
+                        processed_devices.append(new_device)
                         created_count += 1
                         success += 1
-                        
-                        # Thêm sản phẩm vào chatbot trong background
-                        user = await UserRepository.get_by_id(db, user_id)
-                        if user:
-                            background_tasks.add_task(ChatbotService.add_product, new_device.id, user)
                     except Exception as create_error:
                         error += 1
                         errors.append(f"Dòng {current_row}: Lỗi khi tạo thiết bị mới: {str(create_error)}")
             except Exception as e:
                 error += 1
                 errors.append(f"Dòng {index + 2}: {str(e)}")
+                logging.error(traceback.format_exc())
+
+        if processed_devices:
+            try:
+                enriched_excel_content = await ExcelService._generate_chatbot_sync_excel(processed_devices)
+                user = await UserRepository.get_by_id(db, user_id)
+                if user:
+                    background_tasks.add_task(ChatbotService.bulk_sync_products_from_file, enriched_excel_content, user)
+            except Exception as sync_error:
+                error += 1
+                errors.append(f"Lỗi khi tạo file Excel hoặc đồng bộ hàng loạt: {str(sync_error)}")
                 logging.error(traceback.format_exc())
 
         return ImportResult(
@@ -543,18 +548,80 @@ class ExcelService:
             worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
-            money_format = workbook.add_format({'num_format': '#,##0 ₫'})
-            worksheet.set_column('H:H', 15, money_format)  # Cột 'Giá'
+            money_format = workbook.add_format({'num_format': '#,##0'})
+            worksheet.set_column('H:I', 15, money_format)  # Cột 'Giá' và 'Giá bán buôn'
             date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
             worksheet.set_column('L:M', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
 
             for i, col in enumerate(df.columns):
                 col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                # Set reasonable limits for column widths (min 10, max 50)
+                col_width = max(min(col_width, 50), 10)
                 worksheet.set_column(i, i, col_width)
 
         output.seek(0)
         return output.getvalue()
-    
+
+    @staticmethod
+    async def _generate_chatbot_sync_excel(devices: List[UserDevice]) -> bytes:
+        """
+        Generates an Excel file in memory with the required format for ChatbotMobileStore API.
+        """
+        # This should match PRODUCT_COLUMNS_CONFIG from ChatbotMobileStore
+        columns = [
+            'ma_san_pham', 'model', 'mau_sac', 'dung_luong', 'bao_hanh',
+            'tinh_trang_may', 'loai_thiet_bi', 'tinh_trang_pin', 'gia', 'gia_buon',
+            'ton_kho', 'ghi_chu', 'ra_mat', 'man_hinh', 'chip_ram', 'camera',
+            'pin_mah', 'ket_noi_hdh', 'mau_sac_tieng_anh', 'mau_sac_available',
+            'dung_luong_available', 'kich_thu_oc_trong_luong'
+        ]
+        
+        data = []
+        for device in devices:
+            device_info = device.device_info
+            
+            # Prepare a dictionary with all possible keys, defaulting to None
+            device_data = {key: None for key in columns}
+            
+            device_data.update({
+                'ma_san_pham': device.product_code,
+                'model': device_info.model if device_info else None,
+                'mau_sac': device.color.name if device.color else None,
+                'dung_luong': f"{device.device_storage.capacity}GB" if device.device_storage else None,
+                'bao_hanh': device.warranty,
+                'tinh_trang_may': device.device_condition,
+                'loai_thiet_bi': device.device_type,
+                'tinh_trang_pin': device.battery_condition,
+                'gia': device.price,
+                'gia_buon': device.wholesale_price,
+                'ton_kho': device.inventory,
+                'ghi_chu': device.notes,
+            })
+            
+            if device_info:
+                release_date_obj = _parse_date_string(device_info.release_date)
+                device_data.update({
+                    'ra_mat': release_date_obj.strftime('%Y-%m-%d') if release_date_obj else None,
+                    'man_hinh': device_info.screen,
+                    'chip_ram': device_info.chip_ram,
+                    'camera': device_info.camera,
+                    'pin_mah': device_info.battery,
+                    'ket_noi_hdh': device_info.connectivity_os,
+                    'mau_sac_tieng_anh': device_info.color_english,
+                    'kich_thu_oc_trong_luong': device_info.dimensions_weight,
+                })
+
+            data.append(device_data)
+
+        df = pd.DataFrame(data, columns=columns)
+        output = io.BytesIO()
+        
+        # The API expects a file without headers, so header=False
+        df.to_excel(output, index=False, header=False, engine='xlsxwriter')
+        
+        output.seek(0)
+        return output.getvalue()
+
     @staticmethod
     async def export_product_components(db: AsyncSession, product_components: List[ProductComponentRead]) -> bytes:
         data = []
@@ -654,6 +721,7 @@ class ExcelService:
                 "category": category_name,
                 "PROPERTIES": property_display,
                 "amount": get_value('amount', 0),
+                "Giá bán buôn": get_value('wholesale_price', 0),
                 "trademark": get_value('trademark', ''),
                 "guarantee": get_value('guarantee', ''),
                 "stock": get_value('stock', 0),
@@ -686,10 +754,13 @@ class ExcelService:
             worksheet.set_column(last_col + 1, last_col + 1, 60)
             money_format = workbook.add_format({'num_format': '#,##0'})
             worksheet.set_column('E:E', 15, money_format)  # Cột 'amount'
-            worksheet.set_column('H:H', 15, money_format)  # Cột 'stock'
+            worksheet.set_column('F:F', 15, money_format)  # Cột 'Giá bán buôn'
+            worksheet.set_column('I:I', 15, money_format)  # Cột 'stock'
 
             for i, col in enumerate(df.columns):
                 col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                # Set reasonable limits for column widths (min 10, max 50)
+                col_width = max(min(col_width, 50), 10)
                 worksheet.set_column(i, i, col_width)
 
         output.seek(0)
@@ -736,6 +807,7 @@ class ExcelService:
                 # Xử lý các trường dữ liệu
                 product_name = safe_str(row.get("Product name"))
                 amount = float(row["amount"]) if "amount" in row and not pd.isna(row["amount"]) else 0
+                wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else 0
                 trademark = safe_str(row.get("trademark"))
                 guarantee = safe_str(row.get("guarantee"))
                 stock = int(float(row["stock"])) if "stock" in row and not pd.isna(row["stock"]) else 0
@@ -784,6 +856,8 @@ class ExcelService:
                             update_fields['product_name'] = product_name
                         if amount is not None:
                             update_fields['amount'] = amount
+                        if wholesale_price is not None:
+                            update_fields['wholesale_price'] = wholesale_price
                         if trademark is not None:
                             update_fields['trademark'] = trademark
                         if guarantee is not None:
@@ -818,6 +892,7 @@ class ExcelService:
                             product_code=product_code,  # Sử dụng mã sản phẩm từ Excel
                             product_name=product_name,
                             amount=amount,
+                            wholesale_price=wholesale_price,
                             trademark=trademark,
                             guarantee=guarantee,
                             stock=stock,
@@ -854,6 +929,7 @@ class ExcelService:
                         product_code=None,  # Mã sản phẩm sẽ được tạo tự động nếu không có
                         product_name=product_name,
                         amount=amount,
+                        wholesale_price=wholesale_price,
                         trademark=trademark,
                         guarantee=guarantee,
                         stock=stock,
@@ -933,7 +1009,7 @@ class ExcelService:
 
                 # Nếu tất cả các trường dữ liệu chính đều trống thì bỏ qua dòng này (không báo lỗi)
                 # Chỉ kiểm tra các trường có thể có dữ liệu, bỏ qua các trường như "Ngày tạo", "Ngày cập nhật"
-                data_fields = ["Tên dịch vụ", "Hãng dịch vụ", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá", "Ghi chú"]
+                data_fields = ["Tên dịch vụ", "Hãng dịch vụ", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá", "Giá bán buôn", "Ghi chú"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in data_fields):
                     continue
 
@@ -949,6 +1025,7 @@ class ExcelService:
                 device_type = safe_str(row.get("Loại máy"))
                 color = safe_str(row.get("Màu sắc"))
                 price = safe_str(row.get("Giá"))
+                wholesale_price = safe_str(row.get("Giá bán buôn"))
                 note = safe_str(row.get("Ghi chú"))
 
                 if service_code:
@@ -972,6 +1049,8 @@ class ExcelService:
                             update_fields['color'] = color
                         if price is not None:
                             update_fields['price'] = price
+                        if wholesale_price is not None:
+                            update_fields['wholesale_price'] = wholesale_price
                         if note is not None:
                             update_fields['note'] = note
                         
@@ -1024,7 +1103,7 @@ class ExcelService:
                 # Check for duplicates in the database before creating
                 duplicate_brand = await BrandRepository.find_duplicate(
                     db, name=brand_name, service_id=service.id, device_brand_id=device_brand_id,
-                    device_type=device_type, color=color, price=price, warranty=warranty
+                    device_type=device_type, color=color, price=price, wholesale_price=wholesale_price, warranty=warranty
                 )
                 if duplicate_brand:
                     error += 1
@@ -1043,6 +1122,7 @@ class ExcelService:
                     device_type=device_type,
                     color=color,
                     price=price,
+                    wholesale_price=wholesale_price,
                     note=note,
                     created_at=created_at,
                     updated_at=updated_at,
@@ -1101,6 +1181,7 @@ class ExcelService:
                 "Loại máy": brand.device_type,
                 "Màu sắc": brand.color,
                 "Giá": brand.price,
+                "Giá bán buôn": brand.wholesale_price,
                 "Bảo hành": brand.warranty,
                 "Ghi chú": brand.note,
                 "Ngày tạo": created_at,
@@ -1128,13 +1209,15 @@ class ExcelService:
             worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
-            money_format = workbook.add_format({'num_format': '#,##0 ₫'})
-            worksheet.set_column('G:G', 15, money_format)
+            money_format = workbook.add_format({'num_format': '#,##0'})
+            worksheet.set_column('G:H', 15, money_format)  # Cột 'Giá' và 'Giá bán buôn'
             date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
             worksheet.set_column('I:J', 20, date_format)
 
             for i, col in enumerate(df.columns):
                 col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                # Set reasonable limits for column widths (min 10, max 50)
+                col_width = max(min(col_width, 50), 10)
                 worksheet.set_column(i, i, col_width)
 
         output.seek(0)

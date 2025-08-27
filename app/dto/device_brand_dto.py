@@ -6,12 +6,12 @@ import uuid
 class DeviceBrandBase(BaseModel):
     name: str = Field(..., description="Tên hãng điện thoại")
     warranty: Optional[str] = Field(None, description="Thời gian bảo hành theo hãng")
-    user_id: uuid.UUID = Field(..., description="ID của người dùng")
+    user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng")
 
 class DeviceBrandCreate(BaseModel):
     name: str = Field(..., description="Tên hãng điện thoại")
     warranty: Optional[str] = Field(None, description="Thời gian bảo hành theo hãng")
-    user_id: Optional[uuid.UUID] = None
+    user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng")
 
 class DeviceBrandUpdate(BaseModel):
     name: Optional[str] = None

@@ -1,12 +1,57 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Form, File, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, status, Form, File, UploadFile, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 import httpx
 import logging
 
 from app.database.database import get_db
-from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
+from app.middlewares.auth_middleware import get_current_user
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
+from app.middlewares.api_key_middleware import api_key_header
+
+async def get_authorized_user_for_components(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+    """
+    Dependency để xác thực người dùng và kiểm tra quyền truy cập vào chatbot linh kiện.
+    - Nếu dùng API Key: Bắt buộc phải có subscription hợp lệ.
+    - Nếu dùng Bearer Token (đăng nhập web): Không cần subscription.
+    """
+    api_key = await api_key_header(request)
+
+    # Nếu không có API key, tức là user đăng nhập bằng Bearer token, cho phép truy cập
+    if not api_key:
+        return user
+
+    # Nếu có API key, thực hiện kiểm tra subscription
+    # Lưu ý: `get_current_user` đã xác thực user, nên ở đây chỉ cần check subscription
+    active_subscription = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, user.id)
+
+    if not active_subscription or not active_subscription.plan or not active_subscription.plan.services:
+        logger.warning(f"User {user.email} has no active subscription for component chatbot via API key.")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="API Key hợp lệ, nhưng bạn cần đăng ký gói dịch vụ để sử dụng chức năng này."
+        )
+
+    # Kiểm tra scopes
+    scopes = [scope for service in active_subscription.plan.services for scope in service.scopes]
+    allowed_scopes = ["bán linh kiện", "linh kiện", "phụ kiện", "accessory", "component", "*"]
+    
+    has_access = any(
+        allowed_scope in scope.lower()
+        for scope in scopes
+        for allowed_scope in allowed_scopes
+    )
+
+    if not has_access:
+        logger.warning(f"User {user.email} tried to access component chatbot without required scope via API key. Scopes: {scopes}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Gói dịch vụ của bạn không bao gồm chức năng chatbot linh kiện."
+        )
+
+    return user
+
 from app.configs.settings import settings
 from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
@@ -29,7 +74,7 @@ async def chat_with_linhkien_bot(
     model_choice: str = Form(default="gemini"),
     image: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_authorized_user_for_components)
 ):
     """
     Proxy endpoint để chat với chatbot linh kiện.
@@ -157,7 +202,7 @@ async def chat_with_linhkien_bot(
 async def control_linhkien_bot(
     session_id: str,
     command: str = Form(...),  # "start" hoặc "stop"
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_authorized_user_for_components)
 ):
     """
     Điều khiển trạng thái bot (start/stop) cho session cụ thể.
@@ -226,7 +271,7 @@ async def control_linhkien_bot(
 @router.post("/human-handover/{session_id}")
 async def human_handover_linhkien(
     session_id: str,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_authorized_user_for_components)
 ):
     """
     Chuyển chat sang chế độ nhân viên hỗ trợ.
@@ -333,7 +378,7 @@ async def check_linhkien_bot_health():
 @router.post("/sync-data")
 async def sync_user_data_to_linhkien_bot(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_authorized_user_for_components)
 ):
     """
     Đồng bộ toàn bộ dữ liệu product components của user với ChatbotCustom.
