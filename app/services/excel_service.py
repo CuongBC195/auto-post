@@ -2,6 +2,8 @@ import pandas as pd
 import io
 import logging
 import traceback
+import re
+from datetime import datetime
 from typing import List, Dict, Any, Optional
 import uuid 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +16,10 @@ from app.repositories.brand_repository import BrandRepository
 from app.dto.user_device_dto import UserDeviceDetailRead
 from app.dto.excel_dto import ImportResult
 from app.dto.brand_dto import BrandCreate, BrandUpdate, BrandRead
-from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate
+from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate, DeviceInfoRead
 from app.repositories.device_info_repository import DeviceInfoRepository
+from app.models.material import Material
+from sqlalchemy import select, or_
 from app.repositories.color_repository import ColorRepository
 from app.repositories.device_storage_repository import DeviceStorageRepository
 from app.repositories.user_repository import UserRepository
@@ -110,6 +114,8 @@ class ExcelService:
             'ket_noi_/_hđh': ['5G, iOS 17'],
             'mau_sac_tieng_anh': ['Natural Titanium, Blue Titanium, White Titanium, Black Titanium'],
             'kich_thuoc_/_trong_luong': ['Dài 159.9 mm - Ngang 76.7 mm - Dày 8.25 mm - Nặng 221 g'],
+            'Vật liệu vỏ': ['Khung viền Titanium, Mặt lưng kính nhám'],
+            'Cảm biến & Tính năng sức khỏe': ['Face ID, Cảm biến gia tốc, Cảm biến tiệm cận, Con quay hồi chuyển, La bàn, Barometer'],
             'bao_hanh': ['12 tháng'],
             'brand': ['Apple'],
             'dung_luong': ['256GB/512GB/1TB'],
@@ -142,6 +148,7 @@ class ExcelService:
             .replace("/", "_")
             .replace("(", "")
             .replace(")", "")
+            .replace("&", "_")
             for col in df.columns
         ]
         column_map = dict(zip(original_columns, df.columns))
@@ -158,12 +165,31 @@ class ExcelService:
                 continue
 
             try:
-                # Kiểm tra xem thiết bị đã tồn tại (của người dùng hoặc mặc định) chưa
-                existing_device = await DeviceInfoRepository.get_by_model(db, model_name)
-                
+                # --- 1. Xử lý Vật liệu --- 
+                materials_raw = row.get("vật_liệu_vỏ")
+                material_ids = []
+                if pd.notna(materials_raw):
+                    material_names = [m.strip() for m in str(materials_raw).split(',') if m.strip()]
+                    for material_name in material_names:
+                        result = await db.execute(
+                            select(Material).where(
+                                Material.name == material_name,
+                                or_(Material.user_id == user_id_for_import, Material.user_id.is_(None))
+                            )
+                        )
+                        material_obj = result.scalars().first()
+                        if not material_obj:
+                            material_obj = Material(name=material_name, user_id=user_id_for_import)
+                            db.add(material_obj)
+                            await db.flush()
+                        material_ids.append(material_obj.id)
+
+                # --- 2. Tìm hoặc Tạo DeviceInfo (Sản phẩm) --- 
+                # Sử dụng get_by_model để tìm sản phẩm, vì mỗi dòng giờ là một sản phẩm duy nhất
+                existing_device = await DeviceInfoRepository.get_by_model_and_materials(db, model_name, material_ids, user_id_for_import)
+
                 battery_raw = row.get("pin_mah")
                 battery_value = str(battery_raw).replace(" ", "") if pd.notna(battery_raw) else None
-
                 device_data = {
                     'model': model_name,
                     'release_date': safe_str(row.get("ra_mat")),
@@ -174,56 +200,28 @@ class ExcelService:
                     'connectivity_os': safe_str(row.get("ket_noi___hđh")),
                     'color_english': safe_str(row.get("mau_sac_tieng_anh")),
                     'dimensions_weight': safe_str(row.get("kich_thuoc___trong_luong")),
+                    'sensors_health_features': safe_str(row.get("cảm_biến_tính_năng_sức_khỏe")),
                     'warranty': safe_str(row.get("bao_hanh")),
                     'brand': safe_str(row.get("brand")),
                     'user_id': user_id_for_import
                 }
 
+                device = None
                 if existing_device:
-                    # Logic import sẽ chỉ cho phép admin cập nhật thiết bị của hệ thống (user_id = null)
-                    # User thường chỉ cập nhật được thiết bị của mình
-                    can_update = False
-                    if current_user.is_admin:
-                        can_update = True # Admin có thể cập nhật mọi thứ
-                    elif existing_device.user_id == current_user.id:
-                        can_update = True
-                    else:
-                        errors.append(f"Dòng {index + 2}: Bạn không có quyền cập nhật model '{model_name}'.")
-                        error += 1
-                        continue
-
-                    # Cập nhật thiết bị
                     update_data = DeviceInfoUpdate(**{k: v for k, v in device_data.items() if v is not None})
                     device = await DeviceInfoRepository.update(db, existing_device.id, update_data)
                     updated_count += 1
                 else:
-                    # Tạo mới thiết bị
                     create_data = DeviceInfoCreate(**device_data)
+                    create_data.material_ids = material_ids # Gán trực tiếp khi tạo
                     device = await DeviceInfoRepository.create(db, create_data)
                     created_count += 1
                 
-                # Xử lý dung lượng
-                storage_raw = row.get("dung_luong")
-                if pd.notna(storage_raw):
-                    capacities = [cap.strip().upper() for cap in str(storage_raw).replace('-', '/').split('/')]
-                    for cap_str in capacities:
-                        if not cap_str: continue
-                        try:
-                            capacity_gb = int(re.sub(r'[^0-9]', '', cap_str))
-                            if 'TB' in cap_str: capacity_gb *= 1024
-                            
-                            existing_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device.id, capacity_gb)
-                            if not existing_storage:
-                                await DeviceStorageRepository.create(db, {'device_info_id': device.id, 'capacity': capacity_gb, 'user_id': user_id_for_import})
-                        except ValueError:
-                            errors.append(f"Dòng {index + 2}: Giá trị dung lượng không hợp lệ '{cap_str}' cho model '{model_name}'")
-
-                # Xử lý màu sắc
+                # --- 3. Xử lý và liên kết Màu sắc --- 
                 colors_raw = row.get("mau_sac")
                 if pd.notna(colors_raw):
-                    color_names = [c.strip() for c in str(colors_raw).split(',')]
+                    color_names = [c.strip() for c in str(colors_raw).split(',') if c.strip()]
                     for color_name in color_names:
-                        if not color_name: continue
                         color_obj = await ColorRepository.get_by_name(db, color_name, user_id_for_import)
                         if not color_obj:
                             color_obj = await ColorRepository.create(db, {'name': color_name, 'user_id': user_id_for_import})
@@ -231,6 +229,30 @@ class ExcelService:
                         existing_link = await ColorRepository.get_device_color_link(db, device.id, color_obj.id)
                         if not existing_link:
                             await ColorRepository.create_device_color_link(db, {'device_info_id': device.id, 'color_id': color_obj.id, 'user_id': user_id_for_import})
+
+                # --- 4. Xử lý dung lượng cho sản phẩm ---
+                if device:
+                    storage_raw = row.get("dung_luong")
+                    if pd.notna(storage_raw):
+                        capacities = [cap.strip().upper() for cap in str(storage_raw).replace('-', '/').replace(',', '/').split('/') if cap.strip()]
+                        for cap_str in capacities:
+                            try:
+                                # Chỉ lấy số đầu tiên trong chuỗi để tránh giá trị quá lớn
+                                numbers = re.findall(r'\d+', cap_str)
+                                if numbers:
+                                    capacity_gb = int(numbers[0])
+                                    if 'TB' in cap_str: 
+                                        capacity_gb *= 1024
+                                    
+                                    # Giới hạn capacity tối đa để tránh vượt quá int32
+                                    if capacity_gb > 2000000:  # Giới hạn 2TB
+                                        capacity_gb = 2000000
+                                    
+                                    existing_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device.id, capacity_gb)
+                                    if not existing_storage:
+                                        await DeviceStorageRepository.create(db, {'device_info_id': device.id, 'capacity': capacity_gb, 'user_id': user_id_for_import})
+                            except (ValueError, IndexError):
+                                errors.append(f"Dòng {index + 2}: Giá trị dung lượng không hợp lệ '{cap_str}' cho model '{model_name}'")
                 
                 success += 1
 
@@ -307,7 +329,6 @@ class ExcelService:
                         device_info = await DeviceInfoRepository.get_by_model(db, device_name)
                         color = await ColorRepository.get_by_name(db, color_name, None)
                         
-                        import re
                         match = re.search(r"(\d+)", dung_luong_str)
                         capacity = int(match.group(1)) if match else None
                         device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity) if device_info and capacity is not None else None
@@ -379,8 +400,72 @@ class ExcelService:
                         success += 1
                         
                     else:
-                        error += 1
-                        errors.append(f"Dòng {current_row}: Không tìm thấy thiết bị với mã sản phẩm '{product_code}' thuộc người dùng hiện tại")
+                        # Logic to create a new device if product_code is provided but not found
+                        has_error = False
+                        if "Tên thiết bị" not in row or pd.isna(row["Tên thiết bị"]) or not str(row["Tên thiết bị"]).strip():
+                            errors.append(f"Dòng {current_row}: Thiếu trường 'Tên thiết bị'")
+                            has_error = True
+                        if "Màu sắc" not in row or pd.isna(row["Màu sắc"]) or not str(row["Màu sắc"]).strip():
+                            errors.append(f"Dòng {current_row}: Thiếu trường 'Màu sắc'")
+                            has_error = True
+                        if "Dung lượng" not in row or pd.isna(row["Dung lượng"]) or not str(row["Dung lượng"]).strip():
+                            errors.append(f"Dòng {current_row}: Thiếu trường 'Dung lượng'")
+                            has_error = True
+                        
+                        if has_error:
+                            error += 1
+                            continue
+
+                        device_name = str(row["Tên thiết bị"]).strip()
+                        device_info = await DeviceInfoRepository.get_by_model(db, device_name)
+                        if not device_info:
+                            errors.append(f"Dòng {current_row}: Không tìm thấy thông tin thiết bị '{device_name}'")
+                            error += 1
+                            continue
+
+                        color_name = str(row["Màu sắc"]).strip()
+                        color = await ColorRepository.get_by_name(db, color_name, None)
+                        if not color:
+                            errors.append(f"Dòng {current_row}: Không tìm thấy màu sắc '{color_name}'")
+                            error += 1
+                            continue
+
+                        dung_luong_str = str(row["Dung lượng"])
+                        match = re.search(r"(\d+)", dung_luong_str)
+                        if not match:
+                            errors.append(f"Dòng {current_row}: Dung lượng không hợp lệ '{dung_luong_str}'")
+                            error += 1
+                            continue
+                        capacity = int(match.group(1))
+                        device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity)
+                        if not device_storage:
+                            errors.append(f"Dòng {current_row}: Không tìm thấy dung lượng '{dung_luong_str}' cho thiết bị '{device_name}'")
+                            error += 1
+                            continue
+
+                        battery_condition = safe_str(row.get("Tình trạng pin"))
+                        warranty = safe_str(row.get("Bảo hành"))
+                        notes = safe_str(row.get("Ghi chú"))
+                        wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else None
+
+                        created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
+                        updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
+
+                        device_data = UserDeviceCreate(
+                            user_id=user_id, device_info_id=device_info.id, color_id=color.id, 
+                            device_storage_id=device_storage.id, warranty=warranty, device_condition=device_condition,
+                            device_type=device_type, battery_condition=battery_condition, price=price,
+                            wholesale_price=wholesale_price, inventory=inventory, notes=notes,
+                            created_at=created_at, updated_at=updated_at, product_code=product_code # Use provided product_code
+                        )
+                        try:
+                            new_device = await user_device_repository.create(db, device_data)
+                            processed_devices.append(new_device)
+                            created_count += 1
+                            success += 1
+                        except Exception as create_error:
+                            error += 1
+                            errors.append(f"Dòng {current_row}: Lỗi khi tạo thiết bị mới: {str(create_error)}")
                 else:
                     # Logic to create a new device
                     has_error = False
@@ -1021,118 +1106,101 @@ class ExcelService:
                 service_name = safe_str(row.get("Tên dịch vụ"))
                 brand_name = safe_str(row.get("Hãng dịch vụ"))
                 device_brand = safe_str(row.get("Hãng điện thoại"))
-                warranty = safe_str(row.get("Bảo hành"))
+                warranty = safe_str(row.get("Bảo hành")) or "Không có"
                 device_type = safe_str(row.get("Loại máy"))
                 color = safe_str(row.get("Màu sắc"))
                 price = safe_str(row.get("Giá"))
                 wholesale_price = safe_str(row.get("Giá bán buôn"))
                 note = safe_str(row.get("Ghi chú"))
 
-                if service_code:
-                    brand_to_update = await BrandRepository.get_by_service_code(db, service_code)
-                    if brand_to_update:
-                        # Update logic here
-                        update_fields = {}
-                        if brand_name is not None:
-                            update_fields['name'] = brand_name
-                        if device_brand is not None:
-                            device_brand_obj = await DeviceBrandRepository.get_by_name_and_user(db, device_brand, user_id)
-                            if not device_brand_obj:
-                                device_brand_model = DeviceBrand(name=device_brand, user_id=user_id)
-                                device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
-                            update_fields['device_brand_id'] = device_brand_obj.id if device_brand_obj else None
-                        if warranty is not None:
-                            update_fields['warranty'] = warranty
-                        if device_type is not None:
-                            update_fields['device_type'] = device_type
-                        if color is not None:
-                            update_fields['color'] = color
-                        if price is not None:
-                            update_fields['price'] = price
-                        if wholesale_price is not None:
-                            update_fields['wholesale_price'] = wholesale_price
-                        if note is not None:
-                            update_fields['note'] = note
-                        
-                        if update_fields:
-                            update_data = BrandUpdate(**update_fields)
-                            await BrandRepository.update(db, brand_to_update.id, update_data)
-                            background_tasks.add_task(ChatbotService.update_service, brand_to_update.id, current_user)
-
-                        
-                        updated_count += 1
-                        success += 1
-                        continue # Move to next row after successful update
-
-                # Logic to create a new brand
-                # Chỉ kiểm tra các trường bắt buộc thực sự cần thiết
-                has_error = False
-                if not service_name:
-                    errors.append(f"Dòng {current_row}: Thiếu trường 'Tên dịch vụ'")
-                    has_error = True
+                # Logic to create or update a brand
                 if not brand_name:
                     errors.append(f"Dòng {current_row}: Thiếu trường 'Hãng dịch vụ'")
-                    has_error = True
-                if not warranty:
-                    errors.append(f"Dòng {current_row}: Thiếu trường 'Bảo hành'")
-                    has_error = True
-
-                if has_error:
                     error += 1
                     continue
 
-                # Handle service creation/retrieval
-                service = service_cache.get(service_name)
-                if not service:
-                    service = await ServiceRepository.get_by_name(db, service_name, user_id)
+                brand_to_update = None
+                if service_code:
+                    brand_to_update = await BrandRepository.get_by_service_code(db, service_code)
+
+                if brand_to_update:
+                    # Update existing brand
+                    update_fields = {}
+                    if brand_name is not None: update_fields['name'] = brand_name
+                    if warranty is not None: update_fields['warranty'] = warranty
+                    if device_type is not None: update_fields['device_type'] = device_type
+                    if color is not None: update_fields['color'] = color
+                    if price is not None: update_fields['price'] = price
+                    if wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
+                    if note is not None: update_fields['note'] = note
+
+                    if device_brand is not None:
+                        device_brand_obj = await DeviceBrandRepository.get_by_name_and_user(db, device_brand, user_id)
+                        if not device_brand_obj:
+                            device_brand_model = DeviceBrand(name=device_brand, user_id=user_id)
+                            device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
+                        update_fields['device_brand_id'] = device_brand_obj.id if device_brand_obj else None
+                    
+                    if update_fields:
+                        update_data = BrandUpdate(**update_fields)
+                        await BrandRepository.update(db, brand_to_update.id, update_data)
+                        background_tasks.add_task(ChatbotService.update_service, brand_to_update.id, current_user)
+                    
+                    updated_count += 1
+                    success += 1
+                else:
+                    # Create new brand
+                    service = service_cache.get(service_name)
                     if not service:
-                        errors.append(f"Dòng {current_row}: Dịch vụ '{service_name}' không tồn tại trong hệ thống.")
-                        error += 1
-                        continue
-                    service_cache[service_name] = service
+                        service = await ServiceRepository.get_by_name(db, service_name, user_id)
+                        if not service:
+                            errors.append(f"Dòng {current_row}: Dịch vụ '{service_name}' không tồn tại trong hệ thống.")
+                            error += 1
+                            continue
+                        service_cache[service_name] = service
 
-                # Handle device brand creation/retrieval
-                device_brand_id = None
-                if device_brand:
-                    device_brand_obj = await DeviceBrandRepository.get_by_name_and_user(db, device_brand, user_id)
-                    if not device_brand_obj:
-                        device_brand_model = DeviceBrand(name=device_brand, user_id=user_id)
-                        device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
-                    device_brand_id = device_brand_obj.id
+                    device_brand_id = None
+                    if device_brand:
+                        device_brand_obj = await DeviceBrandRepository.get_by_name_and_user(db, device_brand, user_id)
+                        if not device_brand_obj:
+                            device_brand_model = DeviceBrand(name=device_brand, user_id=user_id)
+                            device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
+                        device_brand_id = device_brand_obj.id
 
-                # Check for duplicates in the database before creating
-                duplicate_brand = await BrandRepository.find_duplicate(
-                    db, name=brand_name, service_id=service.id, device_brand_id=device_brand_id,
-                    device_type=device_type, color=color, price=price, wholesale_price=wholesale_price, warranty=warranty
-                )
-                if duplicate_brand:
-                    error += 1
-                    errors.append(f"Dòng {current_row}: Dịch vụ đã tồn tại với mã DV {duplicate_brand.service_code}")
-                    continue
+                    if not service_code: # Only check for duplicates if service_code is not provided
+                        duplicate_brand = await BrandRepository.find_duplicate(
+                            db, name=brand_name, service_id=service.id, device_brand_id=device_brand_id,
+                            device_type=device_type, color=color, price=price, wholesale_price=wholesale_price, warranty=warranty
+                        )
+                        if duplicate_brand:
+                            error += 1
+                            errors.append(f"Dòng {current_row}: Dịch vụ đã tồn tại với mã DV {duplicate_brand.service_code}")
+                            continue
 
-                # Handle datetime fields
-                created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
-                updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
+                    created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
+                    updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
 
-                brand_data = BrandCreate(
-                    name=brand_name,
-                    device_brand_id=device_brand_id,
-                    warranty=warranty,
-                    service_id=service.id,
-                    device_type=device_type,
-                    color=color,
-                    price=price,
-                    wholesale_price=wholesale_price,
-                    note=note,
-                    created_at=created_at,
-                    updated_at=updated_at,
-                    service_code=None # Sẽ được tạo tự động
-                )
-                
-                new_brand = await BrandRepository.create(db, Brand(**brand_data.dict()))
-                background_tasks.add_task(ChatbotService.add_service, new_brand.id, current_user)
-                created_count += 1
-                success += 1
+                    brand_data = BrandCreate(
+                        name=brand_name,
+                        device_brand_id=device_brand_id,
+                        warranty=warranty,
+                        service_id=service.id,
+                        device_type=device_type,
+                        color=color,
+                        price=price,
+                        wholesale_price=wholesale_price,
+                        note=note,
+                        created_at=created_at,
+                        updated_at=updated_at,
+                        service_code=service_code # Use provided code or None
+                    )
+                    
+                    brand_model = Brand(**brand_data.dict(exclude_unset=True))
+                    brand_model.service_code = service_code
+                    new_brand = await BrandRepository.create(db, brand_model)
+                    background_tasks.add_task(ChatbotService.add_service, new_brand.id, current_user)
+                    created_count += 1
+                    success += 1
             except Exception as e:
                 error += 1
                 errors.append(f"Dòng {index + 2}: {str(e)}")
@@ -1146,6 +1214,68 @@ class ExcelService:
             updated_count=updated_count,
             created_count=created_count
         )
+
+    @staticmethod
+    async def export_device_infos(device_infos: List[DeviceInfoRead]) -> bytes:
+        data = []
+        for info in device_infos:
+            if info.created_at and info.created_at.tzinfo:
+                created_at = info.created_at.replace(tzinfo=None)
+            else:
+                created_at = info.created_at
+
+            if info.updated_at and info.updated_at.tzinfo:
+                updated_at = info.updated_at.replace(tzinfo=None)
+            else:
+                updated_at = info.updated_at
+
+            # Xử lý danh sách vật liệu
+            materials_str = ""
+            if info.materials:
+                materials_str = ", ".join([material.name for material in info.materials])
+            
+            data.append({
+                "Model": info.model,
+                "Ra mắt": info.release_date,
+                "Màn hình": info.screen,
+                "Chip & Ram": info.chip_ram,
+                "Camera sau & trước": info.camera,
+                "Pin (mAh)": info.battery,
+                "Kết nối & HĐH": info.connectivity_os,
+                "Màu sắc (Tiếng Anh)": info.color_english,
+                "Kích thước & Trọng lượng": info.dimensions_weight,
+                "Vật liệu vỏ": materials_str,
+                "Cảm biến & Tính năng sức khỏe": info.sensors_health_features,
+                "Bảo hành": info.warranty,
+                "Hãng": info.brand,
+                "Ngày tạo": created_at,
+                "Ngày cập nhật": updated_at
+            })
+
+        df = pd.DataFrame(data)
+        if "Model" in df.columns:
+            df = df.sort_values(by=["Model"])
+        
+        output = io.BytesIO()
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="Thông tin thiết bị", index=False)
+            workbook = writer.book
+            worksheet = writer.sheets["Thông tin thiết bị"]
+
+            header_format = workbook.add_format({'bold': True, 'font_size': 12, 'bg_color': '#D9EAD3', 'border': 1})
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
+
+            date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
+            worksheet.set_column('N:O', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
+
+            for i, col in enumerate(df.columns):
+                col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                col_width = max(min(col_width, 50), 10)
+                worksheet.set_column(i, i, col_width)
+
+        output.seek(0)
+        return output.getvalue()
 
     @staticmethod
     async def export_brands(brands: List[BrandRead]) -> bytes:

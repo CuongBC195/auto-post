@@ -156,6 +156,20 @@ class DeviceColorRepository:
         return True
     
     @staticmethod
+    async def delete_by_device_info_ids(db: AsyncSession, device_info_ids: List[uuid.UUID]) -> int:
+        """
+        Xóa nhiều DeviceColor dựa trên danh sách device_info_id.
+        """
+        if not device_info_ids:
+            return 0
+        
+        from sqlalchemy import delete
+        stmt = delete(DeviceColor).where(DeviceColor.device_info_id.in_(device_info_ids))
+        result = await db.execute(stmt)
+        await db.commit()
+        return result.rowcount
+    
+    @staticmethod
     async def get_colors_by_device_info_id(db: AsyncSession, device_info_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[Color]:
         """
         Lấy tất cả các màu sắc của một thiết bị theo ID của thiết bị.

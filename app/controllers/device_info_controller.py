@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
+from pydantic import BaseModel
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List
@@ -104,6 +105,27 @@ async def export_device_info_template():
         raise HTTPException(status_code=500, detail=f"Không thể xuất file mẫu: {str(e)}")
 
 
+@router.get("/export", summary="Export thông tin thiết bị ra Excel")
+async def export_device_infos_to_excel(
+    search: Optional[str] = Query(None, description="Tìm kiếm theo tên model"),
+    brand: Optional[str] = Query(None, description="Lọc theo tên thương hiệu"),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional)
+):
+    """
+    Export danh sách thông tin thiết bị ra file Excel.
+    """
+    try:
+        file_content = await DeviceInfoService.export_device_infos(db, current_user, search, brand)
+        return StreamingResponse(
+            io.BytesIO(file_content),
+            media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            headers={"Content-Disposition": "attachment; filename=danh_sach_thiet_bi.xlsx"}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Không thể xuất file Excel: {str(e)}")
+
+
 @router.get("/{device_info_id}", response_model=ResponseModel[DeviceInfoRead])
 async def get_device_info(
     device_info_id: uuid.UUID,
@@ -151,6 +173,27 @@ async def get_all_device_infos(
             message="Lấy danh sách thông tin thiết bị thành công",
             total=total_count,
             totalPages=total_pages
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
+@router.delete("/delete-all", response_model=ResponseModel[bool])
+async def delete_all_device_infos(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Xóa tất cả thông tin thiết bị của người dùng hiện tại.
+    """
+    try:
+        await DeviceInfoService.delete_all_user_device_infos(db, current_user)
+        return ResponseModel.success(
+            data=True,
+            message="Xóa tất cả thông tin thiết bị thành công"
         )
     except Exception as e:
         raise HTTPException(
@@ -300,6 +343,33 @@ async def get_device_colors(
             detail=f"Đã xảy ra lỗi: {str(e)}"
         )
 
+
+
+class DeleteDeviceInfosRequest(BaseModel):
+    ids: List[uuid.UUID]
+
+@router.post("/delete-multiple", response_model=ResponseModel[bool])
+async def delete_multiple_device_infos(
+    request: DeleteDeviceInfosRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Xóa nhiều thông tin thiết bị dựa trên danh sách ID.
+    """
+    try:
+        await DeviceInfoService.delete_multiple_device_infos(db, request.ids, current_user)
+        return ResponseModel.success(
+            data=True,
+            message="Xóa các thông tin thiết bị đã chọn thành công"
+        )
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
 
 @router.get("/{device_info_id}/storages", response_model=ResponseModel[List[DeviceStorageResponse]])
 async def get_device_storages(

@@ -16,11 +16,35 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-# add your model's MetaData object here
-# for 'autogenerate' support
 from app.database.database import Base
 # Import all models here so that Base has them registered
-from app.models import user, brand, category, color, device_brand, device_color, device_info, device_storage, media_asset, platform_post, platform_post_media_asset, product_component, property, service, social_account, subscription, user_device, user_subscription, warranty_service, youtube_metadata, verification_code
+from app.models.user import User
+from app.models.subscription import Subscription
+from app.models.user_subscription import UserSubscription
+from app.models.media_asset import MediaAsset
+from app.models.social_account import SocialAccount
+from app.models.platform_post import PlatformPost
+from app.models.youtube_metadata import YouTubeMetadata
+from app.models.platform_post_media_asset import platform_post_media_asset
+from app.models.device_info import DeviceInfo
+from app.models.color import Color
+from app.models.user_device import UserDevice
+from app.models.device_color import DeviceColor
+from app.models.device_storage import DeviceStorage
+from app.models.service import Service
+from app.models.brand import Brand
+from app.models.device_brand import DeviceBrand
+from app.models.category import Category
+from app.models.property import Property
+from app.models.product_component import ProductComponent
+from app.models.warranty_service import WarrantyService
+from app.models.chatbot_service import ChatbotService
+from app.models.chatbot_plan import ChatbotPlan, chatbot_plan_service_association
+from app.models.user_chatbot_subscription import UserChatbotSubscription
+from app.models.user_api_key import UserApiKey
+from app.models.material import Material
+from app.models.associations import device_material_association
+from app.models.verification_code import VerificationCode
 
 target_metadata = Base.metadata
 

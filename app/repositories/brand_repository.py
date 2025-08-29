@@ -60,20 +60,21 @@ class BrandRepository:
         if existing_brand:
             raise ValueError(f"Thương hiệu '{brand.name}' với các thuộc tính tương tự đã tồn tại với mã dịch vụ {existing_brand.service_code}")
 
-        # Get the service code from the most recently created brand across all services
-        query = select(Brand.service_code)\
-            .order_by(Brand.created_at.desc())\
-            .limit(1)
-        
-        last_code_result = await db.execute(query)
-        last_code = last_code_result.scalar_one_or_none()
-        
-        if last_code and last_code.startswith("dv") and last_code[2:].isdigit():
-            last_number = int(last_code[2:])
-            new_number = last_number + 1
-            brand.service_code = f"dv{new_number:05d}"
-        else:
-            brand.service_code = "dv00001"
+        if not brand.service_code:
+            # Get the service code from the most recently created brand across all services
+            query = select(Brand.service_code)\
+                .order_by(Brand.created_at.desc())\
+                .limit(1)
+            
+            last_code_result = await db.execute(query)
+            last_code = last_code_result.scalar_one_or_none()
+            
+            if last_code and last_code.startswith("dv") and last_code[2:].isdigit():
+                last_number = int(last_code[2:])
+                new_number = last_number + 1
+                brand.service_code = f"dv{new_number:05d}"
+            else:
+                brand.service_code = "dv00001"
 
         # Xử lý trường bảo hành
         if brand.warranty:

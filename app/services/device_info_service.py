@@ -7,17 +7,20 @@ from app.models.user import User
 from app.models.device_info import DeviceInfo
 from app.models.color import Color
 from app.models.device_storage import DeviceStorage
+from app.models.material import Material
 from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate
 from app.repositories.device_info_repository import DeviceInfoRepository
-from app.repositories.color_repository import ColorRepository
 from app.repositories.device_color_repository import DeviceColorRepository
 from app.repositories.device_storage_repository import DeviceStorageRepository
+from app.repositories.user_device_repository import UserDeviceRepository
 from app.dto.device_color_dto import DeviceColorCreate
 from app.dto.device_storage_dto import DeviceStorageCreate
+from app.dto.material_dto import MaterialInfo
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
 from app.exceptions.permission_exception import PermissionException
+from app.services.excel_service import ExcelService
+from app.dto.device_info_dto import DeviceInfoRead
   
-
 class DeviceInfoService:
     """
     Service xử lý các thao tác liên quan đến thông tin máy.
@@ -39,23 +42,15 @@ class DeviceInfoService:
         """
         # Nếu là admin thì không lưu user_id, nếu là user thường thì lưu user_id
         user_id = None if current_user.is_admin else current_user.id
-        db_device_info = DeviceInfo(
-            model=data.model,
-            brand=data.brand,
-            release_date=data.release_date,
-            screen=data.screen,
-            chip_ram=data.chip_ram,
-            camera=data.camera,
-            battery=data.battery,
-            connectivity_os=data.connectivity_os,
-            color_english=data.color_english,
-            dimensions_weight=data.dimensions_weight,
-            warranty=data.warranty,
-            user_id=user_id
-        )
-        db.add(db_device_info)
-        await db.commit()
-        await db.refresh(db_device_info)
+        
+        # Tạo dữ liệu thiết bị
+        device_data = data.dict(exclude={'material_ids'})
+        device_data['user_id'] = user_id
+        
+        # Tạo đối tượng DeviceInfo thông qua repository
+        device_create_dto = DeviceInfoCreate(**device_data)
+        db_device_info = await DeviceInfoRepository.create(db, device_create_dto)
+        
         return db_device_info
     
     @staticmethod
@@ -96,16 +91,10 @@ class DeviceInfoService:
         if not current_user.is_admin and device_info.user_id != current_user.id:
             raise PermissionException("Không có quyền sửa thông tin thiết bị này")
         
-        # Cập nhật dữ liệu
-        update_data = data.dict(exclude_unset=True)
-        for key, value in update_data.items():
-            if hasattr(device_info, key):
-                setattr(device_info, key, value)
+        # Cập nhật dữ liệu thông qua repository
+        db_device_info = await DeviceInfoRepository.update(db, device_info_id, data)
         
-        # db.add(device_info)
-        await db.commit()
-        await db.refresh(device_info)
-        return device_info
+        return db_device_info
     
     @staticmethod
     async def delete_device_info(db: AsyncSession, device_info_id: uuid.UUID, current_user) -> bool:
@@ -163,14 +152,15 @@ class DeviceInfoService:
         """
         # Nếu là admin, lấy tất cả thiết bị
         if current_user and current_user.is_admin:
-            return await DeviceInfoRepository.get_all(db, skip, limit, search, brand, sort_by, sort_order)
-        
+            devices = await DeviceInfoRepository.get_all(db, skip, limit, search, brand, sort_by, sort_order)
         # Nếu là người dùng thường, chỉ lấy thiết bị mặc định (user_id=None) và thiết bị của họ
-        if current_user:
-            return await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, brand, sort_by, sort_order)
-        
+        elif current_user:
+            devices = await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, brand, sort_by, sort_order)
         # Nếu không có người dùng, chỉ lấy thiết bị mặc định
-        return await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand, sort_by, sort_order)
+        else:
+            devices = await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand, sort_by, sort_order)
+        
+        return devices
         
     @staticmethod
     async def count_device_infos(
@@ -439,3 +429,83 @@ class DeviceInfoService:
         ]
         total = (await db.execute(count_query)).scalar()
         return data, total
+
+    @staticmethod
+    async def delete_multiple_device_infos(db: AsyncSession, device_info_ids: List[uuid.UUID], current_user: User) -> bool:
+        """
+        Xóa nhiều thông tin thiết bị dựa trên danh sách ID.
+        """
+        devices_to_delete = await DeviceInfoRepository.get_by_ids(db, device_info_ids)
+        
+        if len(devices_to_delete) != len(set(device_info_ids)):
+            raise NotFoundException("Một hoặc nhiều thiết bị không được tìm thấy.")
+
+        for device in devices_to_delete:
+            if not current_user.is_admin and device.user_id != current_user.id:
+                raise PermissionException("Không có quyền xóa một hoặc nhiều thiết bị đã chọn.")
+
+        try:
+            # Xóa user_devices trước để tránh lỗi foreign key constraint
+            await UserDeviceRepository.delete_by_device_info_ids(db, device_info_ids)
+            await DeviceColorRepository.delete_by_device_info_ids(db, device_info_ids)
+            await DeviceStorageRepository.delete_by_device_info_ids(db, device_info_ids)
+            
+            deleted_count = await DeviceInfoRepository.delete_multiple(db, device_info_ids)
+            
+            return deleted_count > 0
+        except Exception as e:
+            await db.rollback()
+            raise e
+
+    @staticmethod
+    async def delete_all_user_device_infos(db: AsyncSession, current_user: User):
+        """
+        Xóa tất cả thông tin thiết bị của người dùng hiện tại.
+        Nếu là admin, xóa tất cả thiết bị hệ thống (user_id null).
+        """
+        if current_user.is_admin:
+            # Admin xóa tất cả thiết bị hệ thống (user_id null)
+            device_ids = await DeviceInfoRepository.get_all_system_device_ids(db)
+        else:
+            # User thường xóa thiết bị của mình
+            device_ids = await DeviceInfoRepository.get_all_ids_by_user_id(db, current_user.id)
+        
+        if not device_ids:
+            return
+
+        try:
+            # Xóa user_devices trước để tránh lỗi foreign key constraint
+            await UserDeviceRepository.delete_by_device_info_ids(db, device_ids)
+            await DeviceColorRepository.delete_by_device_info_ids(db, device_ids)
+            await DeviceStorageRepository.delete_by_device_info_ids(db, device_ids)
+            await DeviceInfoRepository.delete_multiple(db, device_ids)
+        except Exception as e:
+            await db.rollback()
+            raise e
+
+    @staticmethod
+    async def export_device_infos(
+        db: AsyncSession,
+        current_user: Optional[User] = None,
+        search: Optional[str] = None,
+        brand: Optional[str] = None
+    ) -> bytes:
+        """
+        Xuất thông tin thiết bị ra file Excel.
+        """
+        # Lấy tất cả bản ghi không phân trang
+        limit = 10000  # Giới hạn lớn để lấy tất cả
+        skip = 0
+
+        if current_user and current_user.is_admin:
+            device_infos_models = await DeviceInfoRepository.get_all(db, skip, limit, search, brand, sort_by='model', sort_order='asc')
+        elif current_user:
+            device_infos_models = await DeviceInfoRepository.get_all_for_user(db, current_user.id, skip, limit, search, brand, sort_by='model', sort_order='asc')
+        else:
+            device_infos_models = await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand, sort_by='model', sort_order='asc')
+
+        # Chuyển đổi model sang DTO
+        device_infos_dto = [DeviceInfoRead.from_orm(info) for info in device_infos_models]
+
+        # Gọi ExcelService để tạo file
+        return await ExcelService.export_device_infos(device_infos_dto)

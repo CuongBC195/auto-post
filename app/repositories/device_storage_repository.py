@@ -166,6 +166,19 @@ class DeviceStorageRepository:
         result = await db.execute(query)
         await db.commit()
         return result.rowcount > 0
+
+    @staticmethod
+    async def delete_by_device_info_ids(db: AsyncSession, device_info_ids: List[uuid.UUID]) -> int:
+        """
+        Xóa nhiều DeviceStorage dựa trên danh sách device_info_id.
+        """
+        if not device_info_ids:
+            return 0
+        
+        stmt = delete(DeviceStorage).where(DeviceStorage.device_info_id.in_(device_info_ids))
+        result = await db.execute(stmt)
+        await db.commit()
+        return result.rowcount
     
     @staticmethod
     async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[DeviceStorage]:

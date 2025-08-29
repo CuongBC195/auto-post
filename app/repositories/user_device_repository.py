@@ -499,3 +499,18 @@ class UserDeviceRepository:
             await db.delete(device)
         await db.commit()
         return count, product_codes
+
+    @staticmethod
+    async def delete_by_device_info_ids(db: AsyncSession, device_info_ids: List[uuid.UUID]) -> int:
+        """
+        Xóa tất cả user_devices có device_info_id trong danh sách.
+        """
+        from sqlalchemy import delete
+        
+        if not device_info_ids:
+            return 0
+            
+        stmt = delete(UserDevice).where(UserDevice.device_info_id.in_(device_info_ids))
+        result = await db.execute(stmt)
+        await db.commit()
+        return result.rowcount

@@ -1,7 +1,8 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 import uuid
+from .material_dto import MaterialInfo
 
 
 class DeviceInfoCreate(BaseModel):
@@ -18,8 +19,10 @@ class DeviceInfoCreate(BaseModel):
     connectivity_os: Optional[str] = Field(None, description="Thông tin kết nối và hệ điều hành")
     color_english: Optional[str] = Field(None, description="Tên màu bằng tiếng Anh")
     dimensions_weight: Optional[str] = Field(None, description="Kích thước và trọng lượng")
+    sensors_health_features: Optional[str] = Field(None, description="Cảm biến & Tính năng sức khỏe")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
     user_id: Optional[uuid.UUID] = Field(None, description="ID của người dùng tạo thiết bị (chỉ admin truyền)")
+    material_ids: Optional[List[uuid.UUID]] = Field(None, description="Danh sách ID của các vật liệu")
 
 
 class DeviceInfoUpdate(BaseModel):
@@ -36,7 +39,9 @@ class DeviceInfoUpdate(BaseModel):
     connectivity_os: Optional[str] = Field(None, description="Thông tin kết nối và hệ điều hành")
     color_english: Optional[str] = Field(None, description="Tên màu bằng tiếng Anh")
     dimensions_weight: Optional[str] = Field(None, description="Kích thước và trọng lượng")
+    sensors_health_features: Optional[str] = Field(None, description="Cảm biến & Tính năng sức khỏe")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
+    material_ids: Optional[List[uuid.UUID]] = Field(None, description="Danh sách ID của các vật liệu")
 
 
 class DeviceInfoRead(BaseModel):
@@ -54,8 +59,10 @@ class DeviceInfoRead(BaseModel):
     connectivity_os: Optional[str] = None
     color_english: Optional[str] = None
     dimensions_weight: Optional[str] = None
+    sensors_health_features: Optional[str] = None
     warranty: Optional[str] = None
     user_id: Optional[uuid.UUID] = None
+    materials: Optional[List[MaterialInfo]] = []
     created_at: datetime
     updated_at: datetime
     
