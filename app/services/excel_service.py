@@ -190,9 +190,24 @@ class ExcelService:
 
                 battery_raw = row.get("pin_mah")
                 battery_value = str(battery_raw).replace(" ", "") if pd.notna(battery_raw) else None
+                
+                # Xử lý release_date để chỉ lấy ngày, bỏ giờ
+                release_date_raw = row.get("ra_mat")
+                release_date_value = None
+                if pd.notna(release_date_raw):
+                    if isinstance(release_date_raw, pd.Timestamp):
+                        release_date_value = release_date_raw.strftime('%Y-%m-%d')
+                    else:
+                        release_date_str = str(release_date_raw)
+                        # Nếu có dạng datetime, chỉ lấy phần ngày
+                        if ' ' in release_date_str:
+                            release_date_value = release_date_str.split(' ')[0]
+                        else:
+                            release_date_value = release_date_str
+                
                 device_data = {
                     'model': model_name,
-                    'release_date': safe_str(row.get("ra_mat")),
+                    'release_date': release_date_value,
                     'screen': safe_str(row.get("man_hinh")),
                     'chip_ram': safe_str(row.get("chip___ram")),
                     'camera': safe_str(row.get("camera_sau___truoc")),
