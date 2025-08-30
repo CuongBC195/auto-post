@@ -1,8 +1,9 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Any
 from datetime import datetime
 import uuid
 from .material_dto import MaterialInfo
+from .device_storage_dto import DeviceStorageRead
 
 
 class DeviceInfoCreate(BaseModel):
@@ -63,8 +64,40 @@ class DeviceInfoRead(BaseModel):
     warranty: Optional[str] = None
     user_id: Optional[uuid.UUID] = None
     materials: Optional[List[MaterialInfo]] = []
+    device_storages: Optional[List[DeviceStorageRead]] = []
+    device_colors: Optional[List[Any]] = []  # Sử dụng Any để tránh forward reference
     created_at: datetime
     updated_at: datetime
     
     class Config:
         from_attributes = True
+
+
+class DeviceInfoReadSimple(BaseModel):
+    """
+    DTO đơn giản cho export, không có relationships phức tạp.
+    """
+    id: uuid.UUID
+    model: str
+    brand: Optional[str] = None
+    release_date: Optional[str] = None
+    screen: Optional[str] = None
+    chip_ram: Optional[str] = None
+    camera: Optional[str] = None
+    battery: Optional[str] = None
+    connectivity_os: Optional[str] = None
+    color_english: Optional[str] = None
+    dimensions_weight: Optional[str] = None
+    sensors_health_features: Optional[str] = None
+    warranty: Optional[str] = None
+    user_id: Optional[uuid.UUID] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# Rebuild models để resolve forward references trong Pydantic v2
+DeviceInfoRead.model_rebuild()
+DeviceInfoReadSimple.model_rebuild()

@@ -1,6 +1,7 @@
 from pydantic import BaseModel, UUID4, Field
 from typing import Optional
 import uuid
+from datetime import datetime
 
 
 class DeviceStorageBase(BaseModel):
@@ -24,7 +25,19 @@ class DeviceStorageResponse(DeviceStorageBase):
     device_info_id: UUID4
     
     class Config:
-        orm_mode = True
+        from_attributes = True
+
+
+class DeviceStorageRead(DeviceStorageBase):
+    """Model cho việc đọc thông tin DeviceStorage."""
+    id: UUID4
+    device_info_id: UUID4
+    user_id: Optional[UUID4] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    
+    class Config:
+        from_attributes = True
 
 
 class DeviceStorageWithDeviceResponse(BaseModel):

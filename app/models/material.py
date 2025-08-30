@@ -15,4 +15,4 @@ class Material(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     # Quan hệ nhiều-nhiều với DeviceInfo - sử dụng string reference để tránh circular import
-    device_infos = relationship("DeviceInfo", secondary=device_material_association, back_populates="materials", lazy="selectin")
+    device_infos = relationship("DeviceInfo", secondary=device_material_association, back_populates="materials", lazy="noload")

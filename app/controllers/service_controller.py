@@ -73,6 +73,27 @@ async def update_service(
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
+@router.delete("/bulk", response_model=ResponseModel[dict])
+async def bulk_delete_services(
+    service_ids: List[uuid.UUID],
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        if not service_ids:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Danh sách ID dịch vụ không được để trống")
+        
+        result = await ServiceService.bulk_delete_services(db, service_ids)
+        
+        if result["error_count"] > 0:
+            message = f"Xóa thành công {result['success_count']} dịch vụ, {result['error_count']} dịch vụ lỗi"
+        else:
+            message = f"Xóa thành công {result['success_count']} dịch vụ"
+            
+        return ResponseModel.success(data=result, message=message)
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
 @router.delete("/{service_id}", response_model=ResponseModel[bool])
 async def delete_service(
     service_id: uuid.UUID,
@@ -83,4 +104,4 @@ async def delete_service(
         result = await ServiceService.delete_service(db, service_id)
         return ResponseModel.success(data=result, message="Xóa dịch vụ thành công")
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) 
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

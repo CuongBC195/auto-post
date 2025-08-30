@@ -9,4 +9,4 @@ class MySubscriptionsRead(BaseModel):
     chatbot_subscription: Optional[UserChatbotSubscriptionRead] = None
 
     class Config:
-        orm_mode = True 
+        from_attributes = True 

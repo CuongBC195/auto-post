@@ -26,7 +26,7 @@ class CategoryService:
         new_category = await CategoryRepository.create(db, data)
         
         # Chuyển đổi sang DTO để trả về
-        return CategoryRead.from_orm(new_category)
+        return CategoryRead.model_validate(new_category)
     
     @staticmethod
     async def get_category(db: AsyncSession, category_id: uuid.UUID) -> CategoryRead:
@@ -34,7 +34,7 @@ class CategoryService:
         category = await CategoryRepository.get_by_id(db, category_id)
         if not category:
             raise NotFoundException("Không tìm thấy danh mục")
-        return CategoryRead.from_orm(category)
+        return CategoryRead.model_validate(category)
     
     @staticmethod
     async def update_category(db: AsyncSession, category_id: uuid.UUID, data: CategoryUpdate) -> CategoryRead:
@@ -56,13 +56,13 @@ class CategoryService:
             raise NotFoundException("Không tìm thấy danh mục")
         
         # Chuyển đổi sang DTO để trả về
-        return CategoryRead.from_orm(updated_category)
+        return CategoryRead.model_validate(updated_category)
     
     @staticmethod
     async def get_all_categories(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[CategoryRead]:
         """Lấy danh sách tất cả danh mục."""
         categories = await CategoryRepository.get_all(db, skip, limit)
-        return [CategoryRead.from_orm(c) for c in categories]
+        return [CategoryRead.model_validate(c) for c in categories]
     
     @staticmethod
     async def delete_category(db: AsyncSession, category_id: uuid.UUID) -> bool:

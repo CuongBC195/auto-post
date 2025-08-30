@@ -683,3 +683,36 @@ class ChatbotService:
             error_msg = f"Lỗi khi đồng bộ sản phẩm từ Excel với ChatbotMobileStore: {str(e)}"
             logger.error(error_msg, exc_info=True)
             return False, error_msg
+
+    @staticmethod
+    async def bulk_sync_services_from_file(file_content: bytes, user: User):
+        """
+        Đồng bộ dữ liệu dịch vụ từ file Excel import với ChatbotMobileStore.
+        Sử dụng API /insert-service/{customer_id} để upload file Excel.
+        """
+        try:
+            logger.info(f"Bắt đầu đồng bộ dịch vụ từ Excel với ChatbotMobileStore cho user: {user.email}")
+            
+            customer_id = str(user.id)
+            url = f"{CHATBOT_API_BASE_URL}/insert-service/{customer_id}"
+            logger.info(f"Gọi API ChatbotMobileStore để đồng bộ dịch vụ từ Excel: {url}")
+            
+            async with httpx.AsyncClient(timeout=300.0) as client:
+                files = {"file": ("services_import.xlsx", file_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+                
+                response = await client.post(url, files=files)
+                
+                logger.info(f"Response từ ChatbotMobileStore (đồng bộ dịch vụ): {response.status_code}")
+                
+                if response.status_code == 200:
+                    response_data = response.json()
+                    logger.info(f"Đồng bộ dịch vụ từ Excel thành công: {response_data}")
+                    return True, response_data
+                else:
+                    logger.error(f"Đồng bộ dịch vụ từ Excel thất bại: {response.status_code} - {response.text}")
+                    return False, f"HTTP {response.status_code}: {response.text}"
+                    
+        except Exception as e:
+            error_msg = f"Lỗi khi đồng bộ dịch vụ từ Excel với ChatbotMobileStore: {str(e)}"
+            logger.error(error_msg, exc_info=True)
+            return False, error_msg

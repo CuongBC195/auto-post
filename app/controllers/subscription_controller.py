@@ -220,8 +220,8 @@ async def get_my_subscription(
     chatbot_sub_orm = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, current_user.id)
     
     # Chuyển đổi tường minh từ SQLAlchemy model sang Pydantic DTO
-    video_sub_dto = SubscriptionRead.from_orm(video_sub_orm) if video_sub_orm else None
-    chatbot_sub_dto = UserChatbotSubscriptionRead.from_orm(chatbot_sub_orm) if chatbot_sub_orm else None
+    video_sub_dto = SubscriptionRead.model_validate(video_sub_orm) if video_sub_orm else None
+    chatbot_sub_dto = UserChatbotSubscriptionRead.model_validate(chatbot_sub_orm) if chatbot_sub_orm else None
 
     return MySubscriptionsRead(
         video_subscription=video_sub_dto,

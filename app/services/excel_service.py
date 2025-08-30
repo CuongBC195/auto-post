@@ -1,15 +1,15 @@
 import pandas as pd
 import io
 import logging
-import traceback
-import re
-from datetime import datetime
+import pandas as pd
+import xlsxwriter
+from io import BytesIO
 from typing import List, Dict, Any, Optional
-import uuid 
 from sqlalchemy.ext.asyncio import AsyncSession
+import uuid
 from fastapi import BackgroundTasks
 import json
-
+import traceback
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
 from app.repositories.user_device_repository import UserDeviceRepository
 from app.repositories.brand_repository import BrandRepository
@@ -47,7 +47,14 @@ logger = logging.getLogger(__name__)
 
 
 def safe_str(val):
-    return None if pd.isna(val) else str(val).strip() or None
+    if pd.isna(val):
+        return None
+    # Handle UUID objects safely
+    if hasattr(val, 'hex'):  # UUID object
+        return str(val)
+    # Handle regular values
+    result = str(val).strip()
+    return result if result else None
 
 def convert_to_vietnam_time(dt_value):
     """
@@ -141,17 +148,26 @@ class ExcelService:
         
         # Chuẩn hóa tên cột
         original_columns = df.columns
-        df.columns = [
-            str(col).strip().lower()
-            .replace(" ", "_")
-            .replace("→", "_")
-            .replace("/", "_")
-            .replace("(", "")
-            .replace(")", "")
-            .replace("&", "_")
-            for col in df.columns
-        ]
+        normalized_columns = []
+        for col in df.columns:
+            normalized = str(col).strip().lower()
+            # Xử lý các ký tự đặc biệt Vietnamese
+            normalized = normalized.replace("ỏ", "o")  # Handle Vietnamese characters
+            normalized = (normalized
+                         .replace(" ", "_")
+                         .replace("→", "_")
+                         .replace("/", "_")
+                         .replace("(", "")
+                         .replace(")", "")
+                         .replace("&", "_"))
+            normalized_columns.append(normalized)
+        
+        df.columns = normalized_columns
         column_map = dict(zip(original_columns, df.columns))
+        
+        # Debug logging để kiểm tra column mapping
+        logger.info(f"Column mapping: {column_map}")
+        logger.info(f"Looking for materials column, available columns: {list(df.columns)}")
 
         total = len(df)
         success = error = updated_count = created_count = 0
@@ -165,8 +181,25 @@ class ExcelService:
                 continue
 
             try:
-                # --- 1. Xử lý Vật liệu --- 
-                materials_raw = row.get("vật_liệu_vỏ")
+                # --- 1. Kiểm tra ID để quyết định update hay create ---
+                device_id_raw = row.get("id")
+                existing_device = None
+                
+                if pd.notna(device_id_raw) and str(device_id_raw).strip():
+                    # Có ID - tìm device theo ID để update
+                    try:
+                        device_id = uuid.UUID(str(device_id_raw).strip())
+                        existing_device = await DeviceInfoRepository.get_by_id(db, device_id)
+                        if existing_device:
+                            logger.info(f"Found existing device by ID: {device_id}")
+                        else:
+                            logger.info(f"No device found with ID: {device_id}, will create new")
+                    except (ValueError, TypeError):
+                        logger.warning(f"Invalid device ID format: {device_id_raw}, will create new device")
+                
+                # --- 2. Xử lý Vật liệu --- 
+                materials_raw = row.get("vat_lieu_vo") or row.get("vật_liệu_vỏ") or row.get("vat_lieu_vỏ")
+                logger.info(f"Materials raw value for model '{model_name}': {materials_raw}")
                 material_ids = []
                 if pd.notna(materials_raw):
                     material_names = [m.strip() for m in str(materials_raw).split(',') if m.strip()]
@@ -184,14 +217,25 @@ class ExcelService:
                             await db.flush()
                         material_ids.append(material_obj.id)
 
-                # --- 2. Tìm hoặc Tạo DeviceInfo (Sản phẩm) --- 
-                # Sử dụng get_by_model để tìm sản phẩm, vì mỗi dòng giờ là một sản phẩm duy nhất
-                existing_device = await DeviceInfoRepository.get_by_model_and_materials(db, model_name, material_ids, user_id_for_import)
-
-                battery_raw = row.get("pin_mah")
-                battery_value = str(battery_raw).replace(" ", "") if pd.notna(battery_raw) else None
+                # --- 3. Xử lý màu sắc ---
+                colors_raw = row.get("mau_sac")
+                color_names = []
+                if pd.notna(colors_raw):
+                    color_names = [c.strip() for c in str(colors_raw).split(',') if c.strip()]
                 
-                # Xử lý release_date để chỉ lấy ngày, bỏ giờ
+                if not color_names:
+                    color_names = [None]
+
+                # Chuẩn bị data chung cho device
+                battery_raw = row.get("pin_mah")
+                battery_value = None
+                if pd.notna(battery_raw):
+                    if hasattr(battery_raw, 'hex'):
+                        battery_value = str(battery_raw)
+                    else:
+                        battery_value = str(battery_raw).replace(" ", "")
+                
+                # Xử lý release_date
                 release_date_raw = row.get("ra_mat")
                 release_date_value = None
                 if pd.notna(release_date_raw):
@@ -199,12 +243,11 @@ class ExcelService:
                         release_date_value = release_date_raw.strftime('%Y-%m-%d')
                     else:
                         release_date_str = str(release_date_raw)
-                        # Nếu có dạng datetime, chỉ lấy phần ngày
                         if ' ' in release_date_str:
                             release_date_value = release_date_str.split(' ')[0]
                         else:
                             release_date_value = release_date_str
-                
+
                 device_data = {
                     'model': model_name,
                     'release_date': release_date_value,
@@ -223,33 +266,43 @@ class ExcelService:
 
                 device = None
                 if existing_device:
+                    # Cập nhật device theo ID
                     update_data = DeviceInfoUpdate(**{k: v for k, v in device_data.items() if v is not None})
+                    update_data.material_ids = material_ids
                     device = await DeviceInfoRepository.update(db, existing_device.id, update_data)
                     updated_count += 1
                 else:
+                    # Tạo device mới
                     create_data = DeviceInfoCreate(**device_data)
-                    create_data.material_ids = material_ids # Gán trực tiếp khi tạo
+                    create_data.material_ids = material_ids
                     device = await DeviceInfoRepository.create(db, create_data)
                     created_count += 1
                 
-                # --- 3. Xử lý và liên kết Màu sắc --- 
-                colors_raw = row.get("mau_sac")
-                if pd.notna(colors_raw):
-                    color_names = [c.strip() for c in str(colors_raw).split(',') if c.strip()]
-                    for color_name in color_names:
-                        color_obj = await ColorRepository.get_by_name(db, color_name, user_id_for_import)
-                        if not color_obj:
-                            color_obj = await ColorRepository.create(db, {'name': color_name, 'user_id': user_id_for_import})
-                        
-                        existing_link = await ColorRepository.get_device_color_link(db, device.id, color_obj.id)
-                        if not existing_link:
-                            await ColorRepository.create_device_color_link(db, {'device_info_id': device.id, 'color_id': color_obj.id, 'user_id': user_id_for_import})
-
-                # --- 4. Xử lý dung lượng cho sản phẩm ---
+                # --- 4. Liên kết tất cả màu sắc với device này ---
                 if device:
+                    for color_name in color_names:
+                        if color_name:  # Chỉ xử lý khi có màu sắc
+                            color_obj = await ColorRepository.get_by_name(db, color_name, user_id_for_import)
+                            if not color_obj:
+                                color_obj = await ColorRepository.create(db, {'name': color_name, 'user_id': user_id_for_import})
+                            
+                            existing_link = await ColorRepository.get_device_color_link(db, device.id, color_obj.id)
+                            if not existing_link:
+                                await ColorRepository.create_device_color_link(db, {'device_info_id': device.id, 'color_id': color_obj.id, 'user_id': user_id_for_import})
+
+                # --- 5. Xử lý dung lượng cho device ---
+                created_devices = [device] if device else []
+
+                # --- 6. Xử lý dung lượng cho device ---
+                for device in created_devices:
                     storage_raw = row.get("dung_luong")
                     if pd.notna(storage_raw):
-                        capacities = [cap.strip().upper() for cap in str(storage_raw).replace('-', '/').replace(',', '/').split('/') if cap.strip()]
+                        # Xử lý an toàn cho UUID object
+                        if hasattr(storage_raw, 'hex'):  # UUID object
+                            storage_str = str(storage_raw)
+                        else:
+                            storage_str = str(storage_raw).replace('-', '/').replace(',', '/')
+                        capacities = [cap.strip().upper() for cap in storage_str.split('/') if cap.strip()]
                         for cap_str in capacities:
                             try:
                                 # Chỉ lấy số đầu tiên trong chuỗi để tránh giá trị quá lớn
@@ -1159,7 +1212,6 @@ class ExcelService:
                     if update_fields:
                         update_data = BrandUpdate(**update_fields)
                         await BrandRepository.update(db, brand_to_update.id, update_data)
-                        background_tasks.add_task(ChatbotService.update_service, brand_to_update.id, current_user)
                     
                     updated_count += 1
                     success += 1
@@ -1169,9 +1221,13 @@ class ExcelService:
                     if not service:
                         service = await ServiceRepository.get_by_name(db, service_name, user_id)
                         if not service:
-                            errors.append(f"Dòng {current_row}: Dịch vụ '{service_name}' không tồn tại trong hệ thống.")
-                            error += 1
-                            continue
+                            # Tạo dịch vụ mới nếu không tồn tại
+                            from app.dto.service_dto import ServiceCreate
+                            from app.models.service import Service as ServiceModel
+                            
+                            service_data = ServiceCreate(name=service_name)
+                            service_model = ServiceModel(**service_data.dict(), user_id=user_id)
+                            service = await ServiceRepository.create(db, service_model)
                         service_cache[service_name] = service
 
                     device_brand_id = None
@@ -1188,8 +1244,23 @@ class ExcelService:
                             device_type=device_type, color=color, price=price, wholesale_price=wholesale_price, warranty=warranty
                         )
                         if duplicate_brand:
-                            error += 1
-                            errors.append(f"Dòng {current_row}: Dịch vụ đã tồn tại với mã DV {duplicate_brand.service_code}")
+                            # Cập nhật dịch vụ tồn tại thay vì báo lỗi
+                            update_fields = {}
+                            if brand_name is not None: update_fields['name'] = brand_name
+                            if warranty is not None: update_fields['warranty'] = warranty
+                            if device_type is not None: update_fields['device_type'] = device_type
+                            if color is not None: update_fields['color'] = color
+                            if price is not None: update_fields['price'] = price
+                            if wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
+                            if note is not None: update_fields['note'] = note
+                            if device_brand_id is not None: update_fields['device_brand_id'] = device_brand_id
+                            
+                            if update_fields:
+                                update_data = BrandUpdate(**update_fields)
+                                await BrandRepository.update(db, duplicate_brand.id, update_data)
+                            
+                            updated_count += 1
+                            success += 1
                             continue
 
                     created_at = convert_to_vietnam_time(row["Ngày tạo"]) if "Ngày tạo" in row and not pd.isna(row["Ngày tạo"]) else None
@@ -1213,13 +1284,19 @@ class ExcelService:
                     brand_model = Brand(**brand_data.dict(exclude_unset=True))
                     brand_model.service_code = service_code
                     new_brand = await BrandRepository.create(db, brand_model)
-                    background_tasks.add_task(ChatbotService.add_service, new_brand.id, current_user)
                     created_count += 1
                     success += 1
             except Exception as e:
                 error += 1
                 errors.append(f"Dòng {index + 2}: {str(e)}")
                 logging.error(traceback.format_exc())
+
+        # Đồng bộ toàn bộ file với ChatbotMobileStore sau khi import thành công
+        if success > 0:
+            try:
+                background_tasks.add_task(ChatbotService.bulk_sync_services_from_file, file_content, current_user)
+            except Exception as e:
+                logger.error(f"Lỗi khi đồng bộ với ChatbotMobileStore: {e}")
 
         return ImportResult(
             total=total,
@@ -1249,27 +1326,39 @@ class ExcelService:
             if info.materials:
                 materials_str = ", ".join([material.name for material in info.materials])
             
+            # Xử lý danh sách dung lượng
+            storage_str = ""
+            if hasattr(info, 'device_storages') and info.device_storages:
+                storage_str = ", ".join([f"{storage.capacity}GB" for storage in info.device_storages])
+            
+            # Xử lý danh sách màu sắc
+            colors_str = ""
+            if hasattr(info, 'device_colors') and info.device_colors:
+                colors_str = ", ".join([color['color']['name'] for color in info.device_colors if color.get('color')])
+            
             data.append({
-                "Model": info.model,
-                "Ra mắt": info.release_date,
-                "Màn hình": info.screen,
-                "Chip & Ram": info.chip_ram,
-                "Camera sau & trước": info.camera,
+                "ID": str(info.id),  # Thêm cột ID để hỗ trợ update
+                "model": info.model,
+                "ra mat": info.release_date,
+                "man hinh": info.screen,
+                "Chip / RAM": info.chip_ram,
+                "camera_sau___truoc": info.camera,
                 "Pin (mAh)": info.battery,
-                "Kết nối & HĐH": info.connectivity_os,
-                "Màu sắc (Tiếng Anh)": info.color_english,
-                "Kích thước & Trọng lượng": info.dimensions_weight,
+                "Ket noi / HĐH": info.connectivity_os,
+                "Mau sac tieng anh": info.color_english,
+                "Kich thuoc / Trong luong": info.dimensions_weight,
                 "Vật liệu vỏ": materials_str,
-                "Cảm biến & Tính năng sức khỏe": info.sensors_health_features,
-                "Bảo hành": info.warranty,
-                "Hãng": info.brand,
-                "Ngày tạo": created_at,
-                "Ngày cập nhật": updated_at
+                "Dung luong": storage_str,
+                "Mau sac": colors_str,
+                "cảm_biến_tính_năng_sức_khỏe": info.sensors_health_features,
+                "brand": info.brand,
+                "ngay_tao": created_at,
+                "ngay_cap_nhat": updated_at
             })
 
         df = pd.DataFrame(data)
-        if "Model" in df.columns:
-            df = df.sort_values(by=["Model"])
+        if "model" in df.columns:
+            df = df.sort_values(by=["model"])
         
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
@@ -1282,7 +1371,7 @@ class ExcelService:
                 worksheet.write(0, col_num, value, header_format)
 
             date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
-            worksheet.set_column('N:O', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
+            worksheet.set_column('O:P', 20, date_format)  # Cột 'ngay_tao' và 'ngay_cap_nhat'
 
             for i, col in enumerate(df.columns):
                 col_width = max(df[col].astype(str).map(len).max(), len(col)) + 2

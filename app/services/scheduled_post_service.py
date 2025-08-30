@@ -305,10 +305,8 @@ class ScheduledPostService:
 
         response = []
         for post in posts:
-            media_assets = [MediaAssetResponse.from_orm(asset) for asset in post.media_assets]
-            youtube_metadata = None
-            if post.platform == "youtube" and post.youtube_metadata:
-                youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
+            media_assets = [MediaAssetResponse.model_validate(asset) for asset in post.media_assets]
+            youtube_metadata = YouTubeMetadataResponse.model_validate(post.youtube_metadata)
             
             # # Lấy thông tin profile picture từ social account
             # profile_picture = None

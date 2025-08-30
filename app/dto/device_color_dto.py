@@ -1,10 +1,9 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Any
 from datetime import datetime
 import uuid
 
 from app.dto.color_dto import ColorRead
-from app.dto.device_info_dto import DeviceInfoRead
 
 
 class DeviceColorCreate(BaseModel):
@@ -38,10 +37,15 @@ class DeviceColorWithColorRead(BaseModel):
     device_info_id: uuid.UUID
     color_id: uuid.UUID
     user_id: Optional[uuid.UUID] = None
-    device_info: DeviceInfoRead
+    device_info: Any  # Sử dụng Any để tránh forward reference
     color: ColorRead
     created_at: datetime
     updated_at: datetime
 
     class Config:
         from_attributes = True
+
+
+# Rebuild models để resolve forward references trong Pydantic v2
+DeviceColorRead.model_rebuild()
+DeviceColorWithColorRead.model_rebuild()

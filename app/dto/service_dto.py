@@ -15,6 +15,7 @@ class ServiceRead(BaseModel):
     name: str
     conditions: Optional[List[str]]
     user_id: uuid.UUID
+    product_count: int = 0
 
     class Config:
         from_attributes = True

@@ -1,9 +1,11 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
 
 from app.models.service import Service
+from app.models.brand import Brand
 from app.dto.service_dto import ServiceUpdate
 
 class ServiceRepository:
@@ -51,16 +53,9 @@ class ServiceRepository:
         return True
 
     @staticmethod
+    @staticmethod
     async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
-        query = select(Service)
-        if user_id:
-            query = query.where(Service.user_id == user_id)
-        if search:
-            search_term = f"%{search}%"
-            query = query.where(Service.name.ilike(search_term))
-        query = query.order_by(Service.created_at.desc()).offset(skip).limit(limit)
-        result = await db.execute(query)
-        return result.scalars().all()
+        return await ServiceRepository.get_all_with_product_count(db, skip, limit, search, user_id)
 
     @staticmethod
     async def count_all(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
@@ -72,3 +67,38 @@ class ServiceRepository:
             query = query.where(Service.name.ilike(search_term))
         result = await db.execute(query)
         return result.scalar_one()
+
+    @staticmethod
+    async def get_all_with_product_count(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
+        """
+        Get all services with their product count using an efficient query.
+        """
+        product_count_subquery = (
+            select(Brand.service_id, func.count(Brand.id).label("product_count"))
+            .group_by(Brand.service_id)
+            .subquery()
+        )
+
+        query = (
+            select(Service, func.coalesce(product_count_subquery.c.product_count, 0))
+            .outerjoin(product_count_subquery, Service.id == product_count_subquery.c.service_id)
+        )
+
+        if user_id:
+            query = query.where(Service.user_id == user_id)
+        if search:
+            search_term = f"%{search}%"
+            query = query.where(Service.name.ilike(search_term))
+
+        query = query.order_by(Service.created_at.desc()).offset(skip).limit(limit)
+        
+        result = await db.execute(query)
+        
+        services_with_count = result.all()
+        
+        services = []
+        for service, count in services_with_count:
+            service.product_count = count
+            services.append(service)
+            
+        return services

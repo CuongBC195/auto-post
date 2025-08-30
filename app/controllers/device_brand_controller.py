@@ -26,7 +26,7 @@ async def create_device_brand(
         else:
             data.user_id = current_user.id
         device_brand = await DeviceBrandService.create_device_brand(db, data)
-        return ResponseModel.success(data=DeviceBrandRead.from_orm(device_brand), message="Tạo hãng điện thoại thành công")
+        return ResponseModel.success(data=DeviceBrandRead.model_validate(device_brand), message="Tạo hãng điện thoại thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -38,7 +38,7 @@ async def get_device_brand(
 ):
     try:
         device_brand = await DeviceBrandService.get_device_brand(db, device_brand_id)
-        return ResponseModel.success(data=DeviceBrandRead.from_orm(device_brand), message="Lấy thông tin hãng điện thoại thành công")
+        return ResponseModel.success(data=DeviceBrandRead.model_validate(device_brand), message="Lấy thông tin hãng điện thoại thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
@@ -57,7 +57,7 @@ async def get_all_device_brands(
             device_brands = await DeviceBrandService.get_all_device_brands(db, None, skip, limit, search)
         else:
             device_brands = await DeviceBrandService.get_all_device_brands(db, current_user.id, skip, limit, search)
-        brands_read = [DeviceBrandRead.from_orm(b) for b in device_brands]
+        brands_read = [DeviceBrandRead.model_validate(b) for b in device_brands]
         return ResponseModel.success(data=brands_read, message="Lấy danh sách hãng điện thoại thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -71,7 +71,7 @@ async def update_device_brand(
 ):
     try:
         device_brand = await DeviceBrandService.update_device_brand(db, device_brand_id, data)
-        return ResponseModel.success(data=DeviceBrandRead.from_orm(device_brand), message="Cập nhật hãng điện thoại thành công")
+        return ResponseModel.success(data=DeviceBrandRead.model_validate(device_brand), message="Cập nhật hãng điện thoại thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 

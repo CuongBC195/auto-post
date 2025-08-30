@@ -20,7 +20,7 @@ class PropertyService:
         new_property = await PropertyRepository.create(db, data)
         
         # Chuyển đổi sang DTO để trả về
-        return PropertyRead.from_orm(new_property)
+        return PropertyRead.model_validate(new_property)
     
     @staticmethod
     async def get_property(db: AsyncSession, property_id: uuid.UUID) -> PropertyRead:
@@ -28,7 +28,7 @@ class PropertyService:
         property_obj = await PropertyRepository.get_by_id(db, property_id)
         if not property_obj:
             raise NotFoundException("Không tìm thấy thuộc tính")
-        return PropertyRead.from_orm(property_obj)
+        return PropertyRead.model_validate(property_obj)
     
     @staticmethod
     async def update_property(db: AsyncSession, property_id: uuid.UUID, data: PropertyUpdate) -> PropertyRead:
@@ -44,13 +44,13 @@ class PropertyService:
             raise NotFoundException("Không tìm thấy thuộc tính")
         
         # Chuyển đổi sang DTO để trả về
-        return PropertyRead.from_orm(updated_property)
+        return PropertyRead.model_validate(updated_property)
     
     @staticmethod
     async def get_all_properties(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[PropertyRead]:
         """Lấy danh sách tất cả thuộc tính."""
         properties = await PropertyRepository.get_all(db, skip, limit)
-        return [PropertyRead.from_orm(p) for p in properties]
+        return [PropertyRead.model_validate(p) for p in properties]
     
     @staticmethod
     async def delete_property(db: AsyncSession, property_id: uuid.UUID) -> bool:

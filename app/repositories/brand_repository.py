@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, asc, desc, func, Integer
+from sqlalchemy import select, asc, desc, func, Integer, or_, and_
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
@@ -39,42 +39,67 @@ class BrandRepository:
     
     @staticmethod
     async def get_by_service_code(db: AsyncSession, service_code: str) -> Optional[Brand]:
-        query = select(Brand).where(Brand.service_code == service_code)
+        query = select(Brand).where(func.lower(Brand.service_code) == func.lower(service_code))
         result = await db.execute(query)
         return result.scalars().first()
 
     @staticmethod
-    async def create(db: AsyncSession, brand: Brand) -> Brand:
-        # Check for duplicates before creating
-        existing_brand = await BrandRepository.find_duplicate(
-            db=db,
-            name=brand.name,
-            service_id=brand.service_id,
-            device_brand_id=brand.device_brand_id,
-            device_type=brand.device_type,
-            color=brand.color,
-            price=brand.price,
-            wholesale_price=brand.wholesale_price,
-            warranty=brand.warranty
-        )
-        if existing_brand:
-            raise ValueError(f"Thương hiệu '{brand.name}' với các thuộc tính tương tự đã tồn tại với mã dịch vụ {existing_brand.service_code}")
+    async def _generate_unique_service_code(db: AsyncSession) -> str:
+        """
+        Generate a unique service code that doesn't already exist in the database.
+        """
+        # Get the highest existing service code number
+        query = select(Brand.service_code)\
+            .where(Brand.service_code.like("DV%"))\
+            .order_by(Brand.created_at.desc())
+        
+        result = await db.execute(query)
+        existing_codes = result.scalars().all()
+        
+        # Find the highest number from existing codes
+        max_number = 0
+        for code in existing_codes:
+            if code and code.startswith("DV") and len(code) >= 3:
+                try:
+                    number_part = code[2:]
+                    if number_part.isdigit():
+                        max_number = max(max_number, int(number_part))
+                except (ValueError, IndexError):
+                    continue
+        
+        # Generate new codes starting from max_number + 1 until we find a unique one
+        attempt = 0
+        max_attempts = 1000  # Prevent infinite loop
+        
+        while attempt < max_attempts:
+            new_number = max_number + 1 + attempt
+            new_code = f"DV{new_number:08d}"
+            
+            # Check if this code already exists
+            existing = await BrandRepository.get_by_service_code(db, new_code)
+            if not existing:
+                return new_code
+                
+            attempt += 1
+        
+        # Fallback: if somehow we can't find a unique code, use timestamp
+        import time
+        timestamp_suffix = str(int(time.time()))[-6:]  # Last 6 digits of timestamp
+        return f"DV{timestamp_suffix:0>8}"
 
+    @staticmethod
+    async def create(db: AsyncSession, brand: Brand) -> Brand:
+        # Generate unique service code if not provided
         if not brand.service_code:
-            # Get the service code from the most recently created brand across all services
-            query = select(Brand.service_code)\
-                .order_by(Brand.created_at.desc())\
-                .limit(1)
-            
-            last_code_result = await db.execute(query)
-            last_code = last_code_result.scalar_one_or_none()
-            
-            if last_code and last_code.startswith("dv") and last_code[2:].isdigit():
-                last_number = int(last_code[2:])
-                new_number = last_number + 1
-                brand.service_code = f"dv{new_number:05d}"
-            else:
-                brand.service_code = "dv00001"
+            brand.service_code = await BrandRepository._generate_unique_service_code(db)
+
+        # If service code is provided, ensure it's unique
+        else:
+            # Check if the provided service code already exists
+            existing_with_code = await BrandRepository.get_by_service_code(db, brand.service_code)
+            if existing_with_code:
+                # Generate a new unique code instead of using the duplicate one
+                brand.service_code = await BrandRepository._generate_unique_service_code(db)
 
         # Xử lý trường bảo hành
         if brand.warranty:
@@ -166,7 +191,12 @@ class BrandRepository:
             query = query.where(Brand.service_id == service_id)
         if search:
             search_term = f"%{search}%"
-            query = query.where(Brand.name.ilike(search_term))
+            query = query.where(
+                or_(
+                    Brand.name.ilike(search_term),
+                    Brand.service_code.ilike(search_term)
+                )
+            )
         
         if sort_by:
             column = getattr(Brand, sort_by, None)
@@ -193,7 +223,12 @@ class BrandRepository:
             query = query.where(Brand.service_id == service_id)
         if search:
             search_term = f"%{search}%"
-            query = query.where(Brand.name.ilike(search_term))
+            query = query.where(
+                or_(
+                    Brand.name.ilike(search_term),
+                    Brand.service_code.ilike(search_term)
+                )
+            )
         result = await db.execute(query)
         return result.scalar_one()
 

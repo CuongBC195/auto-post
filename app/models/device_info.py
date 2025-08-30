@@ -34,6 +34,6 @@ class DeviceInfo(Base):
     
     # Relationships
     user_devices = relationship("UserDevice", back_populates="device_info", cascade="all, delete-orphan")
-    device_colors = relationship("DeviceColor", back_populates="device_info", cascade="all, delete-orphan")
-    device_storages = relationship("DeviceStorage", back_populates="device_info", cascade="all, delete-orphan")
-    materials = relationship("Material", secondary=device_material_association, back_populates="device_infos", lazy="selectin")
+    device_colors = relationship("DeviceColor", back_populates="device_info", cascade="all, delete-orphan", lazy="noload")
+    device_storages = relationship("DeviceStorage", back_populates="device_info", cascade="all, delete-orphan", lazy="noload")
+    materials = relationship("Material", secondary=device_material_association, back_populates="device_infos", lazy="noload")

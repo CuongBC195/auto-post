@@ -8,7 +8,7 @@ from app.models.device_info import DeviceInfo
 from app.models.color import Color
 from app.models.device_storage import DeviceStorage
 from app.models.material import Material
-from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate
+from app.dto.device_info_dto import DeviceInfoCreate, DeviceInfoUpdate, DeviceInfoRead
 from app.repositories.device_info_repository import DeviceInfoRepository
 from app.repositories.device_color_repository import DeviceColorRepository
 from app.repositories.device_storage_repository import DeviceStorageRepository
@@ -19,7 +19,6 @@ from app.dto.material_dto import MaterialInfo
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
 from app.exceptions.permission_exception import PermissionException
 from app.services.excel_service import ExcelService
-from app.dto.device_info_dto import DeviceInfoRead
   
 class DeviceInfoService:
     """
@@ -27,7 +26,7 @@ class DeviceInfoService:
     """
     
     @staticmethod
-    async def create_device_info(db: AsyncSession, data: DeviceInfoCreate, current_user) -> DeviceInfo:
+    async def create_device_info(db: AsyncSession, data: DeviceInfoCreate, current_user) -> DeviceInfoRead:
         """
         Tạo thông tin máy mới.
         
@@ -38,7 +37,7 @@ class DeviceInfoService:
             current_user: Người dùng hiện tại
             
         Returns:
-            Đối tượng DeviceInfo đã tạo
+            Đối tượng DeviceInfoRead đã tạo
         """
         # Nếu là admin thì không lưu user_id, nếu là user thường thì lưu user_id
         user_id = None if current_user.is_admin else current_user.id
@@ -51,10 +50,10 @@ class DeviceInfoService:
         device_create_dto = DeviceInfoCreate(**device_data)
         db_device_info = await DeviceInfoRepository.create(db, device_create_dto)
         
-        return db_device_info
+        return DeviceInfoService._convert_to_dto(db_device_info, db)
     
     @staticmethod
-    async def get_device_info(db: AsyncSession, device_info_id: uuid.UUID) -> DeviceInfo:
+    async def get_device_info(db: AsyncSession, device_info_id: uuid.UUID) -> DeviceInfoRead:
         """
         Lấy thông tin máy bằng ID.
         
@@ -63,15 +62,15 @@ class DeviceInfoService:
             device_info_id: ID của thông tin máy
             
         Returns:
-            Đối tượng DeviceInfo
+            Đối tượng DeviceInfoRead
         """
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
             raise NotFoundException("Không tìm thấy thông tin máy")
-        return device_info
+        return DeviceInfoService._convert_to_dto(device_info, db)
     
     @staticmethod
-    async def update_device_info(db: AsyncSession, device_info_id: uuid.UUID, data: DeviceInfoUpdate, current_user: User) -> DeviceInfo:
+    async def update_device_info(db: AsyncSession, device_info_id: uuid.UUID, data: DeviceInfoUpdate, current_user: User) -> DeviceInfoRead:
         """
         Cập nhật thông tin máy.
         
@@ -82,7 +81,7 @@ class DeviceInfoService:
             current_user: Người dùng hiện tại
             
         Returns:
-            Đối tượng DeviceInfo đã cập nhật
+            Đối tượng DeviceInfoRead đã cập nhật
         """
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
@@ -94,7 +93,7 @@ class DeviceInfoService:
         # Cập nhật dữ liệu thông qua repository
         db_device_info = await DeviceInfoRepository.update(db, device_info_id, data)
         
-        return db_device_info
+        return DeviceInfoService._convert_to_dto(db_device_info, db)
     
     @staticmethod
     async def delete_device_info(db: AsyncSession, device_info_id: uuid.UUID, current_user) -> bool:
@@ -133,7 +132,7 @@ class DeviceInfoService:
         brand: Optional[str] = None,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = "desc"
-    ) -> List[DeviceInfo]:
+    ) -> List[DeviceInfoRead]:
         """
         Lấy danh sách thông tin máy với phân trang và tìm kiếm.
         
@@ -148,7 +147,7 @@ class DeviceInfoService:
             sort_order: Thứ tự sắp xếp (asc/desc)
             
         Returns:
-            Danh sách các đối tượng DeviceInfo
+            Danh sách các đối tượng DeviceInfoRead
         """
         # Nếu là admin, lấy tất cả thiết bị
         if current_user and current_user.is_admin:
@@ -160,7 +159,11 @@ class DeviceInfoService:
         else:
             devices = await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand, sort_by, sort_order)
         
-        return devices
+        result = []
+        for info in devices:
+            dto = await DeviceInfoService._convert_to_dto(info, db)
+            result.append(dto)
+        return result
         
     @staticmethod
     async def count_device_infos(
@@ -200,7 +203,7 @@ class DeviceInfoService:
         return await DeviceInfoRepository.get_distinct_brands(db)
     
     @staticmethod
-    async def get_device_infos_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfo]:
+    async def get_device_infos_by_user_id(db: AsyncSession, user_id: uuid.UUID, skip: int = 0, limit: int = 100, search: str = None, brand: str = None) -> List[DeviceInfoRead]:
         """
         Lấy danh sách thông tin máy của một người dùng cụ thể.
         
@@ -213,9 +216,14 @@ class DeviceInfoService:
             brand: Thương hiệu
             
         Returns:
-            Danh sách các đối tượng DeviceInfo
+            Danh sách các đối tượng DeviceInfoRead
         """
-        return await DeviceInfoRepository.get_by_user_id(db, user_id, skip, limit, search, brand)
+        devices = await DeviceInfoRepository.get_by_user_id(db, user_id, skip, limit, search, brand)
+        result = []
+        for info in devices:
+            dto = await DeviceInfoService._convert_to_dto(info, db)
+            result.append(dto)
+        return result
     
     @staticmethod
     async def add_color_to_device(db: AsyncSession, device_info_id: uuid.UUID, color_id: uuid.UUID, current_user: User) -> bool:
@@ -239,6 +247,7 @@ class DeviceInfoService:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
 
         # Kiểm tra màu sắc tồn tại
+        from app.repositories.color_repository import ColorRepository
         color = await ColorRepository.get_by_id(db, color_id, user_id)
         if not color:
             raise NotFoundException(f"Không tìm thấy màu sắc với ID: {color_id}")
@@ -504,8 +513,98 @@ class DeviceInfoService:
         else:
             device_infos_models = await DeviceInfoRepository.get_default_devices(db, skip, limit, search, brand, sort_by='model', sort_order='asc')
 
-        # Chuyển đổi model sang DTO
-        device_infos_dto = [DeviceInfoRead.from_orm(info) for info in device_infos_models]
+        # Convert thành DTOs để export với đầy đủ relationships
+        device_infos_dto = []
+        for info in device_infos_models:
+            dto = await DeviceInfoService._convert_to_dto(info, db)
+            device_infos_dto.append(dto)
 
         # Gọi ExcelService để tạo file
         return await ExcelService.export_device_infos(device_infos_dto)
+
+    @staticmethod
+    async def _convert_to_dto(device_info: DeviceInfo, db: AsyncSession) -> DeviceInfoRead:
+        """
+        Convert SQLAlchemy DeviceInfo model to DeviceInfoRead DTO.
+        Load relationships manually to avoid greenlet issues.
+        """
+        # Load materials from relationship
+        materials = []
+        if hasattr(device_info, 'materials') and device_info.materials:
+            for material in device_info.materials:
+                materials.append(MaterialInfo(
+                    id=material.id,
+                    name=material.name,
+                    description=material.description,
+                    created_at=material.created_at,
+                    updated_at=material.updated_at
+                ))
+        
+        # Load device storages manually
+        device_storages = []
+        try:
+            from app.repositories.device_storage_repository import DeviceStorageRepository
+            storages = await DeviceStorageRepository.get_by_device_info_id(db, device_info.id)
+            for storage in storages:
+                from app.dto.device_storage_dto import DeviceStorageRead
+                device_storages.append(DeviceStorageRead(
+                    id=storage.id,
+                    device_info_id=storage.device_info_id,
+                    capacity=storage.capacity,
+                    user_id=storage.user_id,
+                    created_at=storage.created_at,
+                    updated_at=storage.updated_at
+                ))
+        except Exception as e:
+            print(f"Error loading device storages: {e}")
+        
+        # Load device colors manually
+        device_colors = []
+        try:
+            from app.repositories.device_color_repository import DeviceColorRepository
+            from app.repositories.color_repository import ColorRepository
+            device_color_links = await DeviceColorRepository.get_by_device_info_id(db, device_info.id)
+            for device_color_link in device_color_links:
+                # Load the actual color object
+                color_obj = await ColorRepository.get_by_id(db, device_color_link.color_id)
+                if color_obj:
+                    # Create a dictionary with color attribute for serialization
+                    device_color_dict = {
+                        'id': device_color_link.id,
+                        'device_info_id': device_color_link.device_info_id,
+                        'color_id': device_color_link.color_id,
+                        'user_id': device_color_link.user_id,
+                        'created_at': device_color_link.created_at,
+                        'updated_at': device_color_link.updated_at,
+                        'color': {
+                            'id': color_obj.id,
+                            'name': color_obj.name,
+                            'created_at': color_obj.created_at,
+                            'updated_at': color_obj.updated_at
+                        }
+                    }
+                    device_colors.append(device_color_dict)
+        except Exception as e:
+            print(f"Error loading device colors: {e}")
+        
+        return DeviceInfoRead(
+            id=device_info.id,
+            model=device_info.model,
+            brand=device_info.brand,
+            release_date=device_info.release_date,
+            screen=device_info.screen,
+            chip_ram=device_info.chip_ram,
+            camera=device_info.camera,
+            battery=device_info.battery,
+            connectivity_os=device_info.connectivity_os,
+            color_english=device_info.color_english,
+            dimensions_weight=device_info.dimensions_weight,
+            sensors_health_features=device_info.sensors_health_features,
+            warranty=device_info.warranty,
+            user_id=device_info.user_id,
+            materials=materials,
+            device_storages=device_storages,
+            device_colors=device_colors,
+            created_at=device_info.created_at,
+            updated_at=device_info.updated_at
+        )

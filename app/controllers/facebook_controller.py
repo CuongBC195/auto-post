@@ -102,7 +102,7 @@ async def facebook_callback(
         saved_accounts = await FacebookService.add_all_facebook_pages(
             db=db, user_id=user_id, data=token_request
         )
-        return [FacebookResponse.from_orm(acc) for acc in saved_accounts]
+        return [FacebookResponse.model_validate(acc) for acc in saved_accounts]
 
     except httpx.HTTPStatusError as e:
         error_msg = e.response.json().get("error", {}).get("message", e.response.text)

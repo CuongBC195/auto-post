@@ -1,7 +1,11 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, func, distinct, case, delete
+from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
+import logging
+
+logger = logging.getLogger(__name__)
 
 from app.models.device_info import DeviceInfo
 from app.models.material import Material
@@ -92,7 +96,7 @@ class DeviceInfoRepository:
         """
         sorted_material_ids = sorted(material_ids, key=lambda x: str(x))
 
-        q = select(DeviceInfo).where(
+        q = select(DeviceInfo).options(selectinload(DeviceInfo.materials)).where(
             DeviceInfo.model == model
         )
 
@@ -106,7 +110,10 @@ class DeviceInfoRepository:
 
         for device in devices:
             existing_material_ids = sorted([m.id for m in device.materials], key=lambda x: str(x))
+            # Debug logging
+            logger.info(f"Comparing device {device.id}: existing materials {[str(mid) for mid in existing_material_ids]} vs new materials {[str(mid) for mid in sorted_material_ids]}")
             if existing_material_ids == sorted_material_ids:
+                logger.info(f"Found matching device: {device.id}")
                 return device
 
         return None
@@ -178,9 +185,14 @@ class DeviceInfoRepository:
         if 'material_ids' in update_data:
             material_ids = update_data.pop('material_ids')
             if material_ids is not None:
+                # Xóa tất cả associations cũ trước
+                await DeviceInfoRepository.delete_device_material_associations(db, [device_info_id])
+                # Thêm materials mới
                 materials = await db.execute(select(Material).where(Material.id.in_(material_ids)))
                 db_device_info.materials = materials.scalars().all()
             else:
+                # Xóa tất cả associations nếu material_ids là None hoặc rỗng
+                await DeviceInfoRepository.delete_device_material_associations(db, [device_info_id])
                 db_device_info.materials = []
         
         # Cập nhật các trường còn lại
@@ -190,7 +202,14 @@ class DeviceInfoRepository:
         # Lưu thay đổi
         await db.commit()
         await db.refresh(db_device_info)
-        return db_device_info
+        
+        # Load lại materials relationship sau khi update
+        result = await db.execute(
+            select(DeviceInfo)
+            .options(selectinload(DeviceInfo.materials))
+            .where(DeviceInfo.id == device_info_id)
+        )
+        return result.scalar_one_or_none()
     
     @staticmethod
     async def get_by_ids(db: AsyncSession, device_info_ids: List[uuid.UUID]) -> List[DeviceInfo]:
@@ -278,7 +297,7 @@ class DeviceInfoRepository:
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
-        query = select(DeviceInfo)
+        query = select(DeviceInfo).options(selectinload(DeviceInfo.materials))
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         if brand:
@@ -335,7 +354,7 @@ class DeviceInfoRepository:
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
-        query = select(DeviceInfo).where(DeviceInfo.user_id.is_(None))
+        query = select(DeviceInfo).options(selectinload(DeviceInfo.materials)).where(DeviceInfo.user_id.is_(None))
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         if brand:
@@ -370,7 +389,7 @@ class DeviceInfoRepository:
         Returns:
             Danh sách các đối tượng DeviceInfo
         """
-        query = select(DeviceInfo).where(or_(DeviceInfo.user_id.is_(None), DeviceInfo.user_id == user_id))
+        query = select(DeviceInfo).options(selectinload(DeviceInfo.materials)).where(or_(DeviceInfo.user_id.is_(None), DeviceInfo.user_id == user_id))
         if search:
             query = query.where(DeviceInfo.model.ilike(f"%{search}%"))
         if brand:

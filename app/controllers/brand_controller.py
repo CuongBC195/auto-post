@@ -47,12 +47,12 @@ async def export_brands_to_excel(
         for service_id in service_ids:
             service_brands = await BrandService.get_all_brands(db, service_id=service_id, limit=10000)
             brands_db.extend(service_brands)
-        brands = [BrandRead.from_orm(b) for b in brands_db]
+        brands = [BrandRead.model_validate(b) for b in brands_db]
         filename = f"danh_sach_dich_vu_{len(service_ids)}.xlsx"
     else:
         # Export all brands for all services
         brands_db = await BrandService.get_all_brands(db, service_id=None, limit=10000)
-        brands = [BrandRead.from_orm(b) for b in brands_db]
+        brands = [BrandRead.model_validate(b) for b in brands_db]
         filename = "danh_sach_tat_ca_dich_vu.xlsx"
     
     excel_data = await ExcelService.export_brands(brands)

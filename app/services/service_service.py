@@ -56,3 +56,36 @@ class ServiceService:
     @staticmethod
     async def count_services(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
         return await ServiceRepository.count_all(db, search, user_id)
+
+    @staticmethod
+    async def bulk_delete_services(db: AsyncSession, service_ids: List[uuid.UUID]) -> dict:
+        """
+        Bulk delete multiple services
+        Returns a dict with success count and any errors
+        """
+        results = {
+            "success_count": 0,
+            "error_count": 0,
+            "errors": []
+        }
+        
+        for service_id in service_ids:
+            try:
+                deleted = await ServiceRepository.delete(db, service_id)
+                if deleted:
+                    results["success_count"] += 1
+                else:
+                    results["error_count"] += 1
+                    results["errors"].append(f"Không tìm thấy dịch vụ với ID: {service_id}")
+            except Exception as e:
+                results["error_count"] += 1
+                results["errors"].append(f"Lỗi khi xóa dịch vụ {service_id}: {str(e)}")
+        
+        return results
+
+    @staticmethod
+    async def get_services_with_product_count(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[dict]:
+        """
+        Get services with product count for each service
+        """
+        return await ServiceRepository.get_all_with_product_count(db, skip, limit, search, user_id)
