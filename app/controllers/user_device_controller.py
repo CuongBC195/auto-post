@@ -55,8 +55,8 @@ async def export_my_devices(
     Export danh sách thiết bị của người dùng hiện tại ra file Excel.
     """
     try:
-        # Lấy danh sách thiết bị của người dùng hiện tại
-        user_devices = await UserDeviceService.get_user_devices_by_user_id(db, current_user.id, with_details=True)
+        # Lấy danh sách thiết bị của người dùng hiện tại (không giới hạn số lượng cho export)
+        user_devices = await UserDeviceService.get_user_devices_by_user_id(db, current_user.id, with_details=True, limit=None)
         filename = f"my_devices.xlsx"
         
         # Export ra Excel
@@ -151,6 +151,7 @@ async def get_my_devices(
     sort_order: Optional[str] = Query('asc', description="Thứ tự sắp xếp ('asc' hoặc 'desc')"),
     skip: int = Query(0, ge=0, description="Số lượng bản ghi bỏ qua"),
     limit: int = Query(10, ge=1, le=100, description="Số lượng bản ghi tối đa trả về"),
+    search: Optional[str] = Query(None, description="Tìm kiếm theo model hoặc mã sản phẩm"),
     brand: Optional[str] = Query(None, description="Lọc theo tên hãng sản xuất"),
     inventory_min: Optional[int] = Query(None, description="Tồn kho tối thiểu"),
     inventory_max: Optional[int] = Query(None, description="Tồn kho tối đa"),
@@ -162,6 +163,7 @@ async def get_my_devices(
     Lấy danh sách thiết bị của người dùng hiện tại với bộ lọc, chi tiết và phân trang.
     """
     filters = {
+        "search": search,
         "brand": brand,
         "inventory_min": inventory_min,
         "inventory_max": inventory_max,

@@ -18,8 +18,8 @@ class UserDevice(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     device_info_id = Column(UUID(as_uuid=True), ForeignKey("device_info.id"), nullable=False)
-    color_id = Column(UUID(as_uuid=True), ForeignKey("colors.id"), nullable=False)
-    device_storage_id = Column(UUID(as_uuid=True), ForeignKey("device_storage.id"), nullable=False)
+    color_id = Column(UUID(as_uuid=True), ForeignKey("colors.id"), nullable=True)
+    device_storage_id = Column(UUID(as_uuid=True), ForeignKey("device_storage.id"), nullable=True)
     product_code = Column(String, nullable=True, unique=True)  # Mã sản phẩm tự động tăng (SP000001, SP000002, ...)
     warranty = Column(String, nullable=True)  # Bảo hành
     device_condition = Column(String, nullable=False)  # Tình trạng máy

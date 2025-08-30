@@ -30,6 +30,23 @@ async def create_device_brand(
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
+@router.get("/distinct", response_model=ResponseModel[List[DeviceBrandRead]])
+async def get_distinct_device_brands(
+    search: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        user_id_to_filter = None
+        if not (current_user.role == 'admin' or current_user.is_superuser):
+            user_id_to_filter = current_user.id
+
+        distinct_brands = await DeviceBrandService.get_distinct_device_brands(db, user_id_to_filter, search)
+        brands_read = [DeviceBrandRead.model_validate(b) for b in distinct_brands]
+        return ResponseModel.success(data=brands_read, message="Lấy danh sách hãng điện thoại duy nhất thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
 @router.get("/{device_brand_id}", response_model=ResponseModel[DeviceBrandRead])
 async def get_device_brand(
     device_brand_id: uuid.UUID,

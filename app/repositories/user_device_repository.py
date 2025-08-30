@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, Integer
+from sqlalchemy import select, func, Integer, or_
 from typing import Optional, List
 import uuid
 from sqlalchemy.orm import joinedload
@@ -163,8 +163,21 @@ class UserDeviceRepository:
         if not filters:
             return query
 
+        # Search by model or product code
+        if filters.get("search"):
+            search_term = f"%{filters['search']}%"
+            query = query.join(DeviceInfo).where(
+                or_(
+                    DeviceInfo.model.ilike(search_term),
+                    UserDevice.product_code.ilike(search_term)
+                )
+            )
+
         if filters.get("brand"):
-            query = query.join(DeviceInfo).where(DeviceInfo.brand.ilike(f"%{filters['brand']}%"))
+            # If we haven't joined DeviceInfo yet for search, join it now
+            if "search" not in filters:
+                query = query.join(DeviceInfo)
+            query = query.where(DeviceInfo.brand.ilike(f"%{filters['brand']}%"))
         
         if filters.get("inventory_min") is not None:
             query = query.where(UserDevice.inventory >= filters["inventory_min"])
@@ -206,7 +219,7 @@ class UserDeviceRepository:
         db: AsyncSession, 
         user_id: uuid.UUID, 
         skip: int = 0, 
-        limit: int = 100,
+        limit: Optional[int] = 100,
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = 'asc',
         filters: Optional[dict] = None
@@ -252,7 +265,9 @@ class UserDeviceRepository:
                 else:
                     query = query.order_by(UserDevice.wholesale_price.asc().nullslast())
 
-        query = query.offset(skip).limit(limit)
+        query = query.offset(skip)
+        if limit is not None:
+            query = query.limit(limit)
         
         result = await db.execute(query)
         return result.scalars().unique().all()

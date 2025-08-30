@@ -37,6 +37,31 @@ class DeviceBrandRepository:
         return result.scalars().first()
 
     @staticmethod
+    async def get_distinct_brands_for_user(
+        db: AsyncSession,
+        user_id: Optional[uuid.UUID],
+        search: Optional[str] = None
+    ) -> List[DeviceBrand]:
+        # Use DISTINCT ON to get unique rows based on the brand name.
+        # Order by name, then by creation date to get the most recent entry for each name.
+        query = select(DeviceBrand).distinct(DeviceBrand.name).order_by(DeviceBrand.name, DeviceBrand.created_at.desc())
+
+        if user_id is not None:
+            query = query.where(
+                (DeviceBrand.user_id == user_id) | (DeviceBrand.user_id.is_(None))
+            )
+
+        if search:
+            search_term = f"%{search}%"
+            query = query.where(DeviceBrand.name.ilike(search_term))
+
+        # The final ordering should match the DISTINCT ON clause for correctness
+        query = query.order_by(DeviceBrand.name, DeviceBrand.created_at.desc())
+        
+        result = await db.execute(query)
+        return result.scalars().all()
+
+    @staticmethod
     async def get_all_for_user(
         db: AsyncSession,
         user_id: Optional[uuid.UUID],

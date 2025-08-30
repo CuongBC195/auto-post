@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 import uuid
@@ -15,8 +15,8 @@ class UserDeviceCreate(BaseModel):
     """
     user_id: uuid.UUID = Field(..., description="ID của người dùng")
     device_info_id: uuid.UUID = Field(..., description="ID của thông tin máy")
-    color_id: uuid.UUID = Field(..., description="ID của màu sắc")
-    device_storage_id: uuid.UUID = Field(..., description="ID của dung lượng")
+    color_id: Optional[uuid.UUID] = Field(None, description="ID của màu sắc")
+    device_storage_id: Optional[uuid.UUID] = Field(None, description="ID của dung lượng")
     product_code: Optional[str] = Field(None, description="Mã sản phẩm (tự động tạo nếu không cung cấp)")
     warranty: Optional[str] = Field(None, description="Thông tin bảo hành")
     device_condition: str = Field(..., description="Tình trạng máy")
@@ -26,6 +26,20 @@ class UserDeviceCreate(BaseModel):
     wholesale_price: Optional[float] = Field(None, description="Giá bán buôn")
     inventory: int = Field(0, description="Tồn kho")
     notes: Optional[str] = Field(None, description="Ghi chú")
+    
+    @field_validator('device_storage_id', mode='before')
+    @classmethod
+    def validate_device_storage_id(cls, v):
+        if v == '' or v is None:
+            return None
+        return v
+    
+    @field_validator('color_id', mode='before')
+    @classmethod
+    def validate_color_id(cls, v):
+        if v == '' or v is None:
+            return None
+        return v
 
 
 class UserDeviceUpdate(BaseModel):
@@ -53,8 +67,8 @@ class UserDeviceRead(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
     device_info_id: uuid.UUID
-    color_id: uuid.UUID
-    device_storage_id: uuid.UUID
+    color_id: Optional[uuid.UUID] = None
+    device_storage_id: Optional[uuid.UUID] = None
     product_code: Optional[str] = None
     warranty: Optional[str] = None
     device_condition: str
@@ -89,9 +103,9 @@ class UserDeviceDetailRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     device_info: DeviceInfoRead
-    color: ColorRead
-    device_storage: StorageRead
-    device_storage_id: uuid.UUID
+    color: Optional[ColorRead] = None
+    device_storage: Optional[StorageRead] = None
+    device_storage_id: Optional[uuid.UUID] = None
     
     class Config:
         from_attributes = True

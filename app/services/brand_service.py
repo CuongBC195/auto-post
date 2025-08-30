@@ -67,13 +67,13 @@ class BrandService:
         return deleted
 
     @staticmethod
-    async def get_all_brands(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc') -> List[BrandRead]:
-        brands = await BrandRepository.get_all(db, skip, limit, search, service_id, sort_by, sort_order)
+    async def get_all_brands(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[BrandRead]:
+        brands = await BrandRepository.get_all(db, skip, limit, search, service_id, sort_by, sort_order, user_id=user_id)
         return [BrandRead.model_validate(b) for b in brands]
 
     @staticmethod
-    async def count_brands(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None) -> int:
-        return await BrandRepository.count_all(db, search, service_id)
+    async def count_brands(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, user_id: Optional[uuid.UUID] = None) -> int:
+        return await BrandRepository.count_all(db, search, service_id, user_id=user_id)
 
     @staticmethod
     async def get_unique_brand_names(db: AsyncSession, service_id: uuid.UUID) -> List[dict]:

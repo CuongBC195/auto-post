@@ -14,7 +14,8 @@ class Service(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, nullable=False, index=True)  # Tên dịch vụ (vd: Thay pin)
-    conditions = Column(ARRAY(String), nullable=True) # Điều kiện
+    conditions = Column(ARRAY(String), nullable=True) # Điều kiện thường
+    applied_conditions = Column(ARRAY(String), nullable=True) # Điều kiện đã áp dụng (cố định)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)

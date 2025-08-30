@@ -33,8 +33,12 @@ class DeviceBrandService:
         return device_brand
 
     @staticmethod
-    async def get_all_device_brands(db: AsyncSession, user_id: Optional[uuid.UUID], skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[DeviceBrand]:
-        return await DeviceBrandRepository.get_all_for_user(db, user_id, skip, limit, search)
+    async def get_all_device_brands(db: AsyncSession, user_id: Optional[uuid.UUID], skip: int = 0, limit: int = 100, search: Optional[str] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc') -> List[DeviceBrand]:
+        return await DeviceBrandRepository.get_all_for_user(db, user_id, skip, limit, search, sort_by, sort_order)
+
+    @staticmethod
+    async def get_distinct_device_brands(db: AsyncSession, user_id: Optional[uuid.UUID], search: Optional[str] = None) -> List[DeviceBrand]:
+        return await DeviceBrandRepository.get_distinct_brands_for_user(db, user_id, search)
 
     @staticmethod
     async def update_device_brand(db: AsyncSession, device_brand_id: uuid.UUID, data: DeviceBrandUpdate) -> DeviceBrand:

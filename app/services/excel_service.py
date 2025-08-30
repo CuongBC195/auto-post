@@ -661,17 +661,39 @@ class ExcelService:
             else:
                 updated_at = None
             
+            # Convert price values to numeric, handling None and string values
+            price = None
+            if device.price is not None:
+                try:
+                    price = float(device.price) if device.price != '' else None
+                except (ValueError, TypeError):
+                    price = None
+            
+            wholesale_price = None
+            if device.wholesale_price is not None:
+                try:
+                    wholesale_price = float(device.wholesale_price) if device.wholesale_price != '' else None
+                except (ValueError, TypeError):
+                    wholesale_price = None
+            
+            inventory = None
+            if device.inventory is not None:
+                try:
+                    inventory = int(device.inventory) if device.inventory != '' else None
+                except (ValueError, TypeError):
+                    inventory = None
+            
             data.append({
                 "Mã sản phẩm": device.product_code,
                 "Tên thiết bị": device.device_info.model,
-                "Màu sắc": device.color.name,
-                "Dung lượng": device.device_storage.capacity if device.device_storage else None,
-                "Tình trạng máy": device.device_condition,
+                "Màu sắc": device.color.name if device.color else None,
+                "Dung lượng": f"{device.device_storage.capacity}GB" if device.device_storage and device.device_storage.capacity else None,
                 "Loại máy": device.device_type,
+                "Tình trạng máy": device.device_condition,
                 "Tình trạng pin": device.battery_condition,
-                "Giá": device.price,
-                "Giá bán buôn": device.wholesale_price,
-                "Tồn kho": device.inventory,
+                "Giá": price,
+                "Giá bán buôn": wholesale_price,
+                "Tồn kho": inventory,
                 "Bảo hành": device.warranty,
                 "Ghi chú": device.notes,
                 "Ngày tạo": created_at,
@@ -701,8 +723,11 @@ class ExcelService:
             worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
-            money_format = workbook.add_format({'num_format': '#,##0'})
-            worksheet.set_column('H:I', 15, money_format)  # Cột 'Giá' và 'Giá bán buôn'
+            money_format = workbook.add_format({'num_format': '#.##0'})
+            # Apply number format to price columns (Giá, Giá bán buôn, Tồn kho)
+            worksheet.set_column('H:H', 15, money_format)  # Cột 'Giá'
+            worksheet.set_column('I:I', 15, money_format)  # Cột 'Giá bán buôn'
+            worksheet.set_column('J:J', 12, workbook.add_format({'num_format': '#.##0'}))  # Cột 'Tồn kho' (số nguyên)
             date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
             worksheet.set_column('L:M', 20, date_format)  # Cột 'Ngày tạo' và 'Ngày cập nhật'
 
@@ -736,18 +761,40 @@ class ExcelService:
             # Prepare a dictionary with all possible keys, defaulting to None
             device_data = {key: None for key in columns}
             
+            # Convert price values to numeric, handling None and string values
+            price = None
+            if device.price is not None:
+                try:
+                    price = float(device.price) if device.price != '' else None
+                except (ValueError, TypeError):
+                    price = None
+            
+            wholesale_price = None
+            if device.wholesale_price is not None:
+                try:
+                    wholesale_price = float(device.wholesale_price) if device.wholesale_price != '' else None
+                except (ValueError, TypeError):
+                    wholesale_price = None
+            
+            inventory = None
+            if device.inventory is not None:
+                try:
+                    inventory = int(device.inventory) if device.inventory != '' else None
+                except (ValueError, TypeError):
+                    inventory = None
+            
             device_data.update({
                 'ma_san_pham': device.product_code,
                 'model': device_info.model if device_info else None,
                 'mau_sac': device.color.name if device.color else None,
-                'dung_luong': f"{device.device_storage.capacity}GB" if device.device_storage else None,
+                'dung_luong': f"{device.device_storage.capacity}GB" if device.device_storage and device.device_storage.capacity else None,
                 'bao_hanh': device.warranty,
                 'tinh_trang_may': device.device_condition,
                 'loai_thiet_bi': device.device_type,
                 'tinh_trang_pin': device.battery_condition,
-                'gia': device.price,
-                'gia_buon': device.wholesale_price,
-                'ton_kho': device.inventory,
+                'gia': price,
+                'gia_buon': wholesale_price,
+                'ton_kho': inventory,
                 'ghi_chu': device.notes,
             })
             
@@ -868,16 +915,38 @@ class ExcelService:
                     return component[key]
                 return default
             
+            # Convert price values to numeric, handling None and string values
+            amount = get_value('amount', 0)
+            if amount is not None:
+                try:
+                    amount = float(amount) if amount != '' else 0
+                except (ValueError, TypeError):
+                    amount = 0
+            
+            wholesale_price = get_value('wholesale_price', 0)
+            if wholesale_price is not None:
+                try:
+                    wholesale_price = float(wholesale_price) if wholesale_price != '' else 0
+                except (ValueError, TypeError):
+                    wholesale_price = 0
+            
+            stock = get_value('stock', 0)
+            if stock is not None:
+                try:
+                    stock = int(stock) if stock != '' else 0
+                except (ValueError, TypeError):
+                    stock = 0
+            
             data.append({
                 "Product code": get_value('product_code', ''),
                 "Product name": get_value('product_name', ''),
                 "category": category_name,
                 "PROPERTIES": property_display,
-                "amount": get_value('amount', 0),
-                "Giá bán buôn": get_value('wholesale_price', 0),
+                "amount": amount,
+                "Giá bán buôn": wholesale_price,
                 "trademark": get_value('trademark', ''),
                 "guarantee": get_value('guarantee', ''),
-                "stock": get_value('stock', 0),
+                "stock": stock,
                 "description": get_value('description', ''),
                 "Product photo": get_value('product_photo', ''),
                 "Product link": get_value('product_link', '')
@@ -905,7 +974,7 @@ class ExcelService:
             worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
-            money_format = workbook.add_format({'num_format': '#,##0'})
+            money_format = workbook.add_format({'num_format': '#.##0'})
             worksheet.set_column('E:E', 15, money_format)  # Cột 'amount'
             worksheet.set_column('F:F', 15, money_format)  # Cột 'Giá bán buôn'
             worksheet.set_column('I:I', 15, money_format)  # Cột 'stock'
@@ -1162,7 +1231,7 @@ class ExcelService:
 
                 # Nếu tất cả các trường dữ liệu chính đều trống thì bỏ qua dòng này (không báo lỗi)
                 # Chỉ kiểm tra các trường có thể có dữ liệu, bỏ qua các trường như "Ngày tạo", "Ngày cập nhật"
-                data_fields = ["Tên dịch vụ", "Hãng dịch vụ", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá", "Giá bán buôn", "Ghi chú"]
+                data_fields = ["Tên dịch vụ", "loại sản phẩm", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá", "Giá bán buôn", "Ghi chú"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in data_fields):
                     continue
 
@@ -1172,7 +1241,7 @@ class ExcelService:
 
                 # Không kiểm tra hợp lệ các trường còn lại
                 service_name = safe_str(row.get("Tên dịch vụ"))
-                brand_name = safe_str(row.get("Hãng dịch vụ"))
+                brand_name = safe_str(row.get("loại sản phẩm"))
                 device_brand = safe_str(row.get("Hãng điện thoại"))
                 warranty = safe_str(row.get("Bảo hành")) or "Không có"
                 device_type = safe_str(row.get("Loại máy"))
@@ -1183,7 +1252,7 @@ class ExcelService:
 
                 # Logic to create or update a brand
                 if not brand_name:
-                    errors.append(f"Dòng {current_row}: Thiếu trường 'Hãng dịch vụ'")
+                    errors.append(f"Dòng {current_row}: Thiếu trường 'loại sản phẩm'")
                     error += 1
                     continue
 
@@ -1407,15 +1476,30 @@ class ExcelService:
             else:
                 updated_at = None
             
+            # Convert price values to numeric, handling None and string values
+            price = None
+            if brand.price is not None:
+                try:
+                    price = float(brand.price) if brand.price != '' else None
+                except (ValueError, TypeError):
+                    price = None
+            
+            wholesale_price = None
+            if brand.wholesale_price is not None:
+                try:
+                    wholesale_price = float(brand.wholesale_price) if brand.wholesale_price != '' else None
+                except (ValueError, TypeError):
+                    wholesale_price = None
+            
             data.append({
                 "Mã DV": brand.service_code,
                 "Tên dịch vụ": brand.service.name if brand.service else '',
-                "Hãng dịch vụ": brand.name,
+                "loại sản phẩm": brand.name,
                 "Hãng điện thoại": brand.device_brand.name if brand.device_brand else '',
                 "Loại máy": brand.device_type,
                 "Màu sắc": brand.color,
-                "Giá": brand.price,
-                "Giá bán buôn": brand.wholesale_price,
+                "Giá": price,
+                "Giá bán buôn": wholesale_price,
                 "Bảo hành": brand.warranty,
                 "Ghi chú": brand.note,
                 "Ngày tạo": created_at,
@@ -1443,7 +1527,7 @@ class ExcelService:
             worksheet.write(5, last_col + 1, "5. Khi cập nhật, chỉ một số trường được cập nhật", content_format)
 
             worksheet.set_column(last_col + 1, last_col + 1, 60)
-            money_format = workbook.add_format({'num_format': '#,##0'})
+            money_format = workbook.add_format({'num_format': '#.##0'})
             worksheet.set_column('G:H', 15, money_format)  # Cột 'Giá' và 'Giá bán buôn'
             date_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm:ss'})
             worksheet.set_column('I:J', 20, date_format)

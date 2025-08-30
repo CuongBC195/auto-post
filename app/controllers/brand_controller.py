@@ -35,23 +35,24 @@ async def import_brands_from_excel(
 @router.get("/export", summary="Export brands to Excel")
 async def export_brands_to_excel(
     service_ids: List[uuid.UUID] = Query(None),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Export brands for specified services to an Excel file.
-    If no service_ids provided, export all brands for all services.
+    If no service_ids provided, export all brands for the current user.
     """
     if service_ids:
-        # Export brands for specified services only
+        # Export brands for specified services only for the current user
         brands_db = []
         for service_id in service_ids:
-            service_brands = await BrandService.get_all_brands(db, service_id=service_id, limit=10000)
+            service_brands = await BrandService.get_all_brands(db, service_id=service_id, limit=10000, user_id=current_user.id)
             brands_db.extend(service_brands)
         brands = [BrandRead.model_validate(b) for b in brands_db]
         filename = f"danh_sach_dich_vu_{len(service_ids)}.xlsx"
     else:
-        # Export all brands for all services
-        brands_db = await BrandService.get_all_brands(db, service_id=None, limit=10000)
+        # Export all brands for the current user
+        brands_db = await BrandService.get_all_brands(db, service_id=None, limit=10000, user_id=current_user.id)
         brands = [BrandRead.model_validate(b) for b in brands_db]
         filename = "danh_sach_tat_ca_dich_vu.xlsx"
     
@@ -100,8 +101,8 @@ async def get_all_brands(
     current_user: User = Depends(get_current_user)
 ):
     try:
-        total = await BrandService.count_brands(db, search, service_id)
-        brands = await BrandService.get_all_brands(db, skip, limit, search, service_id, sort_by, sort_order)
+        total = await BrandService.count_brands(db, search, service_id, user_id=current_user.id)
+        brands = await BrandService.get_all_brands(db, skip, limit, search, service_id, sort_by, sort_order, user_id=current_user.id)
         return ResponseModel(
             data=brands,
             message="Lấy danh sách thương hiệu thành công",

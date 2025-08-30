@@ -73,7 +73,7 @@ class BrandRepository:
         
         while attempt < max_attempts:
             new_number = max_number + 1 + attempt
-            new_code = f"DV{new_number:08d}"
+            new_code = f"DV{new_number:06d}"
             
             # Check if this code already exists
             existing = await BrandRepository.get_by_service_code(db, new_code)
@@ -85,7 +85,7 @@ class BrandRepository:
         # Fallback: if somehow we can't find a unique code, use timestamp
         import time
         timestamp_suffix = str(int(time.time()))[-6:]  # Last 6 digits of timestamp
-        return f"DV{timestamp_suffix:0>8}"
+        return f"DV{timestamp_suffix}"
 
     @staticmethod
     async def create(db: AsyncSession, brand: Brand) -> Brand:
@@ -181,12 +181,15 @@ class BrandRepository:
         return True
 
     @staticmethod
-    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc') -> List[Brand]:
+    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[Brand]:
         query = select(Brand).options(
             selectinload(Brand.service),
             selectinload(Brand.device_brand)
-        )
-        
+        ).join(Service, Brand.service_id == Service.id)
+
+        if user_id:
+            query = query.where(Service.user_id == user_id)
+            
         if service_id:
             query = query.where(Brand.service_id == service_id)
         if search:
@@ -216,9 +219,13 @@ class BrandRepository:
         return result.scalars().all()
 
     @staticmethod
-    async def count_all(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None) -> int:
+    async def count_all(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, user_id: Optional[uuid.UUID] = None) -> int:
         from sqlalchemy import func
-        query = select(func.count()).select_from(Brand)
+        query = select(func.count()).select_from(Brand).join(Service, Brand.service_id == Service.id)
+
+        if user_id:
+            query = query.where(Service.user_id == user_id)
+
         if service_id:
             query = query.where(Brand.service_id == service_id)
         if search:

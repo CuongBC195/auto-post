@@ -34,38 +34,44 @@ class UserDeviceService:
         Returns:
             Đối tượng UserDevice đã tạo
         """
-        # Kiểm tra màu sắc tồn tại
-        color = await ColorRepository.get_by_id(db, data.color_id)
-        if not color:
-            raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
+        # Kiểm tra màu sắc tồn tại (chỉ khi có color_id)
+        if data.color_id:
+            color = await ColorRepository.get_by_id(db, data.color_id)
+            if not color:
+                raise NotFoundException(f"Không tìm thấy màu sắc với ID: {data.color_id}")
+                
+            # Kiểm tra màu sắc có phù hợp với thiết bị không
+            device_colors = await DeviceColorRepository.get_colors_by_device_info_id(db, data.device_info_id)
+            if device_colors and data.color_id not in [color.id for color in device_colors]:
+                raise ValueError(f"Màu sắc không phù hợp với thiết bị này. Vui lòng chọn một trong các màu sắc có sẵn của thiết bị.")
+        
+        # Kiểm tra dung lượng có phù hợp với thiết bị không (chỉ khi có device_storage_id)
+        device_storage = None
+        if data.device_storage_id:
+            device_storage = await DeviceStorageRepository.get_by_id(db, data.device_storage_id)
+            if not device_storage:
+                raise NotFoundException(f"Không tìm thấy dung lượng với ID: {data.device_storage_id}")
             
-        # Kiểm tra màu sắc có phù hợp với thiết bị không
-        device_colors = await DeviceColorRepository.get_colors_by_device_info_id(db, data.device_info_id)
-        if device_colors and data.color_id not in [color.id for color in device_colors]:
-            raise ValueError(f"Màu sắc không phù hợp với thiết bị này. Vui lòng chọn một trong các màu sắc có sẵn của thiết bị.")
+            if device_storage.device_info_id != data.device_info_id:
+                raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
         
-        # Kiểm tra dung lượng có phù hợp với thiết bị không
-        device_storage = await DeviceStorageRepository.get_by_id(db, data.device_storage_id)
-        if not device_storage:
-            raise NotFoundException(f"Không tìm thấy dung lượng với ID: {data.device_storage_id}")
-        
-        if device_storage.device_info_id != data.device_info_id:
-            raise ValueError(f"Dung lượng không phù hợp với thiết bị này. Vui lòng chọn một trong các dung lượng có sẵn của thiết bị.")
-        
-        # Kiểm tra trùng lặp
-        duplicate_device = await UserDeviceRepository.find_duplicate(
-            db=db,
-            user_id=data.user_id,
-            device_info_id=data.device_info_id,
-            color_id=data.color_id,
-            device_storage_id=data.device_storage_id,
-            price=data.price,
-            wholesale_price=data.wholesale_price,
-            device_type=data.device_type,
-            device_condition=data.device_condition,
-            battery_condition=data.battery_condition,
-            warranty=data.warranty
-        )
+        # Kiểm tra trùng lặp (chỉ khi có color_id)
+        if data.color_id:
+            duplicate_device = await UserDeviceRepository.find_duplicate(
+                db=db,
+                user_id=data.user_id,
+                device_info_id=data.device_info_id,
+                color_id=data.color_id,
+                device_storage_id=data.device_storage_id,
+                price=data.price,
+                wholesale_price=data.wholesale_price,
+                device_type=data.device_type,
+                device_condition=data.device_condition,
+                battery_condition=data.battery_condition,
+                warranty=data.warranty
+            )
+        else:
+            duplicate_device = None
         if duplicate_device:
             raise BadRequestException(f"Thiết bị đã tồn tại với mã sản phẩm: {duplicate_device.product_code}")
         
@@ -110,7 +116,7 @@ class UserDeviceService:
         sort_by: Optional[str] = None,
         sort_order: Optional[str] = 'asc',
         skip: int = 0,
-        limit: int = 100,
+        limit: Optional[int] = 100,
         filters: Optional[dict] = None
     ) -> List[UserDevice]:
         """
