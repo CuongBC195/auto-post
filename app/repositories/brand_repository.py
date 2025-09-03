@@ -197,7 +197,8 @@ class BrandRepository:
             query = query.where(
                 or_(
                     Brand.name.ilike(search_term),
-                    Brand.service_code.ilike(search_term)
+                    Brand.service_code.ilike(search_term),
+                    Brand.device_type.ilike(search_term)
                 )
             )
         
@@ -233,7 +234,8 @@ class BrandRepository:
             query = query.where(
                 or_(
                     Brand.name.ilike(search_term),
-                    Brand.service_code.ilike(search_term)
+                    Brand.service_code.ilike(search_term),
+                    Brand.device_type.ilike(search_term)
                 )
             )
         result = await db.execute(query)

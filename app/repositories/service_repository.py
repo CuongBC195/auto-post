@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, exists, and_, or_
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
@@ -54,7 +54,7 @@ class ServiceRepository:
 
     @staticmethod
     @staticmethod
-    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
+    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 1000, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
         return await ServiceRepository.get_all_with_product_count(db, skip, limit, search, user_id)
 
     @staticmethod
@@ -64,12 +64,24 @@ class ServiceRepository:
             query = query.where(Service.user_id == user_id)
         if search:
             search_term = f"%{search}%"
-            query = query.where(Service.name.ilike(search_term))
+            query = query.where(
+                or_(
+                    Service.name.ilike(search_term),
+                    exists(
+                        select(1).where(
+                            and_(
+                                Brand.service_id == Service.id,
+                                Brand.device_type.ilike(search_term)
+                            )
+                        )
+                    )
+                )
+            )
         result = await db.execute(query)
         return result.scalar_one()
 
     @staticmethod
-    async def get_all_with_product_count(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
+    async def get_all_with_product_count(db: AsyncSession, skip: int = 0, limit: int = 1000, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
         """
         Get all services with their product count using an efficient query.
         """
@@ -88,7 +100,19 @@ class ServiceRepository:
             query = query.where(Service.user_id == user_id)
         if search:
             search_term = f"%{search}%"
-            query = query.where(Service.name.ilike(search_term))
+            query = query.where(
+                or_(
+                    Service.name.ilike(search_term),
+                    exists(
+                        select(1).where(
+                            and_(
+                                Brand.service_id == Service.id,
+                                Brand.device_type.ilike(search_term)
+                            )
+                        )
+                    )
+                )
+            )
 
         query = query.order_by(Service.created_at.desc()).offset(skip).limit(limit)
         
