@@ -387,7 +387,7 @@ class ExcelService:
                     device_name = safe_str(row.get("Tên thiết bị"))
                     color_name = safe_str(row.get("Màu sắc"))
                     dung_luong_str = safe_str(row.get("Dung lượng"))
-                    price = float(row["Giá"]) if "Giá" in row and not pd.isna(row["Giá"]) else 0
+                    price = float(row["Giá bán lẻ"]) if "Giá bán lẻ" in row and not pd.isna(row["Giá bán lẻ"]) else 0
                     device_type = safe_str(row.get("Loại máy")) or "Mới"
                     device_condition = safe_str(row.get("Tình trạng máy")) or "Cũ"
                     battery_condition = safe_str(row.get("Tình trạng pin"))
@@ -412,7 +412,7 @@ class ExcelService:
                                 continue
     
                 # Không kiểm tra hợp lệ các trường còn lại
-                price = float(row["Giá"]) if "Giá" in row and not pd.isna(row["Giá"]) else 0
+                price = float(row["Giá bán lẻ"]) if "Giá bán lẻ" in row and not pd.isna(row["Giá bán lẻ"]) else 0
                 inventory = int(float(row["Tồn kho"])) if "Tồn kho" in row and not pd.isna(row["Tồn kho"]) else 0
                 device_condition = str(row["Tình trạng máy"]).strip() if "Tình trạng máy" in row and not pd.isna(row["Tình trạng máy"]) else "Cũ"  # Default to "Cũ" if not provided
                 device_type = str(row["Loại máy"]).strip() if "Loại máy" in row and not pd.isna(row["Loại máy"]) else "Mới"  # Default to "Mới" if not provided
@@ -691,7 +691,7 @@ class ExcelService:
                 "Loại máy": device.device_type,
                 "Tình trạng máy": device.device_condition,
                 "Tình trạng pin": device.battery_condition,
-                "Giá": price,
+                "Giá bán lẻ": price,
                 "Giá bán buôn": wholesale_price,
                 "Tồn kho": inventory,
                 "Bảo hành": device.warranty,
@@ -937,25 +937,31 @@ class ExcelService:
                 except (ValueError, TypeError):
                     stock = 0
             
+            # Clean description to remove line breaks
+            description = get_value('description', '')
+            if description:
+                # Replace line breaks with spaces and clean up extra whitespace
+                description = ' '.join(str(description).replace('\n', ' ').replace('\r', ' ').split())
+            
             data.append({
-                "Product code": get_value('product_code', ''),
-                "Product name": get_value('product_name', ''),
-                "category": category_name,
-                "PROPERTIES": property_display,
-                "amount": amount,
+                "Mã sản phẩm": get_value('product_code', ''),
+                "Tên sản phẩm": get_value('product_name', ''),
+                "Danh mục": category_name,
+                "Thuộc tính": property_display or '',
+                "Giá bán lẻ": amount,
                 "Giá bán buôn": wholesale_price,
-                "trademark": get_value('trademark', ''),
-                "guarantee": get_value('guarantee', ''),
-                "stock": stock,
-                "description": get_value('description', ''),
-                "Product photo": get_value('product_photo', ''),
-                "Product link": get_value('product_link', '')
-                        })
+                "Thương hiệu": get_value('trademark', ''),
+                "Bảo hành": get_value('guarantee', ''),
+                "Tồn kho": get_value('stock', 0),
+                "Mô tả": description,
+                "Ảnh sản phẩm": get_value('product_photo', ''),
+                "Link sản phẩm": get_value('product_link', ''),
+            })
         
         # Sort by product name (Tên sản phẩm) A-Z
         df = pd.DataFrame(data)
-        if "Product name" in df.columns:
-            df = df.sort_values(by=["Product name"])
+        if "Tên sản phẩm" in df.columns:
+            df = df.sort_values(by=["Tên sản phẩm"])
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
             df.to_excel(writer, sheet_name="Linh kiện", index=False)
@@ -987,6 +993,136 @@ class ExcelService:
 
         output.seek(0)
         return output.getvalue()
+
+    @staticmethod
+    async def export_sample_product_components() -> bytes:
+        """Tạo file Excel mẫu với các cột tiếng Việt để import linh kiện."""
+        # Tạo dữ liệu mẫu với 3 dòng ví dụ
+        sample_data = [
+            {
+                "Mã sản phẩm": "LK001",
+                "Tên sản phẩm": "Màn hình iPhone 12",
+                "Danh mục": "Màn hình",
+                "Thuộc tính": "Kích thước:6.1 inch,Độ phân giải:2532x1170",
+                "Giá bán lẻ": 2500000,
+                "Giá bán buôn": 2200000,
+                "Thương hiệu": "Apple",
+                "Bảo hành": "6 tháng",
+                "Tồn kho": 50,
+                "Mô tả": "Màn hình nguyên bản cho iPhone 12",
+                "Ảnh sản phẩm": "https://example.com/image1.jpg",
+                "Link sản phẩm": "https://example.com/product1",
+            },
+            {
+                "Mã sản phẩm": "LK002", 
+                "Tên sản phẩm": "Pin Samsung Galaxy S21",
+                "Danh mục": "Pin",
+                "Thuộc tính": "Dung lượng:4000mAh,Loại:Li-ion",
+                "Giá bán lẻ": 800000,
+                "Giá bán buôn": 650000,
+                "Thương hiệu": "Samsung",
+                "Bảo hành": "12 tháng",
+                "Tồn kho": 30,
+                "Mô tả": "Pin chính hãng Samsung Galaxy S21",
+                "Ảnh sản phẩm": "https://example.com/image2.jpg",
+                "Link sản phẩm": "https://example.com/product2",
+            },
+            {
+                "Mã sản phẩm": "LK003",
+                "Tên sản phẩm": "Ốp lưng Xiaomi Mi 11",
+                "Danh mục": "Phụ kiện",
+                "Thuộc tính": "Chất liệu:Silicon,Màu sắc:Đen/Trắng/Xanh",
+                "Giá bán lẻ": 150000,
+                "Giá bán buôn": 100000,
+                "Thương hiệu": "Xiaomi",
+                "Bảo hành": "3 tháng",
+                "Tồn kho": 100,
+                "Mô tả": "Ốp lưng silicon bảo vệ Xiaomi Mi 11",
+                "Ảnh sản phẩm": "https://example.com/image3.jpg",
+                "Link sản phẩm": "https://example.com/product3",
+            }
+        ]
+        
+        # Tạo DataFrame và xuất Excel
+        df = pd.DataFrame(sample_data)
+        output = io.BytesIO()
+        
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="Mẫu linh kiện", index=False)
+            workbook = writer.book
+            worksheet = writer.sheets["Mẫu linh kiện"]
+
+            # Định dạng header
+            header_format = workbook.add_format({
+                'bold': True, 
+                'font_size': 12, 
+                'bg_color': '#4CAF50',
+                'font_color': 'white',
+                'border': 1,
+                'align': 'center',
+                'valign': 'vcenter'
+            })
+            
+            # Định dạng nội dung
+            content_format = workbook.add_format({
+                'text_wrap': True, 
+                'valign': 'top',
+                'border': 1
+            })
+            
+            # Định dạng số tiền
+            money_format = workbook.add_format({
+                'num_format': '#,##0',
+                'border': 1,
+                'align': 'right'
+            })
+
+            # Áp dụng định dạng cho header
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
+
+            # Áp dụng định dạng cho nội dung
+            for row in range(1, len(df) + 1):
+                for col in range(len(df.columns)):
+                    col_name = df.columns[col]
+                    cell_value = df.iloc[row-1, col]
+                    
+                    # Định dạng đặc biệt cho cột tiền
+                    if col_name in ['Giá bán lẻ', 'Giá bán buôn']:
+                        worksheet.write(row, col, cell_value, money_format)
+                    else:
+                        worksheet.write(row, col, cell_value, content_format)
+
+            # Tự động điều chỉnh độ rộng cột
+            column_widths = {
+                'Mã sản phẩm': 15,
+                'Tên sản phẩm': 25,
+                'Danh mục': 15,
+                'Thuộc tính': 35,
+                'Giá bán lẻ': 15,
+                'Giá bán buôn': 15,
+                'Thương hiệu': 15,
+                'Bảo hành': 12,
+                'Tồn kho': 10,
+                'Mô tả': 30,
+                'Ảnh sản phẩm': 25,
+                'Link sản phẩm': 25,
+            }
+            
+            for col_num, column in enumerate(df.columns):
+                width = column_widths.get(column, 15)
+                worksheet.set_column(col_num, col_num, width)
+
+            # Thêm ghi chú hướng dẫn
+            worksheet.write(len(df) + 2, 0, "HƯỚNG DẪN:", workbook.add_format({'bold': True, 'font_size': 14, 'font_color': 'red'}))
+            worksheet.write(len(df) + 3, 0, "1. Mã sản phẩm: Mã duy nhất cho từng linh kiện")
+            worksheet.write(len(df) + 4, 0, "2. Tên sản phẩm: Tên mô tả linh kiện (bắt buộc)")
+            worksheet.write(len(df) + 5, 0, "3. Thuộc tính: Định dạng 'Tên:Giá trị1/Giá trị2,Tên khác:Giá trị'")
+            worksheet.write(len(df) + 6, 0, "4. Giá bán lẻ/buôn: Nhập số, không có dấu phẩy")
+            worksheet.write(len(df) + 7, 0, "5. Xóa các dòng mẫu này trước khi import")
+
+        output.seek(0)
+        return output.getvalue()
     
     @staticmethod
     async def import_product_components(db: AsyncSession, file_content: bytes, user_id: uuid.UUID, background_tasks: BackgroundTasks, current_user: "User") -> ImportResult:
@@ -1002,8 +1138,8 @@ class ExcelService:
 
         # Kiểm tra các trường bắt buộc
         product_code_column = None
-        if "Product code" in df.columns:
-            product_code_column = "Product code"
+        if "Mã sản phẩm" in df.columns:
+            product_code_column = "Mã sản phẩm"
 
         total = len(df)
         success = error = updated_count = created_count = 0
@@ -1017,7 +1153,7 @@ class ExcelService:
                 required_fields = []
                 if product_code_column:
                     required_fields.append(product_code_column)
-                required_fields += ["Product name"]
+                required_fields += ["Tên sản phẩm"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in required_fields):
                     continue
 
@@ -1027,25 +1163,25 @@ class ExcelService:
                     product_code = str(row.get(product_code_column)).strip() or None
 
                 # Xử lý các trường dữ liệu
-                product_name = safe_str(row.get("Product name"))
-                amount = float(row["amount"]) if "amount" in row and not pd.isna(row["amount"]) else 0
+                product_name = safe_str(row.get("Tên sản phẩm"))
+                amount = float(row["Giá bán lẻ"]) if "Giá bán lẻ" in row and not pd.isna(row["Giá bán lẻ"]) else 0
                 wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else 0
-                trademark = safe_str(row.get("trademark"))
-                guarantee = safe_str(row.get("guarantee"))
-                stock = int(float(row["stock"])) if "stock" in row and not pd.isna(row["stock"]) else 0
-                description = safe_str(row.get("description"))
-                product_photo = safe_str(row.get("Product photo"))
-                product_link = safe_str(row.get("Product link"))
+                trademark = safe_str(row.get("Thương hiệu"))
+                guarantee = safe_str(row.get("Bảo hành"))
+                stock = int(float(row["Tồn kho"])) if "Tồn kho" in row and not pd.isna(row["Tồn kho"]) else 0
+                description = safe_str(row.get("Mô tả"))
+                product_photo = safe_str(row.get("Ảnh sản phẩm"))
+                product_link = safe_str(row.get("Link sản phẩm"))
                 
                 # Xử lý danh mục
-                raw_category = row.get("category")
+                raw_category = row.get("Danh mục")
                 category_name = safe_str(raw_category)
                 # Nếu category_name là None hoặc empty string, gán None
                 # Nếu có giá trị, gán trực tiếp
                 category = category_name if category_name else None
                 
                 # Xử lý thuộc tính
-                property_key = safe_str(row.get("PROPERTIES"))
+                property_key = safe_str(row.get("Thuộc tính"))
                 properties_json_str = None
                 if property_key and property_key.strip() != '0':
                     # Parse the string back into a list of dictionaries
@@ -1231,7 +1367,7 @@ class ExcelService:
 
                 # Nếu tất cả các trường dữ liệu chính đều trống thì bỏ qua dòng này (không báo lỗi)
                 # Chỉ kiểm tra các trường có thể có dữ liệu, bỏ qua các trường như "Ngày tạo", "Ngày cập nhật"
-                data_fields = ["Tên dịch vụ", "loại sản phẩm", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá", "Giá bán buôn", "Ghi chú"]
+                data_fields = ["Tên dịch vụ", "loại sản phẩm", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá bán lẻ", "Giá bán buôn", "Ghi chú"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in data_fields):
                     continue
 
@@ -1246,7 +1382,7 @@ class ExcelService:
                 warranty = safe_str(row.get("Bảo hành")) or "Không có"
                 device_type = safe_str(row.get("Loại máy"))
                 color = safe_str(row.get("Màu sắc"))
-                price = safe_str(row.get("Giá"))
+                price = safe_str(row.get("Giá bán lẻ"))
                 wholesale_price = safe_str(row.get("Giá bán buôn"))
                 note = safe_str(row.get("Ghi chú"))
 
@@ -1498,7 +1634,7 @@ class ExcelService:
                 "Hãng điện thoại": brand.device_brand.name if brand.device_brand else '',
                 "Loại máy": brand.device_type,
                 "Màu sắc": brand.color,
-                "Giá": price,
+                "Giá bán lẻ": price,
                 "Giá bán buôn": wholesale_price,
                 "Bảo hành": brand.warranty,
                 "Ghi chú": brand.note,
