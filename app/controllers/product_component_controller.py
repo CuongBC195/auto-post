@@ -60,6 +60,21 @@ async def export_product_components(
         headers={"Content-Disposition": "attachment; filename=linh_kien.xlsx"}
     )
 
+@router.get("/export-sample", response_class=StreamingResponse)
+async def export_sample_excel(
+    current_user: User = Depends(get_current_user)
+):
+    """Xuất file Excel mẫu để import linh kiện."""
+    # Tạo file Excel mẫu với các cột tiếng Việt
+    excel_data = await ExcelService.export_sample_product_components()
+    
+    # Trả về file Excel mẫu
+    return StreamingResponse(
+        io.BytesIO(excel_data),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=mau_linh_kien.xlsx"}
+    )
+
 @router.post("/import")
 async def import_product_components(
     file: UploadFile = File(...),
