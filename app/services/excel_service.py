@@ -745,13 +745,11 @@ class ExcelService:
         """
         Generates an Excel file in memory with the required format for ChatbotMobileStore API.
         """
-        # This should match PRODUCT_COLUMNS_CONFIG from ChatbotMobileStore
+        # This should match PRODUCT_COLUMNS_CONFIG from ChatbotMobileStore - using Vietnamese column names
         columns = [
-            'ma_san_pham', 'model', 'mau_sac', 'dung_luong', 'bao_hanh',
-            'tinh_trang_may', 'loai_thiet_bi', 'tinh_trang_pin', 'gia', 'gia_buon',
-            'ton_kho', 'ghi_chu', 'ra_mat', 'man_hinh', 'chip_ram', 'camera',
-            'pin_mah', 'ket_noi_hdh', 'mau_sac_tieng_anh', 'mau_sac_available',
-            'dung_luong_available', 'kich_thu_oc_trong_luong'
+            'Mã sản phẩm', 'Tên thiết bị', 'Màu sắc', 'Dung lượng', 'Bảo hành',
+            'Tình trạng máy', 'Loại máy', 'Tình trạng pin', 'Giá bán lẻ', 'Giá bán buôn',
+            'Tồn kho', 'Ghi chú'
         ]
         
         data = []
@@ -784,40 +782,44 @@ class ExcelService:
                     inventory = None
             
             device_data.update({
-                'ma_san_pham': device.product_code,
-                'model': device_info.model if device_info else None,
-                'mau_sac': device.color.name if device.color else None,
-                'dung_luong': f"{device.device_storage.capacity}GB" if device.device_storage and device.device_storage.capacity else None,
-                'bao_hanh': device.warranty,
-                'tinh_trang_may': device.device_condition,
-                'loai_thiet_bi': device.device_type,
-                'tinh_trang_pin': device.battery_condition,
-                'gia': price,
-                'gia_buon': wholesale_price,
-                'ton_kho': inventory,
-                'ghi_chu': device.notes,
+                'Mã sản phẩm': device.product_code,
+                'Tên thiết bị': device_info.model if device_info else None,
+                'Màu sắc': device.color.name if device.color else None,
+                'Dung lượng': f"{device.device_storage.capacity}GB" if device.device_storage and device.device_storage.capacity else None,
+                'Bảo hành': device.warranty,
+                'Tình trạng máy': device.device_condition,
+                'Loại máy': device.device_type,
+                'Tình trạng pin': device.battery_condition,
+                'Giá bán lẻ': price,
+                'Giá bán buôn': wholesale_price,
+                'Tồn kho': inventory,
+                'Ghi chú': device.notes,
             })
             
-            if device_info:
-                release_date_obj = _parse_date_string(device_info.release_date)
-                device_data.update({
-                    'ra_mat': release_date_obj.strftime('%Y-%m-%d') if release_date_obj else None,
-                    'man_hinh': device_info.screen,
-                    'chip_ram': device_info.chip_ram,
-                    'camera': device_info.camera,
-                    'pin_mah': device_info.battery,
-                    'ket_noi_hdh': device_info.connectivity_os,
-                    'mau_sac_tieng_anh': device_info.color_english,
-                    'kich_thu_oc_trong_luong': device_info.dimensions_weight,
-                })
+            # Additional device info is not needed for ChatbotMobileStore format
 
             data.append(device_data)
 
         df = pd.DataFrame(data, columns=columns)
         output = io.BytesIO()
         
-        # The API expects a file without headers, so header=False
-        df.to_excel(output, index=False, header=False, engine='xlsxwriter')
+        # The API expects a file with headers
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="Products", index=False)
+            
+            # Format header
+            workbook = writer.book
+            worksheet = writer.sheets["Products"]
+            header_format = workbook.add_format({
+                'bold': True, 
+                'font_size': 12, 
+                'bg_color': '#D9EAD3', 
+                'border': 1
+            })
+            
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
+                worksheet.set_column(col_num, col_num, len(str(value)) + 10)
         
         output.seek(0)
         return output.getvalue()
@@ -1123,7 +1125,77 @@ class ExcelService:
 
         output.seek(0)
         return output.getvalue()
-    
+
+    @staticmethod
+    async def _convert_to_mobile_store_format(file_content: bytes) -> bytes:
+        """
+        Chuyển đổi file Excel từ format linh kiện sang format sản phẩm cho ChatbotMobileStore.
+        """
+        try:
+            # Đọc file Excel gốc
+            df = pd.read_excel(io.BytesIO(file_content))
+            
+            if df.empty:
+                return None
+                
+            # Tạo DataFrame mới với các cột theo format ChatbotMobileStore
+            mobile_store_data = []
+            
+            for _, row in df.iterrows():
+                # Bỏ qua dòng trống
+                if pd.isna(row.get("Mã sản phẩm")) and pd.isna(row.get("Tên sản phẩm")):
+                    continue
+                    
+                # Map dữ liệu từ format linh kiện sang format sản phẩm
+                mobile_store_row = {
+                    "Mã sản phẩm": str(row.get("Mã sản phẩm", "")).strip() if not pd.isna(row.get("Mã sản phẩm")) else "",
+                    "Tên thiết bị": str(row.get("Tên sản phẩm", "")).strip() if not pd.isna(row.get("Tên sản phẩm")) else "",
+                    "Màu sắc": "Không xác định",  # Default value vì linh kiện không có màu sắc
+                    "Dung lượng": "N/A",  # Default value vì linh kiện không có dung lượng
+                    "Bảo hành": str(row.get("Bảo hành", "")).strip() if not pd.isna(row.get("Bảo hành")) else "Không có",
+                    "Tình trạng máy": "Mới",  # Default value
+                    "Loại máy": str(row.get("Danh mục", "")).strip() if not pd.isna(row.get("Danh mục")) else "Linh kiện",
+                    "Tình trạng pin": 100.0,  # Default value
+                    "Giá bán lẻ": float(row.get("Giá bán lẻ", 0)) if not pd.isna(row.get("Giá bán lẻ")) else 0.0,
+                    "Giá bán buôn": float(row.get("Giá bán buôn", 0)) if not pd.isna(row.get("Giá bán buôn")) else 0.0,
+                    "Tồn kho": int(float(row.get("Tồn kho", 0))) if not pd.isna(row.get("Tồn kho")) else 0,
+                    "Ghi chú": str(row.get("Mô tả", "")).strip() if not pd.isna(row.get("Mô tả")) else ""
+                }
+                
+                mobile_store_data.append(mobile_store_row)
+            
+            if not mobile_store_data:
+                return None
+                
+            # Tạo DataFrame mới
+            mobile_store_df = pd.DataFrame(mobile_store_data)
+            
+            # Tạo file Excel mới
+            output = io.BytesIO()
+            with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+                mobile_store_df.to_excel(writer, sheet_name="Products", index=False)
+                
+                # Format header
+                workbook = writer.book
+                worksheet = writer.sheets["Products"]
+                header_format = workbook.add_format({
+                    'bold': True, 
+                    'font_size': 12, 
+                    'bg_color': '#D9EAD3', 
+                    'border': 1
+                })
+                
+                for col_num, value in enumerate(mobile_store_df.columns.values):
+                    worksheet.write(0, col_num, value, header_format)
+                    worksheet.set_column(col_num, col_num, len(str(value)) + 10)
+            
+            output.seek(0)
+            return output.getvalue()
+            
+        except Exception as e:
+            logger.error(f"Lỗi khi chuyển đổi file Excel sang format ChatbotMobileStore: {str(e)}")
+            return None
+
     @staticmethod
     async def import_product_components(db: AsyncSession, file_content: bytes, user_id: uuid.UUID, background_tasks: BackgroundTasks, current_user: "User") -> ImportResult:
         default_result = ImportResult(total=0, success=0, error=1, errors=[], updated_count=0, created_count=0)
@@ -1321,9 +1393,12 @@ class ExcelService:
                 background_tasks.add_task(ChatbotSyncService.sync_excel_import_to_chatbot, db, current_user, file_content)
                 logger.info(f"Đã thêm background task để sync Excel import với ChatbotCustom cho user: {current_user.email}")
                 
-                # Thêm background task để đồng bộ toàn bộ file Excel với ChatbotMobileStore
-                background_tasks.add_task(ChatbotService.sync_excel_import_to_mobile_store, file_content, current_user)
-                logger.info(f"Đã thêm background task để sync Excel import với ChatbotMobileStore cho user: {current_user.email}")
+                # Tạo file Excel với format phù hợp cho ChatbotMobileStore
+                mobile_store_excel = await ExcelService._convert_to_mobile_store_format(file_content)
+                if mobile_store_excel:
+                    # Thêm background task để đồng bộ file Excel đã convert với ChatbotMobileStore
+                    background_tasks.add_task(ChatbotService.sync_excel_import_to_mobile_store, mobile_store_excel, current_user)
+                    logger.info(f"Đã thêm background task để sync Excel import với ChatbotMobileStore cho user: {current_user.email}")
                 
             except Exception as sync_error:
                 logger.error(f"Lỗi khi thêm background task sync Excel: {str(sync_error)}")
@@ -1367,7 +1442,7 @@ class ExcelService:
 
                 # Nếu tất cả các trường dữ liệu chính đều trống thì bỏ qua dòng này (không báo lỗi)
                 # Chỉ kiểm tra các trường có thể có dữ liệu, bỏ qua các trường như "Ngày tạo", "Ngày cập nhật"
-                data_fields = ["Tên dịch vụ", "loại sản phẩm", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá bán lẻ", "Giá bán buôn", "Ghi chú"]
+                data_fields = ["Tên dịch vụ", "Loại sản phẩm", "Hãng điện thoại", "Bảo hành", "Loại máy", "Màu sắc", "Giá bán lẻ", "Giá bán buôn", "Ghi chú"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in data_fields):
                     continue
 
@@ -1377,7 +1452,7 @@ class ExcelService:
 
                 # Không kiểm tra hợp lệ các trường còn lại
                 service_name = safe_str(row.get("Tên dịch vụ"))
-                brand_name = safe_str(row.get("loại sản phẩm"))
+                brand_name = safe_str(row.get("Loại sản phẩm"))
                 device_brand = safe_str(row.get("Hãng điện thoại"))
                 warranty = safe_str(row.get("Bảo hành")) or "Không có"
                 device_type = safe_str(row.get("Loại máy"))
@@ -1388,7 +1463,7 @@ class ExcelService:
 
                 # Logic to create or update a brand
                 if not brand_name:
-                    errors.append(f"Dòng {current_row}: Thiếu trường 'loại sản phẩm'")
+                    errors.append(f"Dòng {current_row}: Thiếu trường 'Loại sản phẩm'")
                     error += 1
                     continue
 
@@ -1630,7 +1705,7 @@ class ExcelService:
             data.append({
                 "Mã DV": brand.service_code,
                 "Tên dịch vụ": brand.service.name if brand.service else '',
-                "loại sản phẩm": brand.name,
+                "Loại sản phẩm": brand.name,
                 "Hãng điện thoại": brand.device_brand.name if brand.device_brand else '',
                 "Loại máy": brand.device_type,
                 "Màu sắc": brand.color,

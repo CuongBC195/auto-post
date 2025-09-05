@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import httpx
@@ -221,6 +221,97 @@ async def delete_all_faqs(
         )
     except Exception as e:
         logger.error(f"Error in delete_all_faqs: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+@router.post("/mobile-faq/import")
+async def import_faq_from_file(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
+):
+    """Import FAQ từ file Excel thông qua ChatbotMobile API."""
+    try:
+        current_user, scopes = auth_result
+        customer_id = str(current_user.id)
+        
+        async with httpx.AsyncClient() as client:
+            files = {"file": (file.filename, file.file, file.content_type)}
+            response = await client.post(
+                f"{settings.CHATBOT_API_BASE_URL}/insert-faq/{customer_id}",
+                files=files
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                return ResponseModel.success(
+                    data=result,
+                    message="Import FAQ thành công"
+                )
+            else:
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail=f"Lỗi từ ChatbotMobile API: {response.text}"
+                )
+                
+    except httpx.RequestError as e:
+        logger.error(f"Request error when calling ChatbotMobile API: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến ChatbotMobile API"
+        )
+    except Exception as e:
+        logger.error(f"Error in import_faq_from_file: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+@router.get("/mobile-faq/export")
+async def export_faq_to_excel(
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
+):
+    """Export FAQ ra file Excel thông qua ChatbotMobile API."""
+    try:
+        current_user, scopes = auth_result
+        customer_id = str(current_user.id)
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"{settings.CHATBOT_API_BASE_URL}/faq-export/{customer_id}")
+            
+            if response.status_code == 200:
+                # Trả về file Excel
+                from fastapi.responses import StreamingResponse
+                import io
+                
+                content = response.content
+                headers = {
+                    'Content-Disposition': 'attachment; filename="faq_export.xlsx"',
+                    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                }
+                
+                return StreamingResponse(
+                    io.BytesIO(content), 
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers=headers
+                )
+            else:
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail=f"Lỗi từ ChatbotMobile API: {response.text}"
+                )
+                
+    except httpx.RequestError as e:
+        logger.error(f"Request error when calling ChatbotMobile API: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến ChatbotMobile API"
+        )
+    except Exception as e:
+        logger.error(f"Error in export_faq_to_excel: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
