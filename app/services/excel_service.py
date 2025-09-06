@@ -1393,12 +1393,9 @@ class ExcelService:
                 background_tasks.add_task(ChatbotSyncService.sync_excel_import_to_chatbot, db, current_user, file_content)
                 logger.info(f"Đã thêm background task để sync Excel import với ChatbotCustom cho user: {current_user.email}")
                 
-                # Tạo file Excel với format phù hợp cho ChatbotMobileStore
-                mobile_store_excel = await ExcelService._convert_to_mobile_store_format(file_content)
-                if mobile_store_excel:
-                    # Thêm background task để đồng bộ file Excel đã convert với ChatbotMobileStore
-                    background_tasks.add_task(ChatbotService.sync_excel_import_to_mobile_store, mobile_store_excel, current_user)
-                    logger.info(f"Đã thêm background task để sync Excel import với ChatbotMobileStore cho user: {current_user.email}")
+                # Thêm background task để đồng bộ file Excel gốc với ChatbotMobileStore (y nguyên không convert)
+                background_tasks.add_task(ChatbotService.sync_excel_import_to_mobile_store, file_content, current_user)
+                logger.info(f"Đã thêm background task để sync Excel import với ChatbotMobileStore cho user: {current_user.email}")
                 
             except Exception as sync_error:
                 logger.error(f"Lỗi khi thêm background task sync Excel: {str(sync_error)}")
