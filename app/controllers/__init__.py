@@ -23,6 +23,7 @@ from app.controllers.scheduled_video_controller import router as scheduled_video
 from app.controllers.admin_controller import router as admin_router
 from app.controllers.auth_controller import router as auth_router
 from app.controllers.websocket_controller import router as websocket_router
+from app.controllers.zalo_controller import router as zalo_router
 
 __all__ = [
     "user_router",
@@ -50,4 +51,5 @@ __all__ = [
     "admin_router",
     "auth_router",
     "websocket_router",
+    "zalo_router",
 ]

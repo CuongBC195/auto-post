@@ -39,7 +39,8 @@ from app.controllers import (
     property_controller,
     warranty_service_controller,
     chatbot_linhkien_controller,
-    faq_mobile_controller
+    faq_mobile_controller,
+    zalo_controller
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -119,6 +120,7 @@ app.include_router(property_controller.router, prefix="/api/v1/properties", tags
 app.include_router(warranty_service_controller.router, prefix="/api/v1/warranty-services", tags=["Warranty Services"])
 app.include_router(chatbot_linhkien_controller.router, prefix="/api/v1/chatbot-linhkien", tags=["Chatbot Linh Kiện"])
 app.include_router(faq_mobile_controller.router, prefix="/api/v1", tags=["FAQ Mobile"])
+app.include_router(zalo_controller.router, prefix="/api/v1/zalo", tags=["Zalo"])
 
 
 @app.get("/")
