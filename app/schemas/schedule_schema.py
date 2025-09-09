@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import List, Optional, Union
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, validator
 
 
 class PlatformScheduleItem(BaseModel):
@@ -31,6 +31,15 @@ class MediaAssetResponse(BaseModel):
     uploaded_at: datetime
     updated_at: datetime
     prompt_for_content: Optional[str] = None
+
+    @validator('url', pre=True)
+    def validate_url(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, (str, list)):
+            return v
+        # If it's a dict or other type, return None
+        return None
 
     class Config:
         from_attributes = True
