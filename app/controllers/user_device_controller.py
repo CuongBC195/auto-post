@@ -73,6 +73,28 @@ async def export_my_devices(
             detail=str(e)
         )
 
+@router.get("/export-template", response_class=StreamingResponse)
+async def export_user_devices_template(
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Export một file Excel mẫu cho user devices với hướng dẫn sử dụng.
+    Không yêu cầu database access.
+    """
+    try:
+        excel_data = await ExcelService.export_user_devices_template()
+        
+        return StreamingResponse(
+            io.BytesIO(excel_data),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=mau_thiet_bi.xlsx"}
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
 
 
 
