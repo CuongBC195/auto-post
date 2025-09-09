@@ -308,4 +308,36 @@ async def delete_product_component(
     
     return {"message": "Thành phần sản phẩm đã được xóa thành công"}
 
+@router.post("/sync-from-api", status_code=status.HTTP_200_OK)
+async def sync_product_components_from_api(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Đồng bộ dữ liệu linh kiện từ API bên ngoài."""
+    try:
+        # Import service mới sẽ tạo
+        from app.services.api_data_service import ApiDataService
+        
+        # Gọi service để đồng bộ dữ liệu
+        sync_result = await ApiDataService.sync_product_components_from_api(
+            db=db, 
+            user_id=current_user.id,
+            background_tasks=background_tasks,
+            current_user=current_user
+        )
+        
+        return {
+            "message": "Đồng bộ dữ liệu thành công",
+            "total_synced": sync_result["total_synced"],
+            "total_created": sync_result["total_created"],
+            "total_updated": sync_result["total_updated"],
+            "total_skipped": sync_result["total_skipped"]
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi đồng bộ dữ liệu: {str(e)}"
+        )
+
 

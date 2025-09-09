@@ -64,6 +64,22 @@ async def export_brands_to_excel(
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 
+@router.get("/export-template", summary="Export brands template Excel")
+async def export_brands_template(
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Export một file Excel mẫu cho brands với hướng dẫn sử dụng.
+    Không yêu cầu database access.
+    """
+    excel_data = await ExcelService.export_brands_template()
+    
+    return StreamingResponse(
+        io.BytesIO(excel_data),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=mau_dich_vu.xlsx"}
+    )
+
 @router.post("", response_model=ResponseModel[BrandRead])
 async def create_brand(
     data: BrandCreate,

@@ -53,6 +53,22 @@ class ProductComponentService:
         return ProductComponentRead(**product_component.__dict__)
     
     @staticmethod
+    async def get_product_component_by_code(db: AsyncSession, product_code: str, user_id) -> Optional[ProductComponentRead]:
+        """Lấy thông tin thành phần sản phẩm theo mã sản phẩm và user_id."""
+        # Handle both string and UUID types for user_id
+        if isinstance(user_id, str):
+            user_uuid = uuid.UUID(user_id)
+        elif isinstance(user_id, uuid.UUID):
+            user_uuid = user_id
+        else:
+            user_uuid = uuid.UUID(str(user_id))
+            
+        product_component = await ProductComponentRepository.get_by_product_code_and_user_id(db, product_code, user_uuid)
+        if not product_component:
+            return None
+        return ProductComponentRead(**product_component.__dict__)
+    
+    @staticmethod
     async def update_product_component(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> ProductComponentRead:
         """Cập nhật thông tin thành phần sản phẩm."""
         # Kiểm tra xem thành phần sản phẩm có tồn tại không

@@ -1748,3 +1748,247 @@ class ExcelService:
 
         output.seek(0)
         return output.getvalue()
+    
+    @staticmethod
+    async def export_brands_template() -> bytes:
+        """Export một file Excel mẫu cho brands với hướng dẫn sử dụng"""
+        # Tạo dữ liệu mẫu
+        sample_data = [
+            {
+                "Mã DV": "",  # Để trống để tạo mới
+                "Tên dịch vụ": "Sửa chữa iPhone",
+                "Loại sản phẩm": "Thay màn hình iPhone 14",
+                "Hãng điện thoại": "Apple",
+                "Loại máy": "iPhone 14",
+                "Màu sắc": "Đen",
+                "Giá bán lẻ": 2500000,
+                "Giá bán buôn": 2200000,
+                "Bảo hành": "3 tháng",
+                "Ghi chú": "Màn hình zin chính hãng"
+            },
+            {
+                "Mã DV": "",  # Để trống để tạo mới
+                "Tên dịch vụ": "Sửa chữa Samsung",
+                "Loại sản phẩm": "Thay pin Samsung S23",
+                "Hãng điện thoại": "Samsung",
+                "Loại máy": "Galaxy S23",
+                "Màu sắc": "Trắng",
+                "Giá bán lẻ": 800000,
+                "Giá bán buôn": 700000,
+                "Bảo hành": "6 tháng",
+                "Ghi chú": "Pin chính hãng Samsung"
+            }
+        ]
+        
+        df = pd.DataFrame(sample_data)
+        output = io.BytesIO()
+        
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="Mẫu dịch vụ", index=False)
+            workbook = writer.book
+            worksheet = writer.sheets["Mẫu dịch vụ"]
+            
+            # Format styles
+            header_format = workbook.add_format({
+                'bold': True, 
+                'font_size': 12, 
+                'bg_color': '#D9EAD3', 
+                'border': 1,
+                'text_wrap': True
+            })
+            content_format = workbook.add_format({
+                'text_wrap': True, 
+                'valign': 'top',
+                'border': 1
+            })
+            instruction_format = workbook.add_format({
+                'text_wrap': True, 
+                'valign': 'top',
+                'font_size': 10,
+                'bg_color': '#FFF2CC'
+            })
+            
+            # Apply header format
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
+            
+            # Apply content format to data rows
+            for row_num in range(1, len(df) + 1):
+                for col_num in range(len(df.columns)):
+                    worksheet.write(row_num, col_num, df.iloc[row_num-1, col_num], content_format)
+            
+            # Add instructions
+            instructions_col = len(df.columns) + 1
+            instructions = [
+                "HƯỚNG DẪN SỬ DỤNG FILE MẪU:",
+                "",
+                "1. THÊM MỚI DỊCH VỤ:",
+                "   - Để trống cột 'Mã DV'",
+                "   - Điền đầy đủ thông tin các cột khác",
+                "",
+                "2. CẬP NHẬT DỊCH VỤ CÓ SẴN:",
+                "   - Điền 'Mã DV' của dịch vụ cần cập nhật",
+                "   - Hệ thống sẽ tự động cập nhật theo mã này",
+                "",
+                "3. CÁC TRƯỜNG BẮT BUỘC:",
+                "   - Tên dịch vụ",
+                "   - Loại sản phẩm", 
+                "   - Giá bán lẻ",
+                "",
+                "4. LƯU Ý:",
+                "   - Giá phải là số (không có dấu phẩy, chấm)",
+                "   - Hãng điện thoại phải đúng tên trong hệ thống",
+                "   - Bảo hành nhập theo định dạng: '3 tháng', '1 năm'",
+                "",
+                "5. SAU KHI HOÀN THÀNH:",
+                "   - Lưu file và import lại vào hệ thống",
+                "   - Kiểm tra kết quả import để sửa lỗi nếu có"
+            ]
+            
+            for i, instruction in enumerate(instructions):
+                worksheet.write(i, instructions_col, instruction, instruction_format)
+            
+            # Set column widths
+            worksheet.set_column(instructions_col, instructions_col, 50)
+            
+            # Format money columns
+            money_format = workbook.add_format({'num_format': '#,##0', 'border': 1})
+            worksheet.set_column('G:H', 15, money_format)  # Giá bán lẻ và Giá bán buôn
+            
+            # Auto-adjust other column widths
+            for i, col in enumerate(df.columns):
+                col_width = max(df[col].astype(str).map(len).max(), len(col)) + 3
+                col_width = max(min(col_width, 25), 12)
+                worksheet.set_column(i, i, col_width)
+        
+        output.seek(0)
+        return output.getvalue()
+    
+    @staticmethod
+    async def export_user_devices_template() -> bytes:
+        """Export một file Excel mẫu cho user devices với hướng dẫn sử dụng"""
+        # Tạo dữ liệu mẫu
+        sample_data = [
+            {
+                "Mã sản phẩm": "",  # Để trống để tạo mới
+                "Tên thiết bị": "iPhone 14 Pro Max",
+                "Màu sắc": "Đen",
+                "Dung lượng": "256GB",
+                "Loại máy": "Mới",
+                "Tình trạng máy": "Mới 100%",
+                "Tình trạng pin": "100%",
+                "Giá bán lẻ": 28990000,
+                "Giá bán buôn": 26500000,
+                "Tồn kho": 5,
+                "Bảo hành": "12 tháng",
+                "Ghi chú": "Hàng chính hãng VN/A"
+            },
+            {
+                "Mã sản phẩm": "",  # Để trống để tạo mới  
+                "Tên thiết bị": "Samsung Galaxy S23 Ultra",
+                "Màu sắc": "Xanh",
+                "Dung lượng": "512GB",
+                "Loại máy": "Mới",
+                "Tình trạng máy": "Mới 100%", 
+                "Tình trạng pin": "100%",
+                "Giá bán lẻ": 25990000,
+                "Giá bán buôn": 23500000,
+                "Tồn kho": 3,
+                "Bảo hành": "12 tháng",
+                "Ghi chú": "Bản Snapdragon"
+            }
+        ]
+        
+        df = pd.DataFrame(sample_data)
+        output = io.BytesIO()
+        
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            df.to_excel(writer, sheet_name="Mẫu thiết bị", index=False)
+            workbook = writer.book
+            worksheet = writer.sheets["Mẫu thiết bị"]
+            
+            # Format styles
+            header_format = workbook.add_format({
+                'bold': True,
+                'font_size': 12,
+                'bg_color': '#D9EAD3',
+                'border': 1,
+                'text_wrap': True
+            })
+            content_format = workbook.add_format({
+                'text_wrap': True,
+                'valign': 'top', 
+                'border': 1
+            })
+            instruction_format = workbook.add_format({
+                'text_wrap': True,
+                'valign': 'top',
+                'font_size': 10,
+                'bg_color': '#E1F5FE'
+            })
+            
+            # Apply header format
+            for col_num, value in enumerate(df.columns.values):
+                worksheet.write(0, col_num, value, header_format)
+            
+            # Apply content format to data rows
+            for row_num in range(1, len(df) + 1):
+                for col_num in range(len(df.columns)):
+                    worksheet.write(row_num, col_num, df.iloc[row_num-1, col_num], content_format)
+            
+            # Add instructions
+            instructions_col = len(df.columns) + 1
+            instructions = [
+                "HƯỚNG DẪN SỬ DỤNG FILE MẪU:",
+                "",
+                "1. THÊM MỚI THIẾT BỊ:",
+                "   - Để trống cột 'Mã sản phẩm'",
+                "   - Điền đầy đủ thông tin các cột khác",
+                "",
+                "2. CẬP NHẬT THIẾT BỊ CÓ SẴN:",
+                "   - Điền 'Mã sản phẩm' của thiết bị cần cập nhật",
+                "   - Hệ thống sẽ tự động cập nhật theo mã này",
+                "",
+                "3. CÁC TRƯỜNG BẮT BUỘC:",
+                "   - Tên thiết bị",
+                "   - Giá bán lẻ",
+                "   - Tồn kho",
+                "",
+                "4. ĐỊNH DẠNG DỮ LIỆU:",
+                "   - Giá: Số nguyên (VD: 28990000)",
+                "   - Tồn kho: Số nguyên (VD: 5)",
+                "   - Dung lượng: Theo định dạng 'XXXGB' (VD: 256GB)",
+                "   - Tình trạng pin: Theo % (VD: 100%, 85%)",
+                "",
+                "5. MÀU SẮC VÀ THIẾT BỊ:",
+                "   - Tên thiết bị phải có trong hệ thống",
+                "   - Màu sắc phải đúng với tên trong hệ thống",
+                "   - Dung lượng phải khớp với thiết bị",
+                "",
+                "6. SAU KHI HOÀN THÀNH:",
+                "   - Lưu file và import lại vào hệ thống",
+                "   - Kiểm tra kết quả import để sửa lỗi nếu có"
+            ]
+            
+            for i, instruction in enumerate(instructions):
+                worksheet.write(i, instructions_col, instruction, instruction_format)
+            
+            # Set column widths
+            worksheet.set_column(instructions_col, instructions_col, 55)
+            
+            # Format money columns  
+            money_format = workbook.add_format({'num_format': '#,##0', 'border': 1})
+            worksheet.set_column('H:I', 15, money_format)  # Giá bán lẻ và Giá bán buôn
+            
+            # Format quantity column
+            number_format = workbook.add_format({'num_format': '0', 'border': 1})
+            worksheet.set_column('J:J', 10, number_format)  # Tồn kho
+            
+            # Auto-adjust other column widths
+            for i, col in enumerate(df.columns):
+                col_width = max(df[col].astype(str).map(len).max(), len(col)) + 3
+                col_width = max(min(col_width, 20), 12)
+                worksheet.set_column(i, i, col_width)
+        
+        output.seek(0)
+        return output.getvalue()
