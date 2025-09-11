@@ -38,8 +38,14 @@ class BrandRepository:
         return result.scalars().first()
     
     @staticmethod
-    async def get_by_service_code(db: AsyncSession, service_code: str) -> Optional[Brand]:
-        query = select(Brand).where(func.lower(Brand.service_code) == func.lower(service_code))
+    async def get_by_service_code(db: AsyncSession, service_code: str, user_id: Optional[uuid.UUID] = None) -> Optional[Brand]:
+        query = (
+            select(Brand)
+            .join(Service, Brand.service_id == Service.id)
+            .where(func.lower(Brand.service_code) == func.lower(service_code))
+        )
+        if user_id:
+            query = query.where(Service.user_id == user_id)
         result = await db.execute(query)
         return result.scalars().first()
 

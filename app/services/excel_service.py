@@ -1466,7 +1466,7 @@ class ExcelService:
 
                 brand_to_update = None
                 if service_code:
-                    brand_to_update = await BrandRepository.get_by_service_code(db, service_code)
+                    brand_to_update = await BrandRepository.get_by_service_code(db, service_code, user_id)
 
                 if brand_to_update:
                     # Update existing brand

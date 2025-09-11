@@ -81,11 +81,14 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
     
     # Chatbot API settings
-    CHATBOT_API_BASE_URL: str = "http://192.168.1.161:8010"
+    CHATBOT_API_BASE_URL: str = "https://chatbotmobile.quandoiai.vn"
     CHATBOT_CUSTOM_API_BASE_URL:str = "http://192.168.1.161:8010"
+    
+    # Zalo API settings
+    ZALO_API_BASE_URL: str = "http://localhost:3000"
     class Config:
         env_file = BASE_DIR / ".env"
         env_file_encoding = 'utf-8'
         case_sensitive = True
-
+    API_DATA: str = "https://hoangmaimobile.vn/api/products/get_list"
 settings = Settings()
