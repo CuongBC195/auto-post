@@ -86,4 +86,16 @@ async def chat_endpoint(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
-        ) 
+        )
+
+@router.post("/clear-history-chat")
+async def clear_history_chat(
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
+):
+    try:
+        current_user, scopes = auth_result
+        await ChatbotService.clear_history_chat(current_user)
+        return ResponseModel.success(message="Lịch sử chat đã được xóa")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

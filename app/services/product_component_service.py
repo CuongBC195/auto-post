@@ -57,11 +57,11 @@ class ProductComponentService:
         """Lấy thông tin thành phần sản phẩm theo mã sản phẩm và user_id."""
         # Handle both string and UUID types for user_id
         if isinstance(user_id, str):
-            user_uuid = uuid.UUID(user_id)
+            user_uuid = user_id
         elif isinstance(user_id, uuid.UUID):
             user_uuid = user_id
         else:
-            user_uuid = uuid.UUID(str(user_id))
+            user_uuid = user_id
             
         product_component = await ProductComponentRepository.get_by_product_code_and_user_id(db, product_code, user_uuid)
         if not product_component:

@@ -11,11 +11,48 @@ from app.dto.product_component_dto import ProductComponentCreate
 from app.services.product_component_service import ProductComponentService
 from app.services.chatbot_service import ChatbotService
 from app.models.user import User
+from app.repositories.product_component_repository import ProductComponentRepository
 
 logger = logging.getLogger(__name__)
 
 class ApiDataService:
     """Service để xử lý đồng bộ dữ liệu từ API bên ngoài."""
+    
+    @staticmethod
+    def _safe_str(value) -> str:
+        """Chuyển đổi giá trị thành string một cách an toàn, xử lý UUID objects."""
+        if value is None:
+            return ""
+        elif isinstance(value, uuid.UUID):
+            return str(value)
+        elif isinstance(value, str):
+            return value.strip()
+        else:
+            return str(value).strip() if str(value) else ""
+    
+    @staticmethod
+    def _safe_float(value, default=None):
+        """Chuyển đổi giá trị thành float một cách an toàn."""
+        if value is None:
+            return default
+        try:
+            if isinstance(value, uuid.UUID):
+                return default
+            return float(value)
+        except (ValueError, TypeError):
+            return default
+    
+    @staticmethod
+    def _safe_int(value, default=0):
+        """Chuyển đổi giá trị thành int một cách an toàn."""
+        if value is None:
+            return default
+        try:
+            if isinstance(value, uuid.UUID):
+                return default
+            return int(value)
+        except (ValueError, TypeError):
+            return default
     
     @staticmethod
     def _clean_data(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -24,6 +61,9 @@ class ApiDataService:
         for key, value in data.items():
             if value is None:
                 clean_data[key] = None
+            # Giữ nguyên UUID objects, không chuyển thành string
+            elif isinstance(value, uuid.UUID):
+                clean_data[key] = value
             elif isinstance(value, (str, int, float, bool)):
                 clean_data[key] = value
             elif isinstance(value, list):
@@ -40,7 +80,9 @@ class ApiDataService:
         db: AsyncSession,
         user_id: str,
         background_tasks: BackgroundTasks,
-        current_user: User
+        current_user: User,
+        is_today: bool = False,
+        sync_individually: bool = True
     ) -> Dict[str, int]:
         """
         Đồng bộ dữ liệu linh kiện từ API bên ngoài.
@@ -50,6 +92,8 @@ class ApiDataService:
             user_id: ID của user hiện tại
             background_tasks: Background tasks để đồng bộ
             current_user: User hiện tại
+            is_today: Chỉ đồng bộ sản phẩm hôm nay
+            sync_individually: Đồng bộ từng sản phẩm với chatbot
             
         Returns:
             Dict chứa thống kê đồng bộ
@@ -62,6 +106,10 @@ class ApiDataService:
                 detail="Không tìm thấy cấu hình API_DATA trong environment"
             )
         
+        # Thêm param is_today nếu cần
+        if is_today:
+            api_url += "?is_today=true"
+            
         try:
             # Gọi API để lấy dữ liệu
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -92,7 +140,8 @@ class ApiDataService:
                     user_id=user_id,
                     background_tasks=background_tasks,
                     current_user=current_user,
-                    is_variant=False
+                    is_variant=False,
+                    sync_individually=sync_individually
                 )
                 
                 if main_result["action"] == "created":
@@ -121,7 +170,8 @@ class ApiDataService:
                         user_id=user_id,
                         background_tasks=background_tasks,
                         current_user=current_user,
-                        is_variant=True
+                        is_variant=True,
+                        sync_individually=sync_individually
                     )
                     
                     if variant_result["action"] == "created":
@@ -160,7 +210,8 @@ class ApiDataService:
         user_id: str,
         background_tasks: BackgroundTasks,
         current_user: User,
-        is_variant: bool = False
+        is_variant: bool = False,
+        sync_individually: bool = True
     ) -> Dict[str, str]:
         """
         Xử lý một sản phẩm đơn lẻ.
@@ -172,6 +223,7 @@ class ApiDataService:
             background_tasks: Background tasks
             current_user: User hiện tại
             is_variant: Có phải là biến thể không
+            sync_individually: Đồng bộ từng sản phẩm với chatbot
             
         Returns:
             Dict với action: "created", "updated", hoặc "skipped"
@@ -179,52 +231,55 @@ class ApiDataService:
         try:
             # Map dữ liệu từ API sang ProductComponentCreate
             component_data = await ApiDataService._map_api_data_to_component(
-                product_data, user_id, is_variant
+                product_data, user_id, db, is_variant
             )
             
-            # Kiểm tra xem sản phẩm đã tồn tại chưa (dựa trên product_code)
-            existing_component = await ProductComponentService.get_product_component_by_code(
-                db=db, 
-                product_code=component_data.product_code, 
-                user_id=user_id
-            )
+            # Chỉ kiểm tra dựa trên product_code nếu có
+            if component_data.product_code:
+                # Có mã sản phẩm - kiểm tra xem đã tồn tại chưa để cập nhật
+                safe_product_code = ApiDataService._safe_str(component_data.product_code)
+                existing_component = await ProductComponentService.get_product_component_by_code(
+                    db=db, 
+                    product_code=safe_product_code, 
+                    user_id=user_id
+                )
+                
+                if existing_component:
+                    # Cập nhật sản phẩm hiện có
+                    from app.dto.product_component_dto import ProductComponentUpdate
+                    update_data = ProductComponentUpdate(**component_data.dict(exclude_unset=True))
+                    
+                    updated_component = await ProductComponentService.update_product_component_with_sync(
+                        db=db,
+                        product_component_id=existing_component.id,
+                        data=update_data,
+                        user=current_user
+                    )
+                    
+                    if sync_individually:
+                        # Background tasks cho update
+                        background_tasks.add_task(
+                            ChatbotService.update_product_component, 
+                            updated_component.id, 
+                            current_user
+                        )
+                        background_tasks.add_task(
+                            ChatbotService.update_product_component_in_custom, 
+                            updated_component.id, 
+                            current_user
+                        )
+                    
+                    return {"action": "updated", "component_id": str(updated_component.id)}
             
-            if existing_component:
-                # Cập nhật sản phẩm hiện có
-                from app.dto.product_component_dto import ProductComponentUpdate
-                update_data = ProductComponentUpdate(**component_data.dict(exclude_unset=True))
-                
-                updated_component = await ProductComponentService.update_product_component_with_sync(
-                    db=db,
-                    product_component_id=existing_component.id,
-                    data=update_data,
-                    user=current_user
-                )
-                
-                # Background tasks cho update
+            # Tạo sản phẩm mới (hoặc không có product_code, hoặc product_code chưa tồn tại)
+            created_component = await ProductComponentService.create_product_component_with_sync(
+                db=db, data=component_data, user=current_user
+            )
+
+            if sync_individually:
+                # Background task cho create
                 background_tasks.add_task(
-                    ChatbotService.update_product_component, 
-                    updated_component.id, 
-                    current_user
-                )
-                background_tasks.add_task(
-                    ChatbotService.update_product_component_in_custom, 
-                    updated_component.id, 
-                    current_user
-                )
-                
-                return {"action": "updated", "component_id": str(updated_component.id)}
-            else:
-                # Tạo sản phẩm mới
-                created_component = await ProductComponentService.create_product_component_with_sync(
-                    db=db,
-                    data=component_data,
-                    user=current_user
-                )
-                
-                # Background tasks cho create
-                background_tasks.add_task(
-                    ChatbotService.add_product_component, 
+                    ChatbotService.add_new_product_component, 
                     created_component.id, 
                     current_user
                 )
@@ -233,8 +288,8 @@ class ApiDataService:
                     created_component.id, 
                     current_user
                 )
-                
-                return {"action": "created", "component_id": str(created_component.id)}
+            
+            return {"action": "created", "component_id": str(created_component.id)}
                 
         except Exception as e:
             logger.error(f"Lỗi xử lý sản phẩm {product_data.get('code', 'unknown')}: {e}")
@@ -243,7 +298,8 @@ class ApiDataService:
     @staticmethod
     async def _map_api_data_to_component(
         product_data: Dict[str, Any], 
-        user_id, 
+        user_id,
+        db: AsyncSession, # Thêm db session
         is_variant: bool = False
     ) -> ProductComponentCreate:
         """
@@ -252,6 +308,7 @@ class ApiDataService:
         Args:
             product_data: Dữ liệu từ API
             user_id: ID của user
+            db: Database session
             is_variant: Có phải là biến thể không
             
         Returns:
@@ -260,19 +317,14 @@ class ApiDataService:
         # Use utility function to clean data
         product_data = ApiDataService._clean_data(product_data)
         # Xử lý category từ category_name
-        category_name = product_data.get("category_name") or ""
+        category_name = ApiDataService._safe_str(product_data.get("category_name"))
         category = category_name.split(">>")[-1].strip() if category_name else "Khác"
         
         # Xử lý manufacturer từ manufactory_name
-        manufactory_name = product_data.get("manufactory_name")
-        manufacturer = manufactory_name.strip() if manufactory_name else "Không xác định"
+        manufacturer = ApiDataService._safe_str(product_data.get("manufactory_name")) or "Không xác định"
         
         # Xử lý tên sản phẩm
-        raw_name = product_data.get("name")
-        # Convert to string nếu không phải string
-        if raw_name is not None and not isinstance(raw_name, str):
-            raw_name = str(raw_name)
-        name = raw_name.strip() if raw_name else ""
+        product_name = ApiDataService._safe_str(product_data.get("name")) or "Sản phẩm"
         
         # Xử lý thuộc tính cho biến thể
         variant_properties = []
@@ -280,16 +332,17 @@ class ApiDataService:
             # Lấy tên sản phẩm gốc từ parent
             parent_name = product_data.get("parent_name", "")
             if parent_name:
-                name = parent_name  # Sử dụng tên sản phẩm gốc
+                product_name = parent_name  # Sử dụng tên sản phẩm gốc
             
             # Chuyển variant name thành thuộc tính
-            variant_name = raw_name.strip() if raw_name else ""
+            variant_name = ApiDataService._safe_str(product_data.get("name"))
             if ":" in variant_name:
                 # Parse "MODEL:TD2 - D" thành thuộc tính
                 parts = variant_name.split(":", 1)
                 if len(parts) == 2:
-                    property_key = parts[0].strip()  # "MODEL"
-                    property_value = parts[1].strip()  # "TD2 - D"
+                    # Đảm bảo property_key và property_value là string
+                    property_key = str(parts[0]).strip() if parts[0] else ""
+                    property_value = str(parts[1]).strip() if parts[1] else ""
                     variant_properties.append({
                         "key": property_key,
                         "values": [property_value]
@@ -303,57 +356,59 @@ class ApiDataService:
                     })
         
         # Tạo properties cho database - theo format của ProductComponentsTab
-        # Properties trong DB là JSON array của các thuộc tính
-        final_properties = variant_properties.copy() if variant_properties else []
+        properties_list = variant_properties.copy() if variant_properties else []
+
+        # Lấy user_id từ dữ liệu - xử lý an toàn
+        if isinstance(user_id, uuid.UUID):
+            user_id_uuid = user_id
+        elif isinstance(user_id, str):
+            user_id_uuid = user_id
+        else:
+            user_id_uuid = user_id
         
-        # Thêm metadata properties (hidden từ user nhưng cần cho system)
-        metadata = {
-            "is_variant": is_variant,
-            "parent_code": product_data.get("parent_code") if is_variant else None,
-            "api_id": product_data.get("id"),
-            "synced_from_api": True
-        }
-        
-        # Store metadata riêng nếu cần (có thể thêm vào description hoặc notes)
+        # Store metadata riêng nếu cần
         if is_variant:
             description_extra = f" [Biến thể của {product_data.get('parent_code', '')}]"
         else:
             description_extra = ""
         
         # Xử lý các field có thể None
-        content = product_data.get("content")
-        description = (content.strip() if content else "Không có mô tả") + description_extra
+        content = ApiDataService._safe_str(product_data.get("content")) or "Không có mô tả"
+        description = content + description_extra
         
-        image = product_data.get("image")
-        product_photo = image.strip() if image else None
+        product_photo = ApiDataService._safe_str(product_data.get("image")) or None
+        product_link = ApiDataService._safe_str(product_data.get("link")) or None
+        guarantee = ApiDataService._safe_str(product_data.get("warranty")) or None
         
-        link = product_data.get("link")
-        product_link = link.strip() if link else None
-        
-        warranty = product_data.get("warranty")
-        guarantee = warranty.strip() if warranty else None
-        
-        # Handle user_id - ensure it's proper UUID type for DTO
-        if isinstance(user_id, str):
-            user_uuid = uuid.UUID(user_id)
-        elif isinstance(user_id, uuid.UUID):
-            user_uuid = user_id
-        else:
-            user_uuid = uuid.UUID(str(user_id))
-        
-        # Tạo object ProductComponentCreate với mapping đúng field names
-        return ProductComponentCreate(
-            user_id=user_uuid,  # Ensure it's UUID type
-            product_code=product_data.get("code") or "",
-            product_name=name or "Sản phẩm",  # Đảm bảo không None
+        # Kiểm tra xem linh kiện có bị trùng lặp không (dựa trên tên và thuộc tính)
+        # Chỉ kiểm tra khi tạo mới (khi product_code không được cung cấp từ API)
+        # TODO: Implement find_duplicate_by_name_and_properties method in ProductComponentRepository
+        # if not product_data.get("code"):
+        #     existing_duplicate = await ProductComponentRepository.find_duplicate_by_name_and_properties(
+        #         db=db,
+        #         name=product_name,
+        #         properties=properties_list,
+        #         user_id=user_id_uuid
+        #     )
+        #     if existing_duplicate:
+        #         raise Exception(
+        #             f"Linh kiện '{product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_duplicate.product_code}"
+        #         )
+                
+        # Tạo đối tượng ProductComponentCreate
+        component_data = ProductComponentCreate(
+            user_id=user_id_uuid,
+            product_code=ApiDataService._safe_str(product_data.get("code")) or "",
+            product_name=product_name or "Sản phẩm",
             description=description,
-            amount=float(product_data.get("price", 0)) if product_data.get("price") else 0.0,  # price -> amount
-            wholesale_price=float(product_data.get("price_wholesale", 0)) if product_data.get("price_wholesale") else None,
+            amount=ApiDataService._safe_float(product_data.get("price"), 0.0),
+            wholesale_price=ApiDataService._safe_float(product_data.get("price_wholesale")),
             category=category,
-            trademark=manufacturer,  # manufacturer -> trademark
-            stock=int(product_data.get("quantity", 0)) if product_data.get("quantity") else 0,  # quantity -> stock
-            product_photo=product_photo,  # image_url -> product_photo
+            trademark=manufacturer,
+            stock=ApiDataService._safe_int(product_data.get("quantity"), 0),
+            product_photo=product_photo,
             product_link=product_link,
-            guarantee=guarantee,  # warranty_info -> guarantee
-            properties=json.dumps(final_properties)  # Convert properties array to JSON string
+            guarantee=guarantee,
+            properties=json.dumps(properties_list)
         )
+        return component_data

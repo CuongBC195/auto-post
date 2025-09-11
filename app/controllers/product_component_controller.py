@@ -16,6 +16,7 @@ from app.exceptions.api_exceptions import NotFoundException
 from app.services.excel_service import ExcelService
 from fastapi import File, UploadFile
 from app.services.chatbot_sync_service import ChatbotSyncService
+from app.services.api_data_service import ApiDataService
 router = APIRouter()
 
 @router.post("/", response_model=ProductComponentRead, status_code=status.HTTP_201_CREATED)
@@ -308,31 +309,123 @@ async def delete_product_component(
     
     return {"message": "Thành phần sản phẩm đã được xóa thành công"}
 
+async def background_master_sync(db: AsyncSession, user: User, is_today: bool, background_tasks: BackgroundTasks):
+    """
+    Background task tổng hợp:
+    1. Đồng bộ dữ liệu từ API bên ngoài.
+    2. Xuất tất cả dữ liệu ra file Excel.
+    3. Đồng bộ file Excel với các dịch vụ chatbot.
+    """
+    try:
+        # 1. Đồng bộ dữ liệu từ API, không trigger sync lẻ
+        await ApiDataService.sync_product_components_from_api(
+            db=db,
+            user_id=user.id,
+            background_tasks=background_tasks,  # Vẫn cần cho xử lý nội bộ của service
+            current_user=user,
+            is_today=is_today,
+            sync_individually=False  # Quan trọng: không đồng bộ lẻ
+        )
+
+        # 2. Lấy tất cả linh kiện sau khi đã đồng bộ
+        all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
+        
+        if all_components_response and all_components_response['data']:
+            # 3. Xuất ra file Excel
+            excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+            
+            # 4. Đồng bộ file Excel với các dịch vụ chatbot
+            await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
+            await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
+
+    except Exception as e:
+        # Cần có logging ở đây để theo dõi lỗi background
+        print(f"Lỗi background task master sync: {e}")
+
+
+async def background_export_and_sync_chatbots(db: AsyncSession, user: User):
+    """
+    Background task để:
+    1. Lấy tất cả linh kiện từ DB.
+    2. Xuất ra file Excel.
+    3. Đồng bộ file Excel với các dịch vụ chatbot.
+    """
+    try:
+        # 1. Lấy tất cả linh kiện (đã được đồng bộ ở bước trước)
+        all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
+        
+        if all_components_response and all_components_response['data']:
+            # 2. Xuất ra file Excel
+            excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+            
+            # 3. Đồng bộ file Excel với các dịch vụ chatbot
+            await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
+            await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
+    except Exception as e:
+        # Cần có logging ở đây để theo dõi lỗi background
+        print(f"Lỗi background task export and sync chatbots: {e}")
+
+
 @router.post("/sync-from-api", status_code=status.HTTP_200_OK)
-async def sync_product_components_from_api(
+async def sync_from_api_and_export(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Đồng bộ dữ liệu linh kiện từ API bên ngoài."""
+    """
+    Đồng bộ dữ liệu từ API vào hệ thống, sau đó chạy nền xuất Excel và đồng bộ chatbots.
+    """
     try:
-        # Import service mới sẽ tạo
-        from app.services.api_data_service import ApiDataService
-        
-        # Gọi service để đồng bộ dữ liệu
+        # Bước 1: Đồng bộ dữ liệu vào DB (chờ cho xong)
         sync_result = await ApiDataService.sync_product_components_from_api(
-            db=db, 
+            db=db,
             user_id=current_user.id,
             background_tasks=background_tasks,
-            current_user=current_user
+            current_user=current_user,
+            is_today=False,
+            sync_individually=False 
         )
-        
+
+        # Bước 2: Chạy nền phần export và đồng bộ chatbot
+        background_tasks.add_task(background_export_and_sync_chatbots, db, current_user)
+
         return {
-            "message": "Đồng bộ dữ liệu thành công",
-            "total_synced": sync_result["total_synced"],
-            "total_created": sync_result["total_created"],
-            "total_updated": sync_result["total_updated"],
-            "total_skipped": sync_result["total_skipped"]
+            "message": "Đồng bộ dữ liệu vào hệ thống thành công. Tác vụ xuất file và đồng bộ với chatbot đã được lên lịch.",
+            "sync_details": sync_result
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi đồng bộ dữ liệu: {str(e)}"
+        )
+
+
+@router.post("/sync-now", status_code=status.HTTP_200_OK)
+async def sync_now_from_api_and_export(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Đồng bộ dữ liệu hôm nay từ API vào hệ thống, sau đó chạy nền xuất Excel và đồng bộ chatbots.
+    """
+    try:
+        # Bước 1: Đồng bộ dữ liệu vào DB (chờ cho xong)
+        sync_result = await ApiDataService.sync_product_components_from_api(
+            db=db,
+            user_id=current_user.id,
+            background_tasks=background_tasks,
+            current_user=current_user,
+            is_today=True,
+            sync_individually=False
+        )
+
+        # Bước 2: Chạy nền phần export và đồng bộ chatbot
+        background_tasks.add_task(background_export_and_sync_chatbots, db, current_user)
+
+        return {
+            "message": "Đồng bộ dữ liệu hôm nay vào hệ thống thành công. Tác vụ xuất file và đồng bộ với chatbot đã được lên lịch.",
+            "sync_details": sync_result
         }
     except Exception as e:
         raise HTTPException(

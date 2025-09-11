@@ -7,7 +7,7 @@ celery_app = Celery(
     'dangbaitudong',
     broker=settings.CELERY_BROKER_URL,  # Sử dụng Redis làm message broker
     backend=settings.CELERY_RESULT_BACKEND,  # Sử dụng Redis làm result backend
-    include=['app.tasks.content_publisher_tasks']  # Import các module chứa task
+    include=['app.tasks.content_publisher_tasks', 'app.tasks.sync_tasks']  # Import các module chứa task
 )
 
 # Cấu hình tùy chọn cho Celery
@@ -42,6 +42,11 @@ celery_app.conf.beat_schedule = {
     'cleanup-old-media-daily': {
         'task': 'cleanup_old_media',
         'schedule': 86400.0,  # Chạy mỗi 24 giờ (86400 giây)
+        'options': {'queue': 'default'},
+    },
+    'sync-api-data-daily-at-3am': {
+        'task': 'scheduled_sync_from_api_and_export',
+        'schedule': crontab(hour=3, minute=0),
         'options': {'queue': 'default'},
     },
 }
