@@ -86,6 +86,42 @@ class UserService:
         return new_user
 
     @staticmethod
+    async def register_user_direct(db: AsyncSession, data: UserCreate) -> User:
+        """
+        Đăng ký người dùng trực tiếp không cần mã xác thực.
+        """
+        # 1. Kiểm tra email đã tồn tại chưa (case-insensitive)
+        existing_user = await UserRepository.get_by_email(db, data.email.lower())
+        if existing_user:
+            raise BadRequestException("Email đã được đăng ký.")
+
+        # 2. Lấy thông tin gói đăng ký đã chọn
+        subscription_plan = await db.get(Subscription, data.subscription_id)
+        if not subscription_plan:
+            raise BadRequestException("Gói đăng ký không hợp lệ")
+
+        # 3. Tạo người dùng mới
+        new_user = await UserRepository.create(db, data)
+
+        # 4. Tạo bản ghi user_subscription
+        from app.repositories.subscription_repository import SubscriptionRepository
+        from app.dto.subscription_dto import SubscriptionCreate as UserSubscriptionCreate
+        
+        current_time = datetime.now(timezone.utc)
+        end_date = current_time + timedelta(days=subscription_plan.duration_days)
+
+        user_sub_data = UserSubscriptionCreate(
+            user_id=new_user.id,
+            subscription_id=data.subscription_id,
+            start_date=current_time,
+            end_date=end_date,
+            is_active=False
+        )
+        await SubscriptionRepository.create(db, user_sub_data)
+
+        return new_user
+
+    @staticmethod
     async def send_password_reset_code(db: AsyncSession, email: str):
         user = await UserRepository.get_by_email(db, email.lower())
         if not user:

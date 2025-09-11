@@ -716,3 +716,18 @@ class ChatbotService:
             error_msg = f"Lỗi khi đồng bộ dịch vụ từ Excel với ChatbotMobileStore: {str(e)}"
             logger.error(error_msg, exc_info=True)
             return False, error_msg
+
+    @staticmethod
+    async def clear_history_chat(user: User):
+        """
+        Xóa lịch sử chat của một user
+        """
+        try:
+            url = f"{CHATBOT_API_BASE_URL}/chat-history-clear/{user.id}"
+            async with httpx.AsyncClient() as client:
+                response = await client.post(url)
+                response.raise_for_status()
+                return response.json()
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa lịch sử chat của user {user.id}: {e}")
+            return False

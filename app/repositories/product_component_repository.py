@@ -18,24 +18,24 @@ class ProductComponentRepository:
     @staticmethod
     async def create(db: AsyncSession, data: ProductComponentCreate) -> ProductComponent:
         """Tạo một thành phần sản phẩm mới."""
-        # Kiểm tra trùng lặp trước khi tạo
-        existing_component = await ProductComponentRepository.find_duplicate(
-            db=db,
-            user_id=data.user_id,
-            product_name=data.product_name,
-            trademark=data.trademark,
-            category=data.category,
-            product_code=data.product_code
-        )
-        if existing_component:
-            if existing_component.product_code == data.product_code:
-                raise ValueError(
-                    f"Linh kiện với mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này"
-                )
-            else:
-                raise ValueError(
-                    f"Linh kiện '{data.product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_component.product_code}"
-                )
+        # # Kiểm tra trùng lặp trước khi tạo
+        # existing_component = await ProductComponentRepository.find_duplicate(
+        #     db=db,
+        #     user_id=data.user_id,
+        #     product_name=data.product_name,
+        #     trademark=data.trademark,
+        #     category=data.category,
+        #     product_code=data.product_code
+        # )
+        # if existing_component:
+        #     if existing_component.product_code == data.product_code:
+        #         raise ValueError(
+        #             f"Linh kiện với mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này"
+        #         )
+        #     else:
+        #         raise ValueError(
+        #             f"Linh kiện '{data.product_name}' với các thuộc tính tương tự đã tồn tại với mã sản phẩm {existing_component.product_code}"
+        #         )
 
         # Tạo đối tượng ProductComponent
         db_product_component = ProductComponent(

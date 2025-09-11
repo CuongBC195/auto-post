@@ -5,7 +5,7 @@ from pydantic import BaseModel, EmailStr
 from app.database.database import get_db
 from app.services.user_service import UserService
 from app.dto.user_dto import UserCreate, UserRead
-from app.exceptions.api_exceptions import BadRequestException
+from app.exceptions.api_exceptions import BadRequestException, NotFoundException
 
 router = APIRouter()
 
@@ -43,6 +43,17 @@ async def register_user_endpoint(request: RegisterRequest, db: AsyncSession = De
             subscription_id=request.subscription_id
         )
         new_user = await UserService.register_user(db, user_data, request.verification_code)
+        return new_user
+    except BadRequestException as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        # Log the exception here for debugging
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Đăng ký không thành công.")
+
+@router.post("/register-direct", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+async def register_user_direct_endpoint(request: UserCreate, db: AsyncSession = Depends(get_db)):
+    try:
+        new_user = await UserService.register_user_direct(db, request)
         return new_user
     except BadRequestException as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

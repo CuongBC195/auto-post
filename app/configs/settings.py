@@ -90,5 +90,5 @@ class Settings(BaseSettings):
         env_file = BASE_DIR / ".env"
         env_file_encoding = 'utf-8'
         case_sensitive = True
-    API_DATA: str = "https://hoangmaimobile.vn/api/products/get_list"
+    API_DATA: str = "https://hoangmaimobile.vn/api/product/getlist"
 settings = Settings()

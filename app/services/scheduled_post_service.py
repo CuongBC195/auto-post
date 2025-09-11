@@ -305,8 +305,48 @@ class ScheduledPostService:
 
         response = []
         for post in posts:
-            media_assets = [MediaAssetResponse.model_validate(asset) for asset in post.media_assets]
-            youtube_metadata = YouTubeMetadataResponse.model_validate(post.youtube_metadata)
+            # Handle media assets with proper validation
+            media_assets = []
+            for asset in post.media_assets:
+                try:
+                    # Handle case where url might be a dict instead of string/list
+                    asset_data = {
+                        "id": asset.id,
+                        "user_id": asset.user_id,
+                        "storage_path": asset.storage_path,
+                        "file_name": asset.file_name,
+                        "file_type": asset.file_type,
+                        "duration": asset.duration,
+                        "brand_name": asset.brand_name,
+                        "posting_purpose": asset.posting_purpose,
+                        "uploaded_at": asset.uploaded_at,
+                        "updated_at": asset.updated_at,
+                        "prompt_for_content": asset.prompt_for_content
+                    }
+                    
+                    # Handle url field - convert dict to None if it's not a string/list
+                    if asset.url is not None:
+                        if isinstance(asset.url, (str, list)):
+                            asset_data["url"] = asset.url
+                        else:
+                            # If url is a dict (like {'deleted': True}), set to None
+                            asset_data["url"] = None
+                    else:
+                        asset_data["url"] = None
+                    
+                    media_assets.append(MediaAssetResponse.model_validate(asset_data))
+                except Exception as e:
+                    print(f"Error validating media asset {asset.id}: {e}")
+                    continue
+            
+            # Handle youtube metadata with proper validation
+            youtube_metadata = None
+            if post.youtube_metadata is not None:
+                try:
+                    youtube_metadata = YouTubeMetadataResponse.model_validate(post.youtube_metadata)
+                except Exception as e:
+                    print(f"Error validating youtube metadata for post {post.id}: {e}")
+                    youtube_metadata = None
             
             # # Lấy thông tin profile picture từ social account
             # profile_picture = None
