@@ -31,6 +31,8 @@ class UserDevice(Base):
     notes = Column(Text, nullable=True)  # Ghi chú
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)
+    trashed_at = Column(DateTime(timezone=True), nullable=True)  # Thời gian xóa mềm
+    purge_after = Column(DateTime(timezone=True), nullable=True)  # Thời gian xóa vĩnh viễn (1 ngày sau trashed_at)
     
     # Relationships
     user = relationship("User", back_populates="user_devices")

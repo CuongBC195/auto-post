@@ -41,6 +41,6 @@ __pycache__
 dist/ 
 build/
 .pytest_cache/
-alembic
-alembic/
-alembic/versions
+# alembic migrations should be tracked
+# alembic/
+# alembic/versions

@@ -228,6 +228,27 @@ async def get_my_devices(
         )
 
 
+@router.get("/deleted-today", response_model=ResponseModel[List[UserDeviceDetailRead]])
+async def get_deleted_devices_today(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách thiết bị đã bị xóa mềm trong ngày hôm nay của người dùng hiện tại.
+    """
+    try:
+        deleted_devices = await UserDeviceService.get_deleted_devices_today(db, current_user.id)
+        return ResponseModel.success(
+            data=deleted_devices,
+            message="Lấy danh sách thiết bị đã xóa trong ngày thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
 @router.get("/{device_id}", response_model=ResponseModel[UserDeviceDetailRead])
 async def get_user_device(
     device_id: uuid.UUID,
@@ -406,7 +427,7 @@ async def delete_user_device(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Xóa thiết bị người dùng.
+    Xóa mềm thiết bị người dùng.
     """
     try:
         # Lấy thông tin thiết bị hiện tại để kiểm tra quyền
@@ -422,7 +443,51 @@ async def delete_user_device(
         result = await UserDeviceService.delete_user_device(db, device_id, current_user, background_tasks)
         return ResponseModel.success(
             data=result,
-            message="Xóa thiết bị người dùng thành công"
+            message="Xóa mềm thiết bị người dùng thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+@router.post("/{device_id}/restore", response_model=ResponseModel[bool])
+async def restore_user_device(
+    device_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Khôi phục thiết bị người dùng đã bị xóa mềm.
+    """
+    try:
+        result = await UserDeviceService.restore_user_device(db, device_id, current_user, background_tasks)
+        return ResponseModel.success(
+            data=result,
+            message="Khôi phục thiết bị người dùng thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+
+@router.post("/restore-all-today", response_model=ResponseModel[Dict[str, Any]])
+async def restore_all_deleted_today(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Khôi phục tất cả thiết bị đã bị xóa mềm trong ngày hôm nay của người dùng hiện tại.
+    """
+    try:
+        result = await UserDeviceService.restore_all_deleted_today(db, current_user.id, current_user, background_tasks)
+        return ResponseModel.success(
+            data=result,
+            message=f"Đã khôi phục thành công {result['restored_count']} thiết bị"
         )
     except Exception as e:
         raise HTTPException(

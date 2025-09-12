@@ -8,6 +8,7 @@ from app.models.user import User
 from app.dto.brand_dto import BrandCreate, BrandUpdate, BrandRead
 from app.repositories.brand_repository import BrandRepository
 from app.services.chatbot_service import ChatbotService
+from app.utils.soft_delete import SoftDeleteMixin
 
 
 class BrandService:
@@ -61,10 +62,24 @@ class BrandService:
             raise Exception("Không tìm thấy thương hiệu để xóa")
 
         service_code = brand.service_code
-        deleted = await BrandRepository.delete(db, brand_id)
+        # Thực hiện soft delete thay vì hard delete
+        deleted = await SoftDeleteMixin.soft_delete(db, Brand, brand_id, days_to_purge=1)
         if deleted:
             background_tasks.add_task(ChatbotService.delete_service, service_code, current_user)
         return deleted
+    
+    @staticmethod
+    async def restore_brand(db: AsyncSession, brand_id: uuid.UUID, background_tasks: BackgroundTasks, current_user: User) -> bool:
+        """
+        Khôi phục thương hiệu đã bị xóa mềm.
+        """
+        restored = await SoftDeleteMixin.restore(db, Brand, brand_id)
+        if restored:
+            # Lấy thông tin brand để đồng bộ lại với chatbot
+            brand = await BrandRepository.get_by_id_with_details(db, brand_id)
+            if brand:
+                background_tasks.add_task(ChatbotService.add_service, brand.id, current_user)
+        return restored
 
     @staticmethod
     async def get_all_brands(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[BrandRead]:
@@ -74,6 +89,40 @@ class BrandService:
     @staticmethod
     async def count_brands(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, user_id: Optional[uuid.UUID] = None) -> int:
         return await BrandRepository.count_all(db, search, service_id, user_id=user_id)
+
+    @staticmethod
+    async def get_deleted_brands_today(db: AsyncSession, user_id: uuid.UUID) -> List[BrandRead]:
+        """
+        Lấy danh sách các brands đã bị xóa mềm trong ngày hôm nay.
+        """
+        brands = await BrandRepository.get_deleted_today_by_user_id(db, user_id)
+        return [BrandRead.model_validate(b) for b in brands]
+
+    @staticmethod
+    async def restore_all_deleted_brands_today(db: AsyncSession, user_id: uuid.UUID, background_tasks: BackgroundTasks, current_user: User) -> bool:
+        """
+        Khôi phục tất cả các brands đã bị xóa mềm trong ngày hôm nay.
+        """
+        # Lấy danh sách brands đã xóa trong ngày
+        deleted_brands = await BrandRepository.get_deleted_today_by_user_id(db, user_id)
+        
+        if not deleted_brands:
+            return True
+        
+        # Khôi phục từng brand
+        restored_count = 0
+        for brand in deleted_brands:
+            restored = await SoftDeleteMixin.restore(db, Brand, brand.id)
+            if restored:
+                restored_count += 1
+        
+        # Đồng bộ với chatbot trong background
+        if restored_count > 0:
+            # Lấy lại danh sách brands đã restore để đồng bộ
+            restored_brands = [b for b in deleted_brands if b.id]
+            background_tasks.add_task(ChatbotService.add_all_services, restored_brands, current_user)
+        
+        return restored_count > 0
 
     @staticmethod
     async def get_unique_brand_names(db: AsyncSession, service_id: uuid.UUID) -> List[dict]:

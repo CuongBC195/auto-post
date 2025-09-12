@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 import uuid
 from typing import Optional, List
+from datetime import datetime
 
 class ServiceCreate(BaseModel):
     name: str = Field(..., description="Tên dịch vụ")
@@ -22,3 +23,25 @@ class ServiceRead(BaseModel):
 
     class Config:
         from_attributes = True
+
+# --- Additional DTOs for deleted-today endpoint ---
+class DeviceBrandBrief(BaseModel):
+    name: Optional[str] = None
+
+class BrandBrief(BaseModel):
+    id: uuid.UUID
+    name: Optional[str] = None
+    service_code: Optional[str] = None
+    price: Optional[float] = None
+    device_brand: Optional[DeviceBrandBrief] = None
+
+class DeletedServiceWithBrands(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: Optional[str] = None
+    conditions: Optional[List[str]] = None
+    applied_conditions: Optional[List[str]] = None
+    user_id: uuid.UUID
+    created_at: Optional[datetime] = None
+    trashed_at: Optional[datetime] = None
+    brands: List[BrandBrief] = []

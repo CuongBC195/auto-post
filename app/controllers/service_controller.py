@@ -4,13 +4,53 @@ from typing import List, Optional
 import uuid
 
 from app.database.database import get_db
-from app.dto.service_dto import ServiceCreate, ServiceUpdate, ServiceRead
+from app.dto.service_dto import ServiceCreate, ServiceUpdate, ServiceRead, DeletedServiceWithBrands
 from app.services.service_service import ServiceService
 from app.dto.response import ResponseModel
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
 
 router = APIRouter(prefix="/services", tags=["Services"])
+
+@router.get("/deleted-today", response_model=ResponseModel[List[DeletedServiceWithBrands]])
+async def get_deleted_services_today(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách các services đã bị xóa mềm trong ngày hôm nay.
+    """
+    try:
+        services = await ServiceService.get_deleted_services_today(db, current_user.id)
+        return ResponseModel.success(
+            data=services,
+            message="Lấy danh sách services đã xóa trong ngày thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+@router.post("/restore-all-today", response_model=ResponseModel[dict])
+async def restore_all_deleted_services_today(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Khôi phục tất cả các services đã bị xóa mềm trong ngày hôm nay.
+    """
+    try:
+        result = await ServiceService.restore_all_deleted_services_today(db, current_user.id)
+        return ResponseModel.success(
+            data=result,
+            message="Khôi phục tất cả services đã xóa trong ngày thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
 
 @router.post("", response_model=ResponseModel[ServiceRead])
 async def create_service(
@@ -102,6 +142,22 @@ async def delete_service(
 ):
     try:
         result = await ServiceService.delete_service(db, service_id)
-        return ResponseModel.success(data=result, message="Xóa dịch vụ thành công")
+        return ResponseModel.success(data=result, message="Xóa mềm dịch vụ thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+# (Đã khai báo ở trên: /deleted-today và /restore-all-today)
+
+@router.post("/{service_id}/restore", response_model=ResponseModel[bool])
+async def restore_service(
+    service_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        result = await ServiceService.restore_service(db, service_id)
+        return ResponseModel.success(data=result, message="Khôi phục dịch vụ thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+# (Loại bỏ các định nghĩa trùng lặp ở cuối file)

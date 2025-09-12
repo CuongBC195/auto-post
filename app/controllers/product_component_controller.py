@@ -17,7 +17,38 @@ from app.services.excel_service import ExcelService
 from fastapi import File, UploadFile
 from app.services.chatbot_sync_service import ChatbotSyncService
 from app.services.api_data_service import ApiDataService
+from app.database.database import async_session
 router = APIRouter()
+
+# Static routes should come before parameterized routes to avoid 422 path-matching against UUID
+@router.get("/deleted-today", response_model=list[ProductComponentRead])
+async def get_deleted_product_components_today(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Lấy danh sách linh kiện đã xóa trong ngày hôm nay của người dùng hiện tại."""
+    try:
+        return await ProductComponentService.get_deleted_today(db=db, user_id=current_user.id)
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+@router.post("/restore-all-today", response_model=dict)
+async def restore_all_deleted_product_components_today(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Khôi phục tất cả linh kiện đã xóa trong ngày hôm nay của người dùng hiện tại và đồng bộ chatbot."""
+    try:
+        result = await ProductComponentService.restore_all_deleted_today(db=db, user_id=current_user.id)
+        restored_ids = result.get("restored_ids", [])
+        # Enqueue background sync for each restored component
+        for component_id in restored_ids:
+            background_tasks.add_task(ChatbotService.add_product_component, component_id, current_user)
+            background_tasks.add_task(ChatbotService.add_product_component_to_custom, component_id, current_user)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.post("/", response_model=ProductComponentRead, status_code=status.HTTP_201_CREATED)
 async def create_product_component(
@@ -123,7 +154,7 @@ async def bulk_delete_product_components(
     # Lấy thông tin các thành phần sản phẩm trước khi xóa để đồng bộ
     product_components = []
     for product_component_id in product_component_ids:
-        product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id)
+        product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id, user_id=current_user.id)
         if product_component.user_id != current_user.id and not current_user.is_superuser:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -191,7 +222,7 @@ async def get_product_component(
 ):
     """Lấy thông tin thành phần sản phẩm theo ID."""
     # Cho phép người dùng đã xác thực xem thành phần sản phẩm
-    product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id)
+    product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id, user_id=current_user.id)
     # Kiểm tra xem người dùng có quyền xem thành phần sản phẩm này không
     if product_component.user_id != current_user.id and not current_user.is_superuser:
         raise HTTPException(
@@ -210,7 +241,7 @@ async def update_product_component(
 ):
     """Cập nhật thông tin thành phần sản phẩm."""
     # Cho phép người dùng đã xác thực cập nhật thành phần sản phẩm của họ
-    product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id)
+    product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id, user_id=current_user.id)
     if product_component.user_id != current_user.id and not current_user.is_superuser:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -280,9 +311,9 @@ async def delete_product_component(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Xóa thành phần sản phẩm."""
+    """Xóa mềm thành phần sản phẩm."""
     # Cho phép người dùng đã xác thực xóa thành phần sản phẩm của họ
-    product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id)
+    product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id, user_id=current_user.id)
     if product_component.user_id != current_user.id and not current_user.is_superuser:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -292,7 +323,7 @@ async def delete_product_component(
     # Lưu product_code trước khi xóa để sử dụng trong background task
     product_code = product_component.product_code
     
-    # Xóa linh kiện và đồng bộ với ChatbotCustom
+    # Xóa mềm linh kiện và đồng bộ với ChatbotCustom
     success = await ProductComponentService.delete_product_component_with_sync(db=db, product_component_id=product_component_id, user=current_user)
     if not success:
         raise HTTPException(
@@ -307,9 +338,46 @@ async def delete_product_component(
     # Thêm background task để đồng bộ với ChatbotCustom (Hoàng Mai)
     background_tasks.add_task(ChatbotService.delete_product_component_from_custom, product_code, current_user)
     
-    return {"message": "Thành phần sản phẩm đã được xóa thành công"}
+    return {"message": "Thành phần sản phẩm đã được xóa mềm thành công"}
 
-async def background_master_sync(db: AsyncSession, user: User, is_today: bool, background_tasks: BackgroundTasks):
+@router.post("/{product_component_id}/restore", status_code=status.HTTP_200_OK)
+async def restore_product_component(
+    product_component_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Khôi phục thành phần sản phẩm đã bị xóa mềm."""
+    try:
+        success = await ProductComponentService.restore_product_component(db=db, product_component_id=product_component_id)
+        if success:
+            # Lấy thông tin component để đồng bộ lại với chatbot
+            product_component = await ProductComponentService.get_product_component(db=db, product_component_id=product_component_id)
+            if product_component.user_id != current_user.id and not current_user.is_superuser:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Bạn không có quyền khôi phục thành phần sản phẩm này"
+                )
+            
+            # Thêm background task để đồng bộ với ChatbotMobileStore (Elasticsearch)
+            background_tasks.add_task(ChatbotService.add_product_component, product_component_id, current_user)
+            
+            # Thêm background task để đồng bộ với ChatbotCustom (Hoàng Mai)
+            background_tasks.add_task(ChatbotService.add_product_component_to_custom, product_component_id, current_user)
+            
+            return {"message": "Khôi phục thành phần sản phẩm thành công"}
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy thành phần sản phẩm để khôi phục"
+            )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+async def background_master_sync(user: User, is_today: bool, background_tasks: BackgroundTasks):
     """
     Background task tổng hợp:
     1. Đồng bộ dữ liệu từ API bên ngoài.
@@ -317,33 +385,34 @@ async def background_master_sync(db: AsyncSession, user: User, is_today: bool, b
     3. Đồng bộ file Excel với các dịch vụ chatbot.
     """
     try:
-        # 1. Đồng bộ dữ liệu từ API, không trigger sync lẻ
-        await ApiDataService.sync_product_components_from_api(
-            db=db,
-            user_id=user.id,
-            background_tasks=background_tasks,  # Vẫn cần cho xử lý nội bộ của service
-            current_user=user,
-            is_today=is_today,
-            sync_individually=False  # Quan trọng: không đồng bộ lẻ
-        )
+        async with async_session() as db:
+            # 1. Đồng bộ dữ liệu từ API, không trigger sync lẻ
+            await ApiDataService.sync_product_components_from_api(
+                db=db,
+                user_id=user.id,
+                background_tasks=background_tasks,  # Vẫn cần cho xử lý nội bộ của service
+                current_user=user,
+                is_today=is_today,
+                sync_individually=False  # Quan trọng: không đồng bộ lẻ
+            )
 
-        # 2. Lấy tất cả linh kiện sau khi đã đồng bộ
-        all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
-        
-        if all_components_response and all_components_response['data']:
-            # 3. Xuất ra file Excel
-            excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+            # 2. Lấy tất cả linh kiện sau khi đã đồng bộ
+            all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
             
-            # 4. Đồng bộ file Excel với các dịch vụ chatbot
-            await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
-            await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
+            if all_components_response and all_components_response['data']:
+                # 3. Xuất ra file Excel
+                excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+                
+                # 4. Đồng bộ file Excel với các dịch vụ chatbot
+                await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
+                await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
 
     except Exception as e:
         # Cần có logging ở đây để theo dõi lỗi background
         print(f"Lỗi background task master sync: {e}")
 
 
-async def background_export_and_sync_chatbots(db: AsyncSession, user: User):
+async def background_export_and_sync_chatbots(user: User):
     """
     Background task để:
     1. Lấy tất cả linh kiện từ DB.
@@ -351,16 +420,17 @@ async def background_export_and_sync_chatbots(db: AsyncSession, user: User):
     3. Đồng bộ file Excel với các dịch vụ chatbot.
     """
     try:
-        # 1. Lấy tất cả linh kiện (đã được đồng bộ ở bước trước)
-        all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
-        
-        if all_components_response and all_components_response['data']:
-            # 2. Xuất ra file Excel
-            excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+        async with async_session() as db:
+            # 1. Lấy tất cả linh kiện (đã được đồng bộ ở bước trước)
+            all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
             
-            # 3. Đồng bộ file Excel với các dịch vụ chatbot
-            await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
-            await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
+            if all_components_response and all_components_response['data']:
+                # 2. Xuất ra file Excel
+                excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+                
+                # 3. Đồng bộ file Excel với các dịch vụ chatbot
+                await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
+                await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
     except Exception as e:
         # Cần có logging ở đây để theo dõi lỗi background
         print(f"Lỗi background task export and sync chatbots: {e}")
@@ -386,8 +456,8 @@ async def sync_from_api_and_export(
             sync_individually=False 
         )
 
-        # Bước 2: Chạy nền phần export và đồng bộ chatbot
-        background_tasks.add_task(background_export_and_sync_chatbots, db, current_user)
+        # Bước 2: Chạy nền phần export và đồng bộ chatbot (tạo session riêng trong task)
+        background_tasks.add_task(background_export_and_sync_chatbots, current_user)
 
         return {
             "message": "Đồng bộ dữ liệu vào hệ thống thành công. Tác vụ xuất file và đồng bộ với chatbot đã được lên lịch.",
@@ -420,8 +490,8 @@ async def sync_now_from_api_and_export(
             sync_individually=False
         )
 
-        # Bước 2: Chạy nền phần export và đồng bộ chatbot
-        background_tasks.add_task(background_export_and_sync_chatbots, db, current_user)
+        # Bước 2: Chạy nền phần export và đồng bộ chatbot (tạo session riêng trong task)
+        background_tasks.add_task(background_export_and_sync_chatbots, current_user)
 
         return {
             "message": "Đồng bộ dữ liệu hôm nay vào hệ thống thành công. Tác vụ xuất file và đồng bộ với chatbot đã được lên lịch.",
