@@ -28,6 +28,8 @@ class ProductComponent(Base):
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    trashed_at = Column(DateTime, nullable=True)  # Thời gian xóa mềm
+    purge_after = Column(DateTime, nullable=True)  # Thời gian xóa vĩnh viễn (1 ngày sau trashed_at)
 
     # Relationships
     user = relationship("User", back_populates="product_components")

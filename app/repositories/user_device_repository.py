@@ -1,9 +1,10 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, Integer, or_
+from sqlalchemy import select, func, Integer, or_, and_
 from typing import Optional, List
 import uuid
 from sqlalchemy.orm import joinedload
 import re
+from datetime import datetime, date
 
 from app.models.user_device import UserDevice
 from app.dto.user_device_dto import UserDeviceCreate, UserDeviceUpdate
@@ -71,7 +72,7 @@ class UserDeviceRepository:
             # Lấy mã sản phẩm lớn nhất hiện tại
             last_code_row = await db.execute(
                 select(UserDevice.product_code)
-                .where(UserDevice.product_code.like("SP%"))
+                .where(UserDevice.product_code.like("SP%"), UserDevice.trashed_at.is_(None))
                 .order_by(func.cast(func.substr(UserDevice.product_code, 3), Integer).desc())
                 .limit(1)
             )
@@ -131,7 +132,7 @@ class UserDeviceRepository:
         """
         result = await db.execute(
             select(UserDevice)
-            .where(UserDevice.id == user_device_id)
+            .where(UserDevice.id == user_device_id, UserDevice.trashed_at.is_(None))
         )
         return result.scalars().first()
     
@@ -154,7 +155,7 @@ class UserDeviceRepository:
                 joinedload(UserDevice.color),
                 joinedload(UserDevice.device_storage)
             )
-            .where(UserDevice.id == user_device_id)
+            .where(UserDevice.id == user_device_id, UserDevice.trashed_at.is_(None))
         )
         return result.scalars().first()
     
@@ -231,7 +232,7 @@ class UserDeviceRepository:
                 joinedload(UserDevice.color),
                 joinedload(UserDevice.device_storage)
             )
-            .where(UserDevice.user_id == user_id)
+            .where(UserDevice.user_id == user_id, UserDevice.trashed_at.is_(None))
         )
         
         query = UserDeviceRepository._apply_filters(query, filters)
@@ -347,6 +348,7 @@ class UserDeviceRepository:
         """
         result = await db.execute(
             select(UserDevice)
+            .where(UserDevice.trashed_at.is_(None))
             .offset(skip)
             .limit(limit)
         )
@@ -372,6 +374,7 @@ class UserDeviceRepository:
                 joinedload(UserDevice.color),
                 joinedload(UserDevice.device_storage)
             )
+            .where(UserDevice.trashed_at.is_(None))
             .offset(skip)
             .limit(limit)
         )
@@ -394,6 +397,7 @@ class UserDeviceRepository:
             select(UserDevice)
             .where(UserDevice.product_code == product_code)
             .where(UserDevice.user_id == user_id)
+            .where(UserDevice.trashed_at.is_(None))
         )
         return result.scalars().first()
 
@@ -441,12 +445,14 @@ class UserDeviceRepository:
             UserDevice.device_info_id == device_info_id,
             UserDevice.color_id == color_id,
             UserDevice.device_storage_id == device_storage_id,
+            UserDevice.warranty == formatted_warranty,
+            UserDevice.device_condition == device_condition,
+            UserDevice.device_type == device_type,
+            UserDevice.battery_condition == formatted_battery_condition,
             UserDevice.price == price,
             UserDevice.wholesale_price == wholesale_price,
-            UserDevice.device_type == device_type,
-            UserDevice.device_condition == device_condition,
-            UserDevice.battery_condition == formatted_battery_condition,
-            UserDevice.warranty == formatted_warranty
+            UserDevice.inventory == inventory,
+            UserDevice.trashed_at.is_(None)
         )
 
         if exclude_id:
@@ -468,7 +474,7 @@ class UserDeviceRepository:
         Returns:
             Số lượng thiết bị
         """
-        query = select(func.count(UserDevice.id)).where(UserDevice.user_id == user_id)
+        query = select(func.count(UserDevice.id)).where(UserDevice.user_id == user_id, UserDevice.trashed_at.is_(None))
         query = UserDeviceRepository._apply_filters(query, filters)
         result = await db.execute(query)
         return result.scalar_one()
@@ -478,7 +484,7 @@ class UserDeviceRepository:
         """
         Lấy danh sách product_code từ danh sách ID thiết bị.
         """
-        query = select(UserDevice.product_code).where(UserDevice.id.in_(user_device_ids), UserDevice.user_id == user_id)
+        query = select(UserDevice.product_code).where(UserDevice.id.in_(user_device_ids), UserDevice.user_id == user_id, UserDevice.trashed_at.is_(None))
         result = await db.execute(query)
         return result.scalars().all()
 
@@ -487,7 +493,7 @@ class UserDeviceRepository:
         """
         Xóa nhiều thiết bị người dùng dựa trên danh sách ID.
         """
-        query = select(UserDevice).where(UserDevice.id.in_(user_device_ids), UserDevice.user_id == user_id)
+        query = select(UserDevice).where(UserDevice.id.in_(user_device_ids), UserDevice.user_id == user_id, UserDevice.trashed_at.is_(None))
         result = await db.execute(query)
         devices_to_delete = result.scalars().all()
         count = len(devices_to_delete)
@@ -529,3 +535,32 @@ class UserDeviceRepository:
         result = await db.execute(stmt)
         await db.commit()
         return result.rowcount
+
+    @staticmethod
+    async def get_deleted_today_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> List[UserDevice]:
+        """
+        Lấy danh sách thiết bị đã bị xóa mềm trong ngày hôm nay của một user.
+        
+        Args:
+            db: Database session
+            user_id: ID của người dùng
+            
+        Returns:
+            Danh sách các thiết bị đã xóa trong ngày
+        """
+        today = date.today()
+        
+        query = select(UserDevice).options(
+            joinedload(UserDevice.device_info),
+            joinedload(UserDevice.color),
+            joinedload(UserDevice.device_storage)
+        ).where(
+            and_(
+                UserDevice.user_id == user_id,
+                UserDevice.trashed_at.isnot(None),  # Đã bị xóa mềm
+                func.date(UserDevice.trashed_at) == today  # Xóa trong ngày hôm nay
+            )
+        )
+        
+        result = await db.execute(query)
+        return result.scalars().all()

@@ -3,6 +3,7 @@ from sqlalchemy import select, func, exists, and_, or_
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import uuid
+from datetime import date
 
 from app.models.service import Service
 from app.models.brand import Brand
@@ -18,7 +19,7 @@ class ServiceRepository:
 
     @staticmethod
     async def get_by_id(db: AsyncSession, service_id: uuid.UUID) -> Optional[Service]:
-        query = select(Service).where(Service.id == service_id)
+        query = select(Service).where(Service.id == service_id, Service.trashed_at.is_(None))
         result = await db.execute(query)
         return result.scalars().first()
 
@@ -26,7 +27,8 @@ class ServiceRepository:
     async def get_by_name(db: AsyncSession, name: str, user_id: uuid.UUID) -> Optional[Service]:
         query = select(Service).where(
             func.lower(func.trim(Service.name)) == name.lower().strip(), 
-            Service.user_id == user_id
+            Service.user_id == user_id,
+            Service.trashed_at.is_(None)
         )
         result = await db.execute(query)
         return result.scalars().first()
@@ -59,7 +61,7 @@ class ServiceRepository:
 
     @staticmethod
     async def count_all(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
-        query = select(func.count()).select_from(Service)
+        query = select(func.count()).select_from(Service).where(Service.trashed_at.is_(None))
         if user_id:
             query = query.where(Service.user_id == user_id)
         if search:
@@ -71,7 +73,8 @@ class ServiceRepository:
                         select(1).where(
                             and_(
                                 Brand.service_id == Service.id,
-                                Brand.device_type.ilike(search_term)
+                                Brand.device_type.ilike(search_term),
+                                Brand.trashed_at.is_(None)
                             )
                         )
                     )
@@ -85,16 +88,8 @@ class ServiceRepository:
         """
         Get all services with their product count using an efficient query.
         """
-        product_count_subquery = (
-            select(Brand.service_id, func.count(Brand.id).label("product_count"))
-            .group_by(Brand.service_id)
-            .subquery()
-        )
-
-        query = (
-            select(Service, func.coalesce(product_count_subquery.c.product_count, 0))
-            .outerjoin(product_count_subquery, Service.id == product_count_subquery.c.service_id)
-        )
+        # First, get the services
+        query = select(Service).where(Service.trashed_at.is_(None))
 
         if user_id:
             query = query.where(Service.user_id == user_id)
@@ -107,7 +102,8 @@ class ServiceRepository:
                         select(1).where(
                             and_(
                                 Brand.service_id == Service.id,
-                                Brand.device_type.ilike(search_term)
+                                Brand.device_type.ilike(search_term),
+                                Brand.trashed_at.is_(None)
                             )
                         )
                     )
@@ -117,12 +113,33 @@ class ServiceRepository:
         query = query.order_by(Service.created_at.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
+        services = result.scalars().all()
         
-        services_with_count = result.all()
+        # Add product_count attribute to each service
+        for service in services:
+            count_query = select(func.count(Brand.id)).where(
+                and_(
+                    Brand.service_id == service.id,
+                    Brand.trashed_at.is_(None)
+                )
+            )
+            count_result = await db.execute(count_query)
+            service.product_count = count_result.scalar_one()
         
-        services = []
-        for service, count in services_with_count:
-            service.product_count = count
-            services.append(service)
-            
         return services
+
+    @staticmethod
+    async def get_deleted_today_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> List[Service]:
+        """
+        Lấy danh sách các services đã bị xóa mềm trong ngày hôm nay của user.
+        """
+        today = date.today()
+        query = select(Service).where(
+            and_(
+                Service.user_id == user_id,
+                Service.trashed_at.isnot(None),
+                func.date(Service.trashed_at) == today
+            )
+        )
+        result = await db.execute(query)
+        return result.scalars().all()

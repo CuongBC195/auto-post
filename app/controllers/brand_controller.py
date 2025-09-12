@@ -166,6 +166,60 @@ async def delete_brand(
 ):
     try:
         result = await BrandService.delete_brand(db, brand_id, background_tasks, current_user)
-        return ResponseModel.success(data=result, message="Xóa thương hiệu thành công")
+        return ResponseModel.success(data=result, message="Xóa mềm thương hiệu thành công")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+@router.get("/deleted-today", response_model=ResponseModel[List[BrandRead]])
+async def get_deleted_brands_today(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách các brands đã bị xóa mềm trong ngày hôm nay.
+    """
+    try:
+        brands = await BrandService.get_deleted_brands_today(db, current_user.id)
+        return ResponseModel.success(
+            data=brands,
+            message="Lấy danh sách brands đã xóa trong ngày thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+@router.post("/restore-all-today", response_model=ResponseModel[bool])
+async def restore_all_deleted_brands_today(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Khôi phục tất cả các brands đã bị xóa mềm trong ngày hôm nay.
+    """
+    try:
+        result = await BrandService.restore_all_deleted_brands_today(db, current_user.id, background_tasks, current_user)
+        return ResponseModel.success(
+            data=result,
+            message="Khôi phục tất cả brands đã xóa trong ngày thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+@router.post("/{brand_id}/restore", response_model=ResponseModel[bool])
+async def restore_brand(
+    brand_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        result = await BrandService.restore_brand(db, brand_id, background_tasks, current_user)
+        return ResponseModel.success(data=result, message="Khôi phục thương hiệu thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

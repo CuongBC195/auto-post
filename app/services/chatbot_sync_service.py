@@ -26,8 +26,8 @@ class ChatbotSyncService:
         """
         try:
             if action in ["create", "update"]:
-                # Lấy thông tin component
-                component = await ProductComponentRepository.get_by_id(db, component_id)
+                # Lấy thông tin component kèm kiểm tra quyền sở hữu theo user
+                component = await ProductComponentRepository.get_by_id_for_user(db, component_id, user.id)
                 if not component:
                     return False
                 

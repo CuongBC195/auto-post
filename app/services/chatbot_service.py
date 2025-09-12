@@ -200,6 +200,57 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi xóa tất cả sản phẩm khỏi chatbot: {e}")
 
     @staticmethod
+    async def add_all_products(user_devices: list, current_user: User):
+        """
+        Thêm tất cả sản phẩm vào Elasticsearch thông qua Chatbot API.
+        Sử dụng cho việc restore tất cả thiết bị đã xóa.
+        """
+        if not user_devices:
+            return
+
+        async with async_session() as db:
+            customer_id = str(current_user.id)
+            
+            for user_device in user_devices:
+                try:
+                    url = f"{CHATBOT_API_BASE_URL}/insert-product-row/{customer_id}"
+                    product_data = await get_product_data(db, user_device)
+
+                    async with httpx.AsyncClient() as client:
+                        response = await client.post(url, json=product_data)
+                        response.raise_for_status()
+                        logger.info(f"Thêm sản phẩm {user_device.product_code} vào chatbot thành công.")
+                except httpx.HTTPStatusError as e:
+                    logger.error(f"Lỗi khi thêm sản phẩm {user_device.product_code} vào chatbot: {e.response.text}")
+                except Exception as e:
+                    logger.error(f"Lỗi không xác định khi thêm sản phẩm {user_device.product_code} vào chatbot: {e}")
+
+    @staticmethod
+    async def add_all_services(brands: list, current_user: User):
+        """
+        Thêm tất cả dịch vụ vào Elasticsearch thông qua Chatbot API.
+        Sử dụng cho việc restore tất cả brands đã xóa.
+        """
+        if not brands:
+            return
+
+        async with async_session() as db:
+            customer_id = str(current_user.id)
+            
+            for brand in brands:
+                try:
+                    url = f"{CHATBOT_API_BASE_URL}/insert-service-row/{customer_id}"
+                    service_data = await get_service_data(brand)
+
+                    async with httpx.AsyncClient() as client:
+                        response = await client.post(url, json=service_data)
+                        response.raise_for_status()
+                        logger.info(f"Thêm dịch vụ {brand.service_code} vào chatbot thành công.")
+                except httpx.HTTPStatusError as e:
+                    logger.error(f"Lỗi khi thêm dịch vụ {brand.service_code} vào chatbot: {e.response.text}")
+                except Exception as e:
+                    logger.error(f"Lỗi không xác định khi thêm dịch vụ {brand.service_code} vào chatbot: {e}")
+
     @staticmethod
     async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None):
         """
@@ -418,7 +469,8 @@ class ChatbotService:
         """
         async with async_session() as db:
             from app.repositories.product_component_repository import ProductComponentRepository
-            product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+            # User-scoped fetch to ensure ownership
+            product_component = await ProductComponentRepository.get_by_id_for_user(db, product_component_id, current_user.id)
             if not product_component:
                 logger.error(f"Không tìm thấy ProductComponent với ID: {product_component_id} trong background task.")
                 return

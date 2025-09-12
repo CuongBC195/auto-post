@@ -10,6 +10,7 @@ from app.models.product_component import ProductComponent
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate
 from app.dto.product_component_dto import ProductComponentRead
 from app.exceptions.api_exceptions import NotFoundException
+from datetime import date
 
 
 class ProductComponentRepository:
@@ -122,7 +123,22 @@ class ProductComponentRepository:
         """
         result = await db.execute(
             select(ProductComponent)
-            .where(ProductComponent.id == product_component_id)
+            .where(ProductComponent.id == product_component_id, ProductComponent.trashed_at.is_(None))
+        )
+        return result.scalars().first()
+
+    @staticmethod
+    async def get_by_id_for_user(db: AsyncSession, product_component_id: uuid.UUID, user_id: uuid.UUID) -> Optional[ProductComponent]:
+        """
+        Lấy thông tin thành phần sản phẩm bằng ID, giới hạn theo user_id.
+        """
+        result = await db.execute(
+            select(ProductComponent)
+            .where(
+                ProductComponent.id == product_component_id,
+                ProductComponent.user_id == user_id,
+                ProductComponent.trashed_at.is_(None)
+            )
         )
         return result.scalars().first()
 
@@ -140,7 +156,7 @@ class ProductComponentRepository:
         """
         result = await db.execute(
             select(ProductComponent)
-            .where(ProductComponent.product_code == product_code)
+            .where(ProductComponent.product_code == product_code, ProductComponent.trashed_at.is_(None))
         )
         return result.scalars().first()
 
@@ -151,7 +167,8 @@ class ProductComponentRepository:
             select(ProductComponent)
             .where(
                 (ProductComponent.product_code == product_code) &
-                (ProductComponent.user_id == user_id)
+                (ProductComponent.user_id == user_id) &
+                (ProductComponent.trashed_at.is_(None))
             )
         )
         return result.scalars().first()
@@ -175,7 +192,8 @@ class ProductComponentRepository:
         # Kiểm tra trùng lặp theo tên, thương hiệu, danh mục (chỉ trong cùng user_id)
         query = select(ProductComponent).where(
             (ProductComponent.user_id == user_id) &
-            (ProductComponent.product_name == product_name)
+            (ProductComponent.product_name == product_name) &
+            (ProductComponent.trashed_at.is_(None))
         )
         if trademark:
             query = query.where(ProductComponent.trademark == trademark)
@@ -292,7 +310,7 @@ class ProductComponentRepository:
             Tuple (danh sách ProductComponent, tổng số bản ghi)
         """
         # Query để đếm tổng số bản ghi
-        count_query = select(func.count(ProductComponent.id))
+        count_query = select(func.count(ProductComponent.id)).where(ProductComponent.trashed_at.is_(None))
         if user_id:
             count_query = count_query.where(ProductComponent.user_id == user_id)
 
@@ -305,7 +323,7 @@ class ProductComponentRepository:
             count_query = count_query.where(search_filter)
 
         # Query để lấy dữ liệu
-        query = select(ProductComponent)
+        query = select(ProductComponent).where(ProductComponent.trashed_at.is_(None))
 
         # Lọc theo user_id nếu được cung cấp
         if user_id:
@@ -393,12 +411,30 @@ class ProductComponentRepository:
         return data, total
 
     @staticmethod
+    async def get_deleted_today_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> List[ProductComponent]:
+        """
+        Lấy danh sách các ProductComponent đã bị xóa mềm trong ngày hôm nay của user.
+        """
+        today = date.today()
+        result = await db.execute(
+            select(ProductComponent)
+            .where(
+                ProductComponent.user_id == user_id,
+                ProductComponent.trashed_at.isnot(None),
+                func.date(ProductComponent.trashed_at) == today,
+            )
+            .order_by(ProductComponent.trashed_at.desc())
+        )
+        return result.scalars().all()
+
+    @staticmethod
     async def get_distinct_categories(db: AsyncSession, user_id: uuid.UUID) -> List[str]:
         """Lấy danh sách danh mục không trùng lặp của người dùng."""
         query = select(ProductComponent.category).where(
             ProductComponent.user_id == user_id,
             ProductComponent.category.isnot(None),
-            ProductComponent.category != ''
+            ProductComponent.category != '',
+            ProductComponent.trashed_at.is_(None)
         ).distinct()
 
         result = await db.execute(query)
@@ -411,7 +447,8 @@ class ProductComponentRepository:
         query = select(ProductComponent.trademark).where(
             ProductComponent.user_id == user_id,
             ProductComponent.trademark.isnot(None),
-            ProductComponent.trademark != ''
+            ProductComponent.trademark != '',
+            ProductComponent.trashed_at.is_(None)
         ).distinct()
 
         result = await db.execute(query)
@@ -424,7 +461,8 @@ class ProductComponentRepository:
         query = select(ProductComponent.properties).where(
             ProductComponent.user_id == user_id,
             ProductComponent.properties.isnot(None),
-            ProductComponent.properties != ''
+            ProductComponent.properties != '',
+            ProductComponent.trashed_at.is_(None)
         ).distinct()
 
         result = await db.execute(query)

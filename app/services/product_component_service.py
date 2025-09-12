@@ -8,6 +8,7 @@ from app.dto.product_component_dto import ProductComponentCreate, ProductCompone
 from app.repositories.product_component_repository import ProductComponentRepository
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
 from app.services.chatbot_sync_service import ChatbotSyncService
+from app.utils.soft_delete import SoftDeleteMixin
 
 
 class ProductComponentService:
@@ -22,10 +23,7 @@ class ProductComponentService:
         if not data.product_code:
             data.product_code = await ProductComponentService.generate_product_code(db, data.user_id)
         
-        # Kiểm tra xem mã sản phẩm đã tồn tại cho user này chưa
-        existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, data.product_code, data.user_id)
-        if existing_product:
-            raise BadRequestException(f"Mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này")
+        # Cho phép trùng product_code theo user, bỏ kiểm tra trùng lặp
         
         # Tạo thành phần sản phẩm mới
         new_product_component = await ProductComponentRepository.create(db, data)
@@ -44,9 +42,9 @@ class ProductComponentService:
         return new_component
     
     @staticmethod
-    async def get_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> ProductComponentRead:
-        """Lấy thông tin thành phần sản phẩm theo ID."""
-        product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+    async def get_product_component(db: AsyncSession, product_component_id: uuid.UUID, user_id: uuid.UUID) -> ProductComponentRead:
+        """Lấy thông tin thành phần sản phẩm theo ID, bắt buộc kèm user_id để kiểm tra sở hữu."""
+        product_component = await ProductComponentRepository.get_by_id_for_user(db, product_component_id, user_id)
         if not product_component:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
         # Properties are already stored as JSON string, no need to modify
@@ -69,18 +67,14 @@ class ProductComponentService:
         return ProductComponentRead(**product_component.__dict__)
     
     @staticmethod
-    async def update_product_component(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> ProductComponentRead:
+    async def update_product_component(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate, user_id: uuid.UUID) -> ProductComponentRead:
         """Cập nhật thông tin thành phần sản phẩm."""
         # Kiểm tra xem thành phần sản phẩm có tồn tại không
-        db_product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        db_product_component = await ProductComponentRepository.get_by_id_for_user(db, product_component_id, user_id)
         if not db_product_component:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
         
-        # Nếu cập nhật mã sản phẩm, kiểm tra xem mã mới đã tồn tại cho user này chưa
-        if data.product_code is not None and data.product_code != db_product_component.product_code:
-            existing_product = await ProductComponentRepository.get_by_product_code_and_user_id(db, data.product_code, db_product_component.user_id)
-            if existing_product:
-                raise BadRequestException(f"Mã sản phẩm '{data.product_code}' đã tồn tại cho người dùng này")
+        # Cho phép trùng product_code theo user khi cập nhật, bỏ kiểm tra trùng lặp
         
         # Cập nhật thành phần sản phẩm
         updated_product_component = await ProductComponentRepository.update(db, product_component_id, data)
@@ -95,7 +89,7 @@ class ProductComponentService:
     async def update_product_component_with_sync(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate, user) -> ProductComponentRead:
         """Cập nhật thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
         # Cập nhật linh kiện
-        updated_component = await ProductComponentService.update_product_component(db, product_component_id, data)
+        updated_component = await ProductComponentService.update_product_component(db, product_component_id, data, user_id=user.id)
         
         # Không cần đồng bộ ở đây vì controller đã có background task
         return updated_component
@@ -125,43 +119,92 @@ class ProductComponentService:
         }
     
     @staticmethod
-    async def delete_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> bool:
-        """Xóa thành phần sản phẩm."""
+    async def delete_product_component(db: AsyncSession, product_component_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """Xóa mềm thành phần sản phẩm."""
         # Kiểm tra xem thành phần sản phẩm có tồn tại không
-        product_component = await ProductComponentRepository.get_by_id(db, product_component_id)
+        product_component = await ProductComponentRepository.get_by_id_for_user(db, product_component_id, user_id)
         if not product_component:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
         
-        # Xóa thành phần sản phẩm
-        return await ProductComponentRepository.delete(db, product_component_id)
+        # Thực hiện soft delete thay vì hard delete
+        return await SoftDeleteMixin.soft_delete(db, ProductComponent, product_component_id, days_to_purge=1)
     
     @staticmethod
     async def delete_product_component_with_sync(db: AsyncSession, product_component_id: uuid.UUID, user) -> bool:
         """Xóa thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
         # Lấy thông tin linh kiện trước khi xóa để đồng bộ
-        component = await ProductComponentService.get_product_component(db, product_component_id)
+        component = await ProductComponentService.get_product_component(db, product_component_id, user_id=user.id)
         if not component:
             raise NotFoundException("Không tìm thấy thành phần sản phẩm")
         
-        # Xóa linh kiện
-        success = await ProductComponentService.delete_product_component(db, product_component_id)
+        # Xóa mềm linh kiện
+        success = await ProductComponentService.delete_product_component(db, product_component_id, user_id=user.id)
         
         # Không cần đồng bộ ở đây vì controller đã có background task
         return success
     
     @staticmethod
+    async def restore_product_component(db: AsyncSession, product_component_id: uuid.UUID) -> bool:
+        """Khôi phục thành phần sản phẩm đã bị xóa mềm."""
+        restored = await SoftDeleteMixin.restore(db, ProductComponent, product_component_id)
+        if not restored:
+            raise NotFoundException("Không thể khôi phục thành phần sản phẩm")
+        return restored
+    
+    @staticmethod
     async def bulk_delete_product_components_with_sync(db: AsyncSession, product_component_ids: list[uuid.UUID], user) -> int:
-        """Xóa hàng loạt thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
-        # Xóa hàng loạt linh kiện
-        deleted_count = await ProductComponentRepository.bulk_delete(db, product_component_ids)
+        """Xóa mềm hàng loạt thành phần sản phẩm (đồng bộ với ChatbotCustom được xử lý ở controller)."""
+        # Thực hiện soft delete cho từng linh kiện
+        deleted_count = 0
+        for component_id in product_component_ids:
+            success = await SoftDeleteMixin.soft_delete(db, ProductComponent, component_id, days_to_purge=1)
+            if success:
+                deleted_count += 1
         
         # Không cần đồng bộ ở đây vì controller đã có background task
         return deleted_count
+    
+    @staticmethod
+    async def get_deleted_today(db: AsyncSession, user_id: uuid.UUID) -> List[ProductComponentRead]:
+        """Lấy danh sách thành phần sản phẩm đã xóa trong ngày hôm nay cho user."""
+        from app.repositories.product_component_repository import ProductComponentRepository
+        deleted_components = await ProductComponentRepository.get_deleted_today_by_user_id(db, user_id)
+        return [ProductComponentRead(**pc.__dict__) for pc in deleted_components]
+
+    @staticmethod
+    async def restore_all_deleted_today(db: AsyncSession, user_id: uuid.UUID) -> dict:
+        """Khôi phục tất cả thành phần sản phẩm đã xóa trong ngày hôm nay cho user."""
+        from app.repositories.product_component_repository import ProductComponentRepository
+        deleted_components = await ProductComponentRepository.get_deleted_today_by_user_id(db, user_id)
+        restored = 0
+        restored_ids: list[uuid.UUID] = []
+        for pc in deleted_components:
+            ok = await SoftDeleteMixin.restore(db, ProductComponent, pc.id)
+            if ok:
+                restored += 1
+                restored_ids.append(pc.id)
+        return {"restored_count": restored, "restored_ids": restored_ids, "message": f"Đã khôi phục {restored} linh kiện"}
 
     @staticmethod
     async def delete_all_product_components(db: AsyncSession, user_id: uuid.UUID) -> int:
-        """Xóa tất cả thành phần sản phẩm của một người dùng."""
-        deleted_count = await ProductComponentRepository.delete_all_by_user_id(db, user_id)
+        """Xóa mềm tất cả thành phần sản phẩm của một người dùng."""
+        # Lấy tất cả product components của user trước khi xóa
+        from sqlalchemy import select
+        result = await db.execute(
+            select(ProductComponent.id).where(
+                ProductComponent.user_id == user_id,
+                ProductComponent.trashed_at.is_(None)  # Chỉ lấy những cái chưa bị xóa
+            )
+        )
+        component_ids = [row[0] for row in result.fetchall()]
+        
+        # Thực hiện soft delete cho từng component
+        deleted_count = 0
+        for component_id in component_ids:
+            success = await SoftDeleteMixin.soft_delete(db, ProductComponent, component_id, days_to_purge=1)
+            if success:
+                deleted_count += 1
+        
         return deleted_count
     
     @staticmethod

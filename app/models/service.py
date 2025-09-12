@@ -19,6 +19,8 @@ class Service(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)
+    trashed_at = Column(DateTime(timezone=True), nullable=True)  # Thời gian xóa mềm
+    purge_after = Column(DateTime(timezone=True), nullable=True)  # Thời gian xóa vĩnh viễn (1 ngày sau trashed_at)
 
     # Relationships
     user = relationship("User", backref="services")

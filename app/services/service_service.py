@@ -3,8 +3,9 @@ from typing import Optional, List
 import uuid
 
 from app.models.service import Service
-from app.dto.service_dto import ServiceCreate, ServiceUpdate
+from app.dto.service_dto import ServiceCreate, ServiceUpdate, ServiceRead
 from app.repositories.service_repository import ServiceRepository
+from app.utils.soft_delete import SoftDeleteMixin
 
 class ServiceService:
     @staticmethod
@@ -44,10 +45,111 @@ class ServiceService:
 
     @staticmethod
     async def delete_service(db: AsyncSession, service_id: uuid.UUID) -> bool:
-        deleted = await ServiceRepository.delete(db, service_id)
-        if not deleted:
+        from app.models.brand import Brand
+        from app.repositories.brand_repository import BrandRepository
+        
+        # Lấy thông tin service trước khi xóa để kiểm tra user_id
+        service = await ServiceRepository.get_by_id(db, service_id)
+        if not service:
             raise Exception("Không tìm thấy dịch vụ để xóa")
+        
+        # Lấy tất cả brands liên kết với service này
+        brands = await BrandRepository.get_all(db, service_id=service_id, limit=10000, user_id=service.user_id)
+        
+        # Xóa mềm tất cả brands liên kết trước
+        for brand in brands:
+            await SoftDeleteMixin.soft_delete(db, Brand, brand.id, days_to_purge=1)
+        
+        # Sau đó xóa mềm service
+        deleted = await SoftDeleteMixin.soft_delete(db, Service, service_id, days_to_purge=1)
+        if not deleted:
+            raise Exception("Không thể xóa dịch vụ")
+        
         return deleted
+    
+    @staticmethod
+    async def restore_service(db: AsyncSession, service_id: uuid.UUID) -> bool:
+        """
+        Khôi phục dịch vụ đã bị xóa mềm.
+        """
+        restored = await SoftDeleteMixin.restore(db, Service, service_id)
+        if not restored:
+            raise Exception("Không thể khôi phục dịch vụ")
+        return restored
+
+    @staticmethod
+    async def get_deleted_services_today(db: AsyncSession, user_id: uuid.UUID) -> List[dict]:
+        """
+        Lấy danh sách các services đã bị xóa mềm trong ngày hôm nay kèm theo các brand liên kết.
+        """
+        from app.repositories.brand_repository import BrandRepository
+        
+        services = await ServiceRepository.get_deleted_today_by_user_id(db, user_id)
+        result = []
+        # Lấy danh sách brands đã xóa một lần để tối ưu
+        deleted_brands = await BrandRepository.get_deleted_today_by_user_id(db, user_id)
+        
+        for service in services:
+            # Lọc brands thuộc service này
+            service_brands = [brand for brand in deleted_brands if brand.service_id == service.id]
+            
+            result.append({
+                "id": str(service.id),
+                "name": service.name,
+                "description": getattr(service, 'description', None),
+                "conditions": (getattr(service, 'conditions', None) or []),
+                "applied_conditions": (getattr(service, 'applied_conditions', None) or []),
+                "user_id": str(getattr(service, 'user_id', user_id)),
+                "created_at": service.created_at,
+                "trashed_at": service.trashed_at,
+                "brands": [
+                    {
+                        "id": str(brand.id),
+                        "name": brand.name,
+                        "service_code": brand.service_code,
+                        "price": brand.price,
+                        "device_brand": {"name": brand.device_brand.name} if brand.device_brand else None
+                    }
+                    for brand in service_brands
+                ]
+            })
+        
+        return result
+
+    @staticmethod
+    async def restore_all_deleted_services_today(db: AsyncSession, user_id: uuid.UUID) -> dict:
+        """
+        Khôi phục tất cả các services đã bị xóa mềm trong ngày hôm nay.
+        """
+        from app.models.brand import Brand
+        
+        # Lấy danh sách services đã xóa trong ngày
+        deleted_services = await ServiceRepository.get_deleted_today_by_user_id(db, user_id)
+        
+        if not deleted_services:
+            return {"restored_count": 0, "message": "Không có dịch vụ nào để khôi phục"}
+        
+        # Khôi phục từng service và các brands liên kết
+        restored_count = 0
+        for service in deleted_services:
+            # Khôi phục service
+            service_restored = await SoftDeleteMixin.restore(db, Service, service.id)
+            if service_restored:
+                restored_count += 1
+                
+                # Khôi phục tất cả brands liên kết với service này
+                from app.repositories.brand_repository import BrandRepository
+                deleted_brands = await BrandRepository.get_deleted_today_by_user_id(db, user_id)
+                
+                # Lọc brands thuộc service này
+                service_brands = [b for b in deleted_brands if b.service_id == service.id]
+                for brand in service_brands:
+                    await SoftDeleteMixin.restore(db, Brand, brand.id)
+        
+        return {
+            "restored_count": restored_count,
+            "message": f"Đã khôi phục {restored_count} dịch vụ thành công"
+        }
 
     @staticmethod
     async def get_all_services(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
@@ -60,7 +162,7 @@ class ServiceService:
     @staticmethod
     async def bulk_delete_services(db: AsyncSession, service_ids: List[uuid.UUID]) -> dict:
         """
-        Bulk delete multiple services
+        Bulk soft delete multiple services
         Returns a dict with success count and any errors
         """
         results = {
@@ -71,7 +173,8 @@ class ServiceService:
         
         for service_id in service_ids:
             try:
-                deleted = await ServiceRepository.delete(db, service_id)
+                # Thực hiện soft delete thay vì hard delete
+                deleted = await SoftDeleteMixin.soft_delete(db, Service, service_id, days_to_purge=1)
                 if deleted:
                     results["success_count"] += 1
                 else:

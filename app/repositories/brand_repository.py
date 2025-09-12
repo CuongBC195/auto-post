@@ -1,9 +1,10 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, asc, desc, func, Integer, or_, and_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, joinedload
 from typing import Optional, List
 import uuid
 import re
+from datetime import date
 
 from app.models.brand import Brand
 from app.dto.brand_dto import BrandCreate, BrandUpdate
@@ -33,7 +34,7 @@ class BrandRepository:
 
     @staticmethod
     async def get_last_service_code(db: AsyncSession) -> Optional[str]:
-        query = select(Brand.service_code).order_by(Brand.created_at.desc()).limit(1)
+        query = select(Brand.service_code).where(Brand.trashed_at.is_(None)).order_by(Brand.created_at.desc()).limit(1)
         result = await db.execute(query)
         return result.scalars().first()
     
@@ -42,7 +43,7 @@ class BrandRepository:
         query = (
             select(Brand)
             .join(Service, Brand.service_id == Service.id)
-            .where(func.lower(Brand.service_code) == func.lower(service_code))
+            .where(func.lower(Brand.service_code) == func.lower(service_code), Brand.trashed_at.is_(None))
         )
         if user_id:
             query = query.where(Service.user_id == user_id)
@@ -56,7 +57,7 @@ class BrandRepository:
         """
         # Get the highest existing service code number
         query = select(Brand.service_code)\
-            .where(Brand.service_code.like("DV%"))\
+            .where(Brand.service_code.like("DV%"), Brand.trashed_at.is_(None))\
             .order_by(Brand.created_at.desc())
         
         result = await db.execute(query)
@@ -118,7 +119,7 @@ class BrandRepository:
 
     @staticmethod
     async def get_by_id(db: AsyncSession, brand_id: uuid.UUID) -> Optional[Brand]:
-        query = select(Brand).where(Brand.id == brand_id)
+        query = select(Brand).where(Brand.id == brand_id, Brand.trashed_at.is_(None))
         result = await db.execute(query)
         return result.scalars().first()
     
@@ -127,7 +128,7 @@ class BrandRepository:
         query = select(Brand).options(
             selectinload(Brand.service),
             selectinload(Brand.device_brand)
-        ).where(Brand.id == brand_id)
+        ).where(Brand.id == brand_id, Brand.trashed_at.is_(None))
         result = await db.execute(query)
         return result.scalars().first()
 
@@ -187,11 +188,11 @@ class BrandRepository:
         return True
 
     @staticmethod
-    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[Brand]:
+    async def get_all(db: AsyncSession, skip: int = 0, limit: int = 1000, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[Brand]:
         query = select(Brand).options(
             selectinload(Brand.service),
             selectinload(Brand.device_brand)
-        ).join(Service, Brand.service_id == Service.id)
+        ).join(Service, Brand.service_id == Service.id).where(Brand.trashed_at.is_(None))
 
         if user_id:
             query = query.where(Service.user_id == user_id)
@@ -228,7 +229,7 @@ class BrandRepository:
     @staticmethod
     async def count_all(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, user_id: Optional[uuid.UUID] = None) -> int:
         from sqlalchemy import func
-        query = select(func.count()).select_from(Brand).join(Service, Brand.service_id == Service.id)
+        query = select(func.count()).select_from(Brand).join(Service, Brand.service_id == Service.id).where(Brand.trashed_at.is_(None))
 
         if user_id:
             query = query.where(Service.user_id == user_id)
@@ -263,7 +264,7 @@ class BrandRepository:
                     order_by=Brand.created_at.desc()
                 ).label('row_num')
             )
-            .where(Brand.service_id == service_id)
+            .where(Brand.service_id == service_id, Brand.trashed_at.is_(None))
             .subquery()
         )
 
@@ -272,4 +273,23 @@ class BrandRepository:
         result = await db.execute(query)
         
         # Chuyển kết quả thành danh sách các dictionary
-        return [{"name": row.name, "warranty": row.warranty} for row in result.all()]
+        return [{"name": row[0], "warranty": row[1]} for row in result.fetchall()]
+
+    @staticmethod
+    async def get_deleted_today_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> List[Brand]:
+        """
+        Lấy danh sách các brands đã bị xóa mềm trong ngày hôm nay của user.
+        """
+        today = date.today()
+        query = select(Brand).options(
+            joinedload(Brand.service),
+            joinedload(Brand.device_brand)
+        ).join(Service, Brand.service_id == Service.id).where(
+            and_(
+                Service.user_id == user_id,
+                Brand.trashed_at.isnot(None),
+                func.date(Brand.trashed_at) == today
+            )
+        )
+        result = await db.execute(query)
+        return result.scalars().all()

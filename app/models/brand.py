@@ -21,6 +21,8 @@ class Brand(Base):
     device_brand_id = Column(UUID(as_uuid=True), ForeignKey("device_brands.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=get_vn_now)
     updated_at = Column(DateTime(timezone=True), default=get_vn_now, onupdate=get_vn_now)
+    trashed_at = Column(DateTime(timezone=True), nullable=True)  # Thời gian xóa mềm
+    purge_after = Column(DateTime(timezone=True), nullable=True)  # Thời gian xóa vĩnh viễn (1 ngày sau trashed_at)
     price = Column(String, nullable=True)  # Giá bán lẻ của máy
     wholesale_price = Column(String, nullable=True)  # Giá bán buôn của máy
     device_type = Column(String, nullable=True)  # Tên loại máy
