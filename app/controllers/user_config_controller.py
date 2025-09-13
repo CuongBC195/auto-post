@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
@@ -10,11 +10,55 @@ router = APIRouter()
 
 # URL của ChatbotMobileStore API
 CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
+CHATBOT_CUSTOM_API_BASE_URL = os.getenv("CHATBOT_CUSTOM_API_BASE_URL", "http://localhost:8002")
+
+async def call_chatbot_custom_api(
+    endpoint: str, 
+    method: str = "GET", 
+    data: Dict[str, Any] = None,
+    file: UploadFile = None,
+    user_id: str = None
+) -> Dict[str, Any]:
+    """
+    Gọi API từ ChatbotCustom
+    """
+    try:
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_CUSTOM_API_BASE_URL}{endpoint}"
+            headers = {"Content-Type": "application/json"}
+            
+            if method == "GET":
+                response = await client.get(url, headers=headers)
+            elif method == "PUT":
+                response = await client.put(url, json=data, headers=headers)
+            elif method == "DELETE":
+                response = await client.delete(url, headers=headers)
+            elif method == "POST":
+                if file:
+                    # Upload file
+                    files = {"file": (file.filename, file.file, file.content_type)}
+                    response = await client.post(url, files=files)
+                else:
+                    # Upload text
+                    response = await client.post(url, json=data, headers=headers)
+            else:
+                raise HTTPException(status_code=400, detail="Method không được hỗ trợ")
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                raise HTTPException(status_code=response.status_code, detail=f"Lỗi từ ChatbotCustom: {response.text}")
+                
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi gọi ChatbotCustom API: {str(e)}")
 
 async def call_chatbot_api(
     endpoint: str, 
     method: str = "GET", 
     data: Dict[str, Any] = None,
+    file: UploadFile = None,
     user_id: str = None
 ) -> Dict[str, Any]:
     """
@@ -31,6 +75,14 @@ async def call_chatbot_api(
                 response = await client.put(url, json=data, headers=headers)
             elif method == "DELETE":
                 response = await client.delete(url, headers=headers)
+            elif method == "POST":
+                if file:
+                    # Upload file
+                    files = {"file": (file.filename, file.file, file.content_type)}
+                    response = await client.post(url, files=files)
+                else:
+                    # Upload text
+                    response = await client.post(url, json=data, headers=headers)
             else:
                 raise HTTPException(status_code=400, detail="Method không được hỗ trợ")
             
@@ -323,4 +375,196 @@ async def get_all_config(
             "accessory_feature_enabled": accessory_config.get("enabled")
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) 
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/chatbot-js-agent/create")
+async def create_chatbot_js_agent(
+    chatbot_callout: str,
+    chatbot_message_default: str,
+    chatbot_icon_url: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Tạo chatbot JS cho một người dùng.
+    Gọi API từ ChatbotMobileStore.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_api(
+            endpoint=f"/settings",
+            method="POST",
+            data={
+                "chatbot_callout": chatbot_callout,
+                "chatbot_message_default": chatbot_message_default,
+                "chatbot_icon_url": chatbot_icon_url,
+                "customer_id": user_id
+            },
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/chatbot-js-agent/get")
+async def get_chatbot_js_agent(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Lấy chatbot JS cho một người dùng.
+    Gọi API từ ChatbotMobileStore.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_api(
+            endpoint=f"/settings/{user_id}",
+            method="GET",
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.put("/chatbot-js-agent/update")
+async def update_chatbot_js_agent(
+    chatbot_callout: str,
+    chatbot_message_default: str,
+    chatbot_icon_url: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Cập nhật chatbot JS cho một người dùng.
+    Gọi API từ ChatbotMobileStore.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_api(
+            endpoint=f"/settings/{user_id}",
+            method="PUT",
+            data={
+                "chatbot_callout": chatbot_callout,
+                "chatbot_message_default": chatbot_message_default,
+                "chatbot_icon_url": chatbot_icon_url
+            },
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/chatbot-js-agent/upload-icon")
+async def upload_chatbot_js_agent_icon(
+    icon: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Tải lên icon cho chatbot JS của một người dùng.
+    Gọi API từ ChatbotMobileStore.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_api(
+            endpoint=f"/settings/{user_id}/upload-icon",
+            method="POST",
+            file=icon,
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/chatbot-js-custom/create")
+async def create_chatbot_js_custom(
+    chatbot_callout: str,
+    chatbot_message_default: str,
+    chatbot_icon_url: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Tạo chatbot JS Custom cho một người dùng.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_custom_api(
+            endpoint=f"/settings/{user_id}",
+            method="POST",
+            data={
+                "chatbot_callout": chatbot_callout,
+                "chatbot_message_default": chatbot_message_default,
+                "chatbot_icon_url": chatbot_icon_url,
+            },
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/chatbot-js-custom/get")
+async def get_chatbot_js_custom(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Lấy chatbot JS Custom cho một người dùng.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_custom_api(
+            endpoint=f"/settings/{user_id}",
+            method="GET",
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/chatbot-js-custom/upload-icon")
+async def upload_chatbot_js_custom_icon(
+    icon: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Tải lên icon cho chatbot JS Custom của một người dùng.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_custom_api(
+            endpoint=f"/settings/{user_id}/upload-icon",
+            method="POST",
+            file=icon,
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+

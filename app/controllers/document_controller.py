@@ -141,6 +141,31 @@ async def list_documents(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.get("/documents-original/list")
+async def list_documents_original(
+    source: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Liệt kê tất cả các document trong class `document_{user_id}`.
+    Gọi API từ ChatbotMobileStore.
+    """
+    try:
+        # Lấy user_id từ current_user (đã được giải mã từ token)
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        result = await call_chatbot_api(
+            endpoint=f"/document-original/{user_id}?source={source}",
+            method="GET",
+            user_id=user_id
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.delete("/documents/delete-all")
 async def delete_all_documents(
     db: Session = Depends(get_db),
