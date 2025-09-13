@@ -108,7 +108,7 @@ async def get_brand(
 @router.get("", response_model=ResponseModel[List[BrandRead]])
 async def get_all_brands(
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=100),
+    limit: int = Query(1000, ge=1, le=1000),
     search: Optional[str] = Query(None),
     service_id: Optional[uuid.UUID] = Query(None),
     sort_by: Optional[str] = Query(None, description="Tên trường để sắp xếp"),

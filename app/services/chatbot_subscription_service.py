@@ -9,7 +9,7 @@ from app.models.user import User
 from app.models.user_chatbot_subscription import UserChatbotSubscription
 from app.dto.chatbot_service_dto import ChatbotServiceCreate, ChatbotServiceUpdate
 from app.dto.chatbot_plan_dto import ChatbotPlanCreate, ChatbotPlanUpdate
-from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionCreate
+from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionCreate, UserChatbotSubscriptionUpdate
 from app.repositories.chatbot_service_repository import ChatbotServiceRepository
 from app.repositories.chatbot_plan_repository import ChatbotPlanRepository
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
@@ -225,12 +225,104 @@ class ChatbotSubscriptionService:
         return await UserChatbotSubscriptionRepository.create_subscription(db, subscription)
 
     @staticmethod
-    async def update_user_subscription(db: AsyncSession, subscription_id: uuid.UUID, data: dict):
-        return await UserChatbotSubscriptionRepository.update_subscription(db, subscription_id, data)
+    async def update_user_subscription(db: AsyncSession, subscription_id: uuid.UUID, data: UserChatbotSubscriptionUpdate):
+        """Admin cập nhật subscription của người dùng với các xử lý nghiệp vụ cần thiết.
+
+        - Cho phép đổi plan và/hoặc số tháng: tự động tính lại end_date và total_price.
+        - Thay đổi status:
+            + 'approved' => deactivate các gói cũ, activate gói hiện tại, và cập nhật API key scopes theo plan.
+            + 'rejected' hoặc 'pending' => set inactive và vô hiệu hoá API key.
+        - Thay đổi is_active trực tiếp: nếu False => vô hiệu hoá API key.
+        """
+        try:
+            # Lấy subscription hiện tại
+            subscription = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, subscription_id)
+            if not subscription:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy subscription")
+
+            update_data = data.dict(exclude_unset=True)
+
+            # Theo dõi thay đổi ảnh hưởng đến giá và ngày kết thúc
+            plan_changed = 'plan_id' in update_data and update_data['plan_id'] != subscription.plan_id
+            months_changed = 'months_subscribed' in update_data and update_data['months_subscribed'] is not None and update_data['months_subscribed'] != subscription.months_subscribed
+
+            # Nếu đổi plan, tải plan mới và gán
+            if plan_changed:
+                new_plan = await ChatbotPlanRepository.get_plan(db, update_data['plan_id'])
+                if not new_plan:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gói không tồn tại")
+                subscription.plan_id = update_data['plan_id']
+
+            # Nếu đổi số tháng, cập nhật
+            if months_changed:
+                subscription.months_subscribed = update_data['months_subscribed']
+
+            # Nếu có thay đổi plan hoặc months => tính lại end_date và total_price dựa vào plan hiện tại
+            if plan_changed or months_changed:
+                # Bảo đảm có plan hiện tại đã load
+                current_plan = await ChatbotPlanRepository.get_plan(db, subscription.plan_id)
+                if not current_plan:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gói không tồn tại")
+                # Giữ nguyên start_date, chỉ tính lại end_date theo months_subscribed
+                start_date = subscription.start_date or get_vn_now()
+                subscription.end_date = start_date + relativedelta(months=subscription.months_subscribed)
+                # Tính giá không áp dụng thêm chiết khấu phức tạp ở đây (admin)
+                subscription.total_price = current_plan.monthly_price * subscription.months_subscribed
+
+            # Xử lý status
+            if 'status' in update_data and update_data['status']:
+                new_status = update_data['status']
+                if new_status not in ['pending', 'approved', 'rejected']:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Trạng thái không hợp lệ")
+
+                subscription.status = new_status
+                if new_status == 'approved':
+                    # Deactivate các gói active khác của user
+                    await UserChatbotSubscriptionRepository.deactivate_existing_subscriptions(db, subscription.user_id)
+                    subscription.is_active = True
+                    # Cập nhật API key theo services trong plan
+                    current_plan = await ChatbotPlanRepository.get_plan(db, subscription.plan_id)
+                    scopes = [svc.name for svc in (current_plan.services or [])]
+                    await UserApiKeyRepository.create_or_update_api_key(db, user_id=subscription.user_id, scopes=scopes)
+                else:
+                    # pending hoặc rejected => không active
+                    subscription.is_active = False
+                    await UserApiKeyRepository.deactivate_api_key(db, subscription.user_id)
+
+            # Nếu admin đặt is_active trực tiếp
+            if 'is_active' in update_data and update_data['is_active'] is not None:
+                subscription.is_active = update_data['is_active']
+                if not subscription.is_active:
+                    await UserApiKeyRepository.deactivate_api_key(db, subscription.user_id)
+
+            subscription.updated_at = get_vn_now()
+
+            await db.commit()
+            # Refresh với đầy đủ quan hệ
+            updated = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, subscription.id)
+            return updated
+        except HTTPException:
+            # Các HTTPException giữ nguyên
+            await db.rollback()
+            raise
+        except Exception as e:
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi khi cập nhật subscription: {str(e)}")
 
     @staticmethod
     async def delete_user_subscription(db: AsyncSession, subscription_id: uuid.UUID):
-        return await UserChatbotSubscriptionRepository.delete_subscription(db, subscription_id)
+        # Trước khi xoá, cố gắng vô hiệu hoá API key nếu đây là gói đang active
+        try:
+            subscription = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, subscription_id)
+            user_id = subscription.user_id if subscription else None
+            result = await UserChatbotSubscriptionRepository.delete_subscription(db, subscription_id)
+            if result and user_id:
+                # Vô hiệu hoá API key sau khi xoá subscription (an toàn hơn),
+                # Hoặc có thể mở rộng: kiểm tra còn gói approved/active nào khác không.
+                await UserApiKeyRepository.deactivate_api_key(db, user_id)
+            return result
+        except Exception as e:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi khi xoá subscription: {str(e)}")
 
     # --- Permissions Services ---
     @staticmethod

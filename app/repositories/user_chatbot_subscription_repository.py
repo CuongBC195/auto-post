@@ -20,7 +20,10 @@ class UserChatbotSubscriptionRepository:
         """Lấy subscription theo ID và tải kèm plan và services."""
         result = await db.execute(
             select(UserChatbotSubscription)
-            .options(selectinload(UserChatbotSubscription.plan).selectinload(ChatbotPlan.services))
+            .options(
+                selectinload(UserChatbotSubscription.plan).selectinload(ChatbotPlan.services),
+                selectinload(UserChatbotSubscription.user)
+            )
             .filter(UserChatbotSubscription.id == subscription_id)
         )
         return result.scalars().first()

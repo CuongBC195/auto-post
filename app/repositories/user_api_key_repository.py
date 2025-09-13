@@ -47,4 +47,16 @@ class UserApiKeyRepository:
             await db.commit()
             await db.refresh(api_key_obj)
         
-        return api_key_obj 
+        return api_key_obj
+
+    @staticmethod
+    async def deactivate_api_key(db: AsyncSession, user_id: uuid.UUID) -> Optional[UserApiKey]:
+        """Vô hiệu hoá API key của người dùng (nếu tồn tại)."""
+        result = await db.execute(select(UserApiKey).filter(UserApiKey.user_id == user_id))
+        api_key_obj = result.scalars().first()
+        if api_key_obj:
+            api_key_obj.is_active = False
+            await db.commit()
+            await db.refresh(api_key_obj)
+        return api_key_obj
+ 

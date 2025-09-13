@@ -205,7 +205,12 @@ class ProductComponentRepository:
     @staticmethod
     async def update(db: AsyncSession, product_component_id: uuid.UUID, data: ProductComponentUpdate) -> Optional[ProductComponent]:
         """Cập nhật thông tin thành phần sản phẩm."""
-        result = await db.execute(select(ProductComponent).where(ProductComponent.id == product_component_id))
+        result = await db.execute(
+            select(ProductComponent).where(
+                ProductComponent.id == product_component_id,
+                ProductComponent.trashed_at.is_(None)
+            )
+        )
         db_product_component = result.scalars().first()
         if not db_product_component:
             return None

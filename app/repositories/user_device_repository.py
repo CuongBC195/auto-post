@@ -69,10 +69,14 @@ class UserDeviceRepository:
         # Tạo mã sản phẩm tự động nếu không được cung cấp
         product_code = data.product_code
         if not product_code:
-            # Lấy mã sản phẩm lớn nhất hiện tại
+            # Lấy mã sản phẩm lớn nhất hiện tại (theo từng user, loại trừ bản ghi đã xóa mềm)
             last_code_row = await db.execute(
                 select(UserDevice.product_code)
-                .where(UserDevice.product_code.like("SP%"), UserDevice.trashed_at.is_(None))
+                .where(
+                    UserDevice.product_code.like("SP%"),
+                    UserDevice.user_id == data.user_id,
+                    UserDevice.trashed_at.is_(None)
+                )
                 .order_by(func.cast(func.substr(UserDevice.product_code, 3), Integer).desc())
                 .limit(1)
             )
@@ -209,7 +213,7 @@ class UserDeviceRepository:
         limit: int = 100,
         filters: Optional[dict] = None
     ) -> List[UserDevice]:
-        query = select(UserDevice).where(UserDevice.user_id == user_id)
+        query = select(UserDevice).where(UserDevice.user_id == user_id, UserDevice.trashed_at.is_(None))
         query = UserDeviceRepository._apply_filters(query, filters)
         query = query.offset(skip).limit(limit)
         result = await db.execute(query)
@@ -451,7 +455,6 @@ class UserDeviceRepository:
             UserDevice.battery_condition == formatted_battery_condition,
             UserDevice.price == price,
             UserDevice.wholesale_price == wholesale_price,
-            UserDevice.inventory == inventory,
             UserDevice.trashed_at.is_(None)
         )
 

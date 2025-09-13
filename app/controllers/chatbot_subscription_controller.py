@@ -9,7 +9,7 @@ from app.models.user import User
 from app.services.chatbot_subscription_service import ChatbotSubscriptionService
 from app.dto.chatbot_service_dto import ChatbotServiceCreate, ChatbotServiceRead
 from app.dto.chatbot_plan_dto import ChatbotPlanCreate, ChatbotPlanUpdate, ChatbotPlanRead
-from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionCreate, UserChatbotSubscriptionRead, UserChatbotSubscriptionApproval
+from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionCreate, UserChatbotSubscriptionRead, UserChatbotSubscriptionApproval, UserChatbotSubscriptionUpdate
 from app.dto.user_api_key_dto import UserApiKeyRead
 
 router = APIRouter(prefix="/chatbot-subscriptions", tags=["Chatbot Subscriptions"])
@@ -203,7 +203,7 @@ async def create_user_subscription(
 @router.put("/admin/subscriptions/{subscription_id}", response_model=UserChatbotSubscriptionRead)
 async def update_user_subscription(
     subscription_id: uuid.UUID,
-    data: dict,
+    data: UserChatbotSubscriptionUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_superuser)
 ):

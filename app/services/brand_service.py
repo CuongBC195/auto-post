@@ -25,7 +25,7 @@ class BrandService:
             price=data.price,
             wholesale_price=data.wholesale_price
         )
-        created_brand = await BrandRepository.create(db, brand)
+        created_brand = await BrandRepository.create(db, brand, current_user.id)
         # Eager load relationships before returning
         created_brand_with_details = await BrandRepository.get_by_id_with_details(db, created_brand.id)
         background_tasks.add_task(ChatbotService.add_service, created_brand.id, current_user)
@@ -82,7 +82,7 @@ class BrandService:
         return restored
 
     @staticmethod
-    async def get_all_brands(db: AsyncSession, skip: int = 0, limit: int = 100, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[BrandRead]:
+    async def get_all_brands(db: AsyncSession, skip: int = 0, limit: int = 1000, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, sort_by: Optional[str] = None, sort_order: Optional[str] = 'asc', user_id: Optional[uuid.UUID] = None) -> List[BrandRead]:
         brands = await BrandRepository.get_all(db, skip, limit, search, service_id, sort_by, sort_order, user_id=user_id)
         return [BrandRead.model_validate(b) for b in brands]
 

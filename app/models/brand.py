@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, DateTime, ForeignKey, Integer
+from sqlalchemy import Column, String, DateTime, ForeignKey, Integer, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, ARRAY
 from sqlalchemy.orm import relationship
 from app.database.database import Base
@@ -13,7 +13,7 @@ class Brand(Base):
     __tablename__ = "brands"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    service_code = Column(String, nullable=False, unique=True, index=True) # Mã dịch vụ
+    service_code = Column(String, nullable=False, index=True) # Mã dịch vụ (không còn unique toàn cục)
     name = Column(String, nullable=False, index=True)  # Tên thương hiệu (vd: Pisen, Pin Zin)
     warranty = Column(String, nullable=False)  # Bảo hành (vd: 12 tháng, 24 tháng)
     note = Column(String, nullable=True) # Ghi chú
@@ -27,6 +27,11 @@ class Brand(Base):
     wholesale_price = Column(String, nullable=True)  # Giá bán buôn của máy
     device_type = Column(String, nullable=True)  # Tên loại máy
     color = Column(String, nullable=True)  # Màu sắc của máy
+
+    __table_args__ = (
+        # Đảm bảo duy nhất theo từng service (cùng service_id không được trùng service_code)
+        UniqueConstraint('service_id', 'service_code', name='uq_brands_service_service_code'),
+    )
 
     # Relationships
     service = relationship("Service", back_populates="brands")

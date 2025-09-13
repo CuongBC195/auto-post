@@ -1518,7 +1518,8 @@ class ExcelService:
                     if not service_code: # Only check for duplicates if service_code is not provided
                         duplicate_brand = await BrandRepository.find_duplicate(
                             db, name=brand_name, service_id=service.id, device_brand_id=device_brand_id,
-                            device_type=device_type, color=color, price=price, wholesale_price=wholesale_price, warranty=warranty
+                            device_type=device_type, color=color, price=price, wholesale_price=wholesale_price, warranty=warranty,
+                            user_id=user_id
                         )
                         if duplicate_brand:
                             # Cập nhật dịch vụ tồn tại thay vì báo lỗi
@@ -1560,7 +1561,7 @@ class ExcelService:
                     
                     brand_model = Brand(**brand_data.dict(exclude_unset=True))
                     brand_model.service_code = service_code
-                    new_brand = await BrandRepository.create(db, brand_model)
+                    new_brand = await BrandRepository.create(db, brand_model, user_id)
                     created_count += 1
                     success += 1
             except Exception as e:

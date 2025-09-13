@@ -25,10 +25,18 @@ class ServiceRepository:
 
     @staticmethod
     async def get_by_name(db: AsyncSession, name: str, user_id: uuid.UUID) -> Optional[Service]:
-        query = select(Service).where(
-            func.lower(func.trim(Service.name)) == name.lower().strip(), 
-            Service.user_id == user_id,
-            Service.trashed_at.is_(None)
+        # Normalize by: collapse multiple spaces -> trim -> lower, on both sides
+        normalized_db_name = func.lower(func.trim(func.regexp_replace(Service.name, r"\s+", " ", "g")))
+        normalized_input_name = func.lower(func.trim(func.regexp_replace(name, r"\s+", " ", "g")))
+        query = (
+            select(Service)
+            .where(
+                normalized_db_name == normalized_input_name,
+                Service.user_id == user_id,
+                Service.trashed_at.is_(None)
+            )
+            .order_by(Service.created_at.desc())
+            .limit(1)
         )
         result = await db.execute(query)
         return result.scalars().first()

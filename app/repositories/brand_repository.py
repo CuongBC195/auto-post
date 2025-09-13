@@ -33,8 +33,16 @@ class BrandRepository:
         return warranty
 
     @staticmethod
-    async def get_last_service_code(db: AsyncSession) -> Optional[str]:
-        query = select(Brand.service_code).where(Brand.trashed_at.is_(None)).order_by(Brand.created_at.desc()).limit(1)
+    async def get_last_service_code(db: AsyncSession, user_id: Optional[uuid.UUID] = None) -> Optional[str]:
+        query = (
+            select(Brand.service_code)
+            .join(Service, Brand.service_id == Service.id)
+            .where(Brand.trashed_at.is_(None))
+            .order_by(Brand.created_at.desc())
+            .limit(1)
+        )
+        if user_id:
+            query = query.where(Service.user_id == user_id)
         result = await db.execute(query)
         return result.scalars().first()
     
@@ -51,14 +59,20 @@ class BrandRepository:
         return result.scalars().first()
 
     @staticmethod
-    async def _generate_unique_service_code(db: AsyncSession) -> str:
+    async def _generate_unique_service_code(db: AsyncSession, user_id: Optional[uuid.UUID] = None) -> str:
         """
         Generate a unique service code that doesn't already exist in the database.
         """
-        # Get the highest existing service code number
-        query = select(Brand.service_code)\
-            .where(Brand.service_code.like("DV%"), Brand.trashed_at.is_(None))\
+        # Get the highest existing service code number (scoped by user if provided)
+        query = (
+            select(Brand.service_code)
+            .select_from(Brand)
+            .join(Service, Brand.service_id == Service.id)
+            .where(Brand.service_code.like("DV%"), Brand.trashed_at.is_(None))
             .order_by(Brand.created_at.desc())
+        )
+        if user_id:
+            query = query.where(Service.user_id == user_id)
         
         result = await db.execute(query)
         existing_codes = result.scalars().all()
@@ -83,7 +97,7 @@ class BrandRepository:
             new_code = f"DV{new_number:06d}"
             
             # Check if this code already exists
-            existing = await BrandRepository.get_by_service_code(db, new_code)
+            existing = await BrandRepository.get_by_service_code(db, new_code, user_id)
             if not existing:
                 return new_code
                 
@@ -95,18 +109,18 @@ class BrandRepository:
         return f"DV{timestamp_suffix}"
 
     @staticmethod
-    async def create(db: AsyncSession, brand: Brand) -> Brand:
-        # Generate unique service code if not provided
+    async def create(db: AsyncSession, brand: Brand, user_id: uuid.UUID) -> Brand:
+        # Generate unique service code if not provided (scoped by user)
         if not brand.service_code:
-            brand.service_code = await BrandRepository._generate_unique_service_code(db)
+            brand.service_code = await BrandRepository._generate_unique_service_code(db, user_id)
 
-        # If service code is provided, ensure it's unique
+        # If service code is provided, ensure it's unique for this user
         else:
-            # Check if the provided service code already exists
-            existing_with_code = await BrandRepository.get_by_service_code(db, brand.service_code)
+            # Check if the provided service code already exists for the same user
+            existing_with_code = await BrandRepository.get_by_service_code(db, brand.service_code, user_id)
             if existing_with_code:
                 # Generate a new unique code instead of using the duplicate one
-                brand.service_code = await BrandRepository._generate_unique_service_code(db)
+                brand.service_code = await BrandRepository._generate_unique_service_code(db, user_id)
 
         # Xử lý trường bảo hành
         if brand.warranty:
@@ -133,8 +147,18 @@ class BrandRepository:
         return result.scalars().first()
 
     @staticmethod
-    async def get_by_name(db: AsyncSession, name: str, service_id: uuid.UUID) -> Optional[Brand]:
-        query = select(Brand).where(Brand.name == name, Brand.service_id == service_id)
+    async def get_by_name(db: AsyncSession, name: str, service_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> Optional[Brand]:
+        query = (
+            select(Brand)
+            .join(Service, Brand.service_id == Service.id)
+            .where(
+                Brand.name == name,
+                Brand.service_id == service_id,
+                Brand.trashed_at.is_(None)
+            )
+        )
+        if user_id:
+            query = query.where(Service.user_id == user_id)
         result = await db.execute(query)
         return result.scalars().first()
 
@@ -148,18 +172,26 @@ class BrandRepository:
         color: Optional[str],
         price: Optional[str],
         wholesale_price: Optional[str],
-        warranty: Optional[str]
+        warranty: Optional[str],
+        user_id: Optional[uuid.UUID] = None,
     ) -> Optional[Brand]:
-        query = select(Brand).where(
-            Brand.name == name,
-            Brand.service_id == service_id,
-            Brand.device_brand_id == device_brand_id,
-            Brand.device_type == device_type,
-            Brand.color == color,
-            Brand.price == price,
-            Brand.wholesale_price == wholesale_price,
-            Brand.warranty == warranty
+        query = (
+            select(Brand)
+            .join(Service, Brand.service_id == Service.id)
+            .where(
+                Brand.name == name,
+                Brand.service_id == service_id,
+                Brand.device_brand_id == device_brand_id,
+                Brand.device_type == device_type,
+                Brand.color == color,
+                Brand.price == price,
+                Brand.wholesale_price == wholesale_price,
+                Brand.warranty == warranty,
+                Brand.trashed_at.is_(None)
+            )
         )
+        if user_id:
+            query = query.where(Service.user_id == user_id)
         result = await db.execute(query)
         return result.scalars().first()
 
@@ -249,13 +281,13 @@ class BrandRepository:
         return result.scalar_one()
 
     @staticmethod
-    async def get_unique_brand_names_with_warranty(db: AsyncSession, service_id: uuid.UUID) -> List[dict]:
+    async def get_unique_brand_names_with_warranty(db: AsyncSession, service_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[dict]:
         """
         Lấy danh sách các tên thương hiệu duy nhất cùng với thông tin bảo hành
         từ bản ghi gần nhất cho mỗi tên thương hiệu của một dịch vụ cụ thể.
         """
         # Subquery để xếp hạng các brand theo tên và ngày tạo
-        subquery = (
+        subquery_base = (
             select(
                 Brand.name,
                 Brand.warranty,
@@ -264,9 +296,13 @@ class BrandRepository:
                     order_by=Brand.created_at.desc()
                 ).label('row_num')
             )
+            .select_from(Brand)
+            .join(Service, Brand.service_id == Service.id)
             .where(Brand.service_id == service_id, Brand.trashed_at.is_(None))
-            .subquery()
         )
+        if user_id:
+            subquery_base = subquery_base.where(Service.user_id == user_id)
+        subquery = subquery_base.subquery()
 
         # Truy vấn từ subquery để lấy những bản ghi có xếp hạng là 1
         query = select(subquery.c.name, subquery.c.warranty).where(subquery.c.row_num == 1)
