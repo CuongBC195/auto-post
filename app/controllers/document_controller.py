@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Body
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Body, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
@@ -54,7 +55,15 @@ async def call_chatbot_api(
                 raise HTTPException(status_code=400, detail="Method không được hỗ trợ")
             
             if response.status_code == 200:
-                return response.json()
+                content_type = response.headers.get("content-type", "")
+                if "application/json" in content_type:
+                    return response.json()
+                elif content_type.startswith("text/"):  # Nếu là plain text
+                    return JSONResponse(content={"content": response.text})
+
+                else:
+                    # Các loại khác: file, ảnh, pdf...
+                    return Response(content=response.content, media_type=content_type)
             else:
                 raise HTTPException(status_code=response.status_code, detail=f"Lỗi từ ChatbotMobileStore: {response.text}")
                 
