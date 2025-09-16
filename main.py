@@ -21,6 +21,7 @@ from app.controllers import (
     chatbot_controller,
     chatbot_subscription_controller,
     auth_controller,
+    file_upload_controller,
     # Thêm các controller còn lại
     brand_controller,
     service_controller,
@@ -87,6 +88,7 @@ app.include_router(chatbot_controller.router, prefix="/api/v1/chatbot", tags=["C
 app.include_router(chatbot_subscription_controller.router, prefix="/api/v1", tags=["Chatbot Subscriptions"])
 app.include_router(user_config_controller.router, prefix="/api/v1", tags=["User Config"])
 app.include_router(document_controller.router, prefix="/api/v1", tags=["Documents"])
+app.include_router(file_upload_controller.router, prefix="/api/v1/files", tags=["File Upload"])
 # Các router quản lý chung, có thể không cần check sub, chỉ cần login
 app.include_router(admin_controller.router, prefix="/api/v1/admin", tags=["Admin"])
 app.include_router(task_controller.task_router, prefix="/api/v1/tasks", tags=["Tasks"])
