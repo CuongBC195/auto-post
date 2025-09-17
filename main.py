@@ -42,7 +42,8 @@ from app.controllers import (
     chatbot_linhkien_controller,
     faq_mobile_controller,
     zalo_controller,
-    staffzalo_controller
+    staffzalo_controller,
+    order_controller,
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -125,6 +126,7 @@ app.include_router(chatbot_linhkien_controller.router, prefix="/api/v1/chatbot-l
 app.include_router(faq_mobile_controller.router, prefix="/api/v1", tags=["FAQ Mobile"])
 app.include_router(zalo_controller.router, prefix="/api/v1/zalo", tags=["Zalo"])
 app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Zalo"])
+app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])
 
 
 @app.get("/")
