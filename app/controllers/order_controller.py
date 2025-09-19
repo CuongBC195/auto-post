@@ -98,22 +98,22 @@ async def get_accessory_order(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.put("/orders/is_called")
-async def update_order_is_called(
+@router.put("/orders/status")
+async def update_order_status(
     order_id: str,
     thread_id: str,
-    is_called: bool,
+    status: str,
     current_user: User = Depends(get_current_user)
 ):
     """
-    Cập nhật trạng thái đã gọi đơn hàng.
+    Cập nhật trạng thái đơn hàng.
     Gọi API từ ChatbotMobileStore.
     """
     try:
         user_id = str(current_user.id)
         if not user_id:
             raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
-        result = await call_chatbot_api(endpoint=f"/orders/{user_id}/{thread_id}/{order_id}", method="PUT", data={"is_called": is_called})
+        result = await call_chatbot_api(endpoint=f"/orders/{user_id}/{thread_id}/{order_id}", method="PUT", data={"status": status})
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

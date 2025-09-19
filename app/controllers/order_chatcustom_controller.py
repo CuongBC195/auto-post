@@ -63,4 +63,23 @@ async def get_product_order(
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-    
+
+@router.put("/orders-custom/status")
+async def update_order_status(
+    order_id: str,
+    thread_id: str,
+    status: str,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Cập nhật trạng thái đơn hàng.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        result = await call_chatbot_api(endpoint=f"/orders/status/{user_id}/{thread_id}/{order_id}?new_status={status}", method="PUT")
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
