@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Form, File, UploadFile, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Form, File, UploadFile, Request
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 import httpx
@@ -419,4 +420,46 @@ async def sync_user_data_to_linhkien_bot(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=error_msg
-        ) 
+        )
+
+@router.get("/system-prompt")
+async def get_system_prompt(
+    current_user: User = Depends(get_authorized_user_for_components)
+):
+    """
+    Lấy system prompt tùy chỉnh của một người dùng.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            url = f"{CHATBOT_CUSTOM_BASE_URL}/prompts/{user_id}"
+            response = await client.get(url)
+            return response.json()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+class SystemPromptUpdate(BaseModel):
+    prompt_content: str
+
+@router.put("/system-prompt")
+async def update_system_prompt(
+    prompt_update: SystemPromptUpdate = Body(...),
+    current_user: User = Depends(get_authorized_user_for_components)
+):
+    """
+    Cập nhật system prompt tùy chỉnh của một người dùng.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            url = f"{CHATBOT_CUSTOM_BASE_URL}/prompts/{user_id}"
+            response = await client.put(url, json={"prompt_content": prompt_update.prompt_content})
+            return response.json()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
