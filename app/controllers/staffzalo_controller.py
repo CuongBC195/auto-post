@@ -4,7 +4,7 @@ import httpx
 from typing import Optional, Dict, Any
 
 from app.database.database import get_db
-from app.middlewares.auth_middleware import get_current_user
+from app.middlewares.api_key_middleware import validate_api_key
 from app.models.user import User
 from app.configs.settings import settings
 
@@ -17,13 +17,14 @@ async def list_staff(
     includeInactive: bool = False,
     limit: int = 50,
     offset: int = 0,
-    current_user: User = Depends(get_current_user),
+    auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     """Danh sách staff, chỉ trả về các staff thuộc session của user (theo token).
     Quy ước: staff có associated_session_keys chứa session_key (user_id) hoặc rỗng (global) sẽ được hiển thị.
     """
-    session_key = str(current_user.id)
+    user, scopes = auth_details
+    session_key = str(user.id)
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             params = {
@@ -57,7 +58,7 @@ async def list_staff(
 @router.get("/staffzalo/{id}")
 async def get_staff(
     id: str,
-    current_user: User = Depends(get_current_user),
+    auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -73,11 +74,12 @@ async def get_staff(
 @router.post("/staffzalo")
 async def create_staff(
     payload: Dict[str, Any],
-    current_user: User = Depends(get_current_user),
+    auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     """Tạo staff và tự động gắn session_key (user_id) lấy từ token frontend."""
-    session_key = str(current_user.id)
+    user, scopes = auth_details
+    session_key = str(user.id)
     try:
         # Default role if not provided
         if "role" not in payload:
@@ -102,11 +104,12 @@ async def create_staff(
 async def update_staff(
     id: str,
     payload: Dict[str, Any],
-    current_user: User = Depends(get_current_user),
+    auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     """Cập nhật staff; nếu client gửi associated_session_keys, đảm bảo có session_key hiện tại."""
-    session_key = str(current_user.id)
+    user, scopes = auth_details
+    session_key = str(user.id)
     try:
         if "associated_session_keys" in payload and isinstance(payload["associated_session_keys"], list):
             keys = payload["associated_session_keys"]
@@ -124,7 +127,7 @@ async def update_staff(
 @router.delete("/staffzalo/{id}")
 async def delete_staff(
     id: str,
-    current_user: User = Depends(get_current_user),
+    auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
     try:

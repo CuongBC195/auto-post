@@ -10,6 +10,8 @@ from app.repositories.user_repository import UserRepository
 from app.models.user import User
 from app.configs.settings import settings
 from app.middlewares.auth_middleware import get_current_user_optional
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
+from app.utils.time import get_vn_now
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -34,11 +36,42 @@ async def validate_api_key(
             detail="Invalid or expired API Key"
         )
 
+    # Kiểm tra API Key có active không
+    if hasattr(api_key_obj, "is_active") and not api_key_obj.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="API Key is inactive"
+        )
+
     user = await UserRepository.get_by_id(db, api_key_obj.user_id)
     if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive or not found"
+        )
+    
+    # Kiểm tra subscription chatbot còn hiệu lực (nếu hệ thống yêu cầu đăng ký gói)
+    try:
+        sub = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, user.id)
+        now = get_vn_now()
+        if (
+            not sub
+            or (hasattr(sub, "is_active") and not sub.is_active)
+            or (hasattr(sub, "status") and sub.status != "approved")
+            or (hasattr(sub, "end_date") and sub.end_date is not None and sub.end_date < now)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chatbot subscription is inactive or expired"
+            )
+    except HTTPException:
+        # Re-raise các lỗi kiểm tra subscription
+        raise
+    except Exception:
+        # An toàn: nếu truy vấn subscription lỗi, chặn truy cập để tránh bypass
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Could not verify chatbot subscription"
         )
     
     return user, api_key_obj.scopes

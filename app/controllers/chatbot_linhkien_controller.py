@@ -6,49 +6,54 @@ import logging
 
 from app.database.database import get_db
 from app.models.user import User
-from app.middlewares.auth_middleware import get_current_user
+from app.middlewares.api_key_middleware import get_user_for_chatbot, api_key_header
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
-from app.middlewares.api_key_middleware import api_key_header
 
-async def get_authorized_user_for_components(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+async def get_authorized_user_for_components(
+    auth: tuple[User, list[str]] = Depends(get_user_for_chatbot),
+    request: Request = None,
+    db: AsyncSession = Depends(get_db),
+) -> User:
     """
-    Dependency để xác thực người dùng và kiểm tra quyền truy cập vào chatbot linh kiện.
-    - Nếu dùng API Key: Bắt buộc phải có subscription hợp lệ.
-    - Nếu dùng Bearer Token (đăng nhập web): Không cần subscription.
+    Xác thực cho Chatbot Linh Kiện:
+    - Cho phép MỘT trong HAI: Bearer token HOẶC X-API-Key.
+    - Nếu request có X-API-Key: kiểm tra subscription + scopes trước khi cho phép.
     """
-    api_key = await api_key_header(request)
+    user, _ = auth
 
-    # Nếu không có API key, tức là user đăng nhập bằng Bearer token, cho phép truy cập
-    if not api_key:
-        return user
+    # Chỉ kiểm tra subscription khi client dùng API Key
+    api_key = None
+    try:
+        api_key = await api_key_header(request)
+    except Exception:
+        api_key = None
 
-    # Nếu có API key, thực hiện kiểm tra subscription
-    # Lưu ý: `get_current_user` đã xác thực user, nên ở đây chỉ cần check subscription
-    active_subscription = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, user.id)
+    if api_key:
+        # Kiểm tra subscription đang hoạt động
+        active_subscription = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, user.id)
+        if not active_subscription or not active_subscription.plan or not active_subscription.plan.services:
+            logger.warning(f"User {user.email} has no active subscription for component chatbot via API key.")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="API Key hợp lệ, nhưng bạn cần đăng ký gói dịch vụ để sử dụng chức năng này."
+            )
 
-    if not active_subscription or not active_subscription.plan or not active_subscription.plan.services:
-        logger.warning(f"User {user.email} has no active subscription for component chatbot via API key.")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="API Key hợp lệ, nhưng bạn cần đăng ký gói dịch vụ để sử dụng chức năng này."
+        # Kiểm tra scopes - sử dụng tên service để xác định quyền truy cập
+        service_names = [service.name.lower() for service in active_subscription.plan.services]
+        allowed_scopes = ["bán linh kiện", "linh kiện", "phụ kiện", "accessory", "component", "*"]
+        has_access = any(
+            allowed_scope in service_name
+            for service_name in service_names
+            for allowed_scope in allowed_scopes
         )
-
-    # Kiểm tra scopes
-    scopes = [scope for service in active_subscription.plan.services for scope in service.scopes]
-    allowed_scopes = ["bán linh kiện", "linh kiện", "phụ kiện", "accessory", "component", "*"]
-    
-    has_access = any(
-        allowed_scope in scope.lower()
-        for scope in scopes
-        for allowed_scope in allowed_scopes
-    )
-
-    if not has_access:
-        logger.warning(f"User {user.email} tried to access component chatbot without required scope via API key. Scopes: {scopes}")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Gói dịch vụ của bạn không bao gồm chức năng chatbot linh kiện."
-        )
+        if not has_access:
+            logger.warning(
+                f"User {user.email} tried to access component chatbot without required scope via API key. Service names: {service_names}"
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Gói dịch vụ của bạn không bao gồm chức năng chatbot linh kiện."
+            )
 
     return user
 
@@ -72,6 +77,7 @@ router = APIRouter()
 async def chat_with_linhkien_bot(
     message: str = Form(...),
     model_choice: str = Form(default="gemini"),
+    session_id: str = Form(default="default"),
     image: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_authorized_user_for_components)
@@ -121,7 +127,7 @@ async def chat_with_linhkien_bot(
     try:
         # Sử dụng user_id làm customer_id để kết nối với database chung
         customer_id = str(current_user.id)
-        session_id = "default"  # Có thể customize theo nhu cầu
+        # session_id đã được truyền vào từ Form parameter, nếu không có sẽ dùng "default"
         
 
         

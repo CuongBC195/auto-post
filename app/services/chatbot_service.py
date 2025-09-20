@@ -305,7 +305,7 @@ class ChatbotService:
 
         async with httpx.AsyncClient() as client:
             try:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, timeout = None)
                 response.raise_for_status()
                 return response.json()
             except httpx.HTTPStatusError as e:

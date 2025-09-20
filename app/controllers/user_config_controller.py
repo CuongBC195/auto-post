@@ -96,6 +96,89 @@ async def call_chatbot_api(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi gọi ChatbotMobileStore API: {str(e)}")
 
+# ----------------------- Chatbot Power Control (Proxy) -----------------------
+@router.get("/chatbot-control/mobile/status")
+async def get_mobile_bot_status(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        user_id = str(current_user.id)
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_API_BASE_URL}/customer/status/{user_id}"
+            res = await client.get(url)
+            return res.json() if res.status_code == 200 else HTTPException(status_code=res.status_code, detail=res.text)
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobileStore: {str(e)}")
+
+
+@router.post("/chatbot-control/mobile/stop")
+async def stop_mobile_bot(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        user_id = str(current_user.id)
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_API_BASE_URL}/customer/stop/{user_id}"
+            res = await client.post(url)
+            return res.json() if res.status_code == 200 else HTTPException(status_code=res.status_code, detail=res.text)
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobileStore: {str(e)}")
+
+
+@router.post("/chatbot-control/mobile/start")
+async def start_mobile_bot(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        user_id = str(current_user.id)
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_API_BASE_URL}/customer/start/{user_id}"
+            res = await client.post(url)
+            return res.json() if res.status_code == 200 else HTTPException(status_code=res.status_code, detail=res.text)
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobileStore: {str(e)}")
+
+
+@router.get("/chatbot-control/custom/status")
+async def get_custom_bot_status(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        user_id = str(current_user.id)
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_CUSTOM_API_BASE_URL}/bot-status/{user_id}"
+            res = await client.get(url)
+            return res.json() if res.status_code == 200 else HTTPException(status_code=res.status_code, detail=res.text)
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
+
+
+@router.post("/chatbot-control/custom")
+async def control_custom_bot(
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        user_id = str(current_user.id)
+        command = payload.get("command")
+        if command not in ("start", "stop", "status"):
+            raise HTTPException(status_code=400, detail="command phải là 'start' | 'stop' | 'status'")
+        async with httpx.AsyncClient() as client:
+            if command == "status":
+                url = f"{CHATBOT_CUSTOM_API_BASE_URL}/bot-status/{user_id}"
+                res = await client.get(url)
+            else:
+                url = f"{CHATBOT_CUSTOM_API_BASE_URL}/power-off-bot/{user_id}"
+                res = await client.post(url, json={"command": command})
+            return res.json() if res.status_code == 200 else HTTPException(status_code=res.status_code, detail=res.text)
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
+
 @router.put("/user-config/persona")
 async def set_persona_config(
     config: Dict[str, Any],

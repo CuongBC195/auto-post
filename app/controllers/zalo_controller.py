@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import httpx
@@ -8,6 +8,7 @@ from typing import AsyncGenerator
 
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
+from app.middlewares.api_key_middleware import validate_api_key, api_key_header
 from app.models.user import User
 from app.configs.settings import settings
 
@@ -18,6 +19,7 @@ ZALO_API_BASE_URL = settings.ZALO_API_BASE_URL  # Base URL cho zaloapi service
 
 @router.get("/login-qr")
 async def login_qr_stream(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -27,18 +29,22 @@ async def login_qr_stream(
     - **current_user**: Người dùng hiện tại được xác thực từ token
     """
     
+    user = current_user
+
     async def event_stream() -> AsyncGenerator[str, None]:
         try:
             # Gọi đến zaloapi service với user_id
             async with httpx.AsyncClient(timeout=300.0) as client:
                 # Truyền user_id từ token vào query parameter (đúng endpoint: /api/auth/qr?key=)
                 params = {
-                    "key": str(current_user.id),  # Sử dụng user_id từ token làm session key
+                    "key": str(user.id),  # Sử dụng user_id từ API Key làm session key
                 }
                 
                 url = f"{ZALO_API_BASE_URL}/api/auth/qr"
-                
-                async with client.stream("GET", url, params=params) as response:
+                # Forward user's API key to zaloapi so it can be persisted with the session
+                x_api_key = await api_key_header(request)
+                headers = {"X-API-Key": x_api_key} if x_api_key else {}
+                async with client.stream("GET", url, params=params, headers=headers) as response:
                     if response.status_code != 200:
                         error_data = {
                             "type": "error",
@@ -93,9 +99,10 @@ async def get_zalo_status(
     Kiểm tra trạng thái kết nối Zalo của user hiện tại.
     """
     try:
+        user = current_user
         async with httpx.AsyncClient(timeout=10.0) as client:
             # Kiểm tra trạng thái session của user
-            session_key = str(current_user.id)
+            session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/auth/session/{session_key}"
             
             response = await client.get(url)
@@ -128,8 +135,9 @@ async def get_zalo_conversations(
     Lấy danh sách cuộc trò chuyện Zalo của user hiện tại.
     """
     try:
+        user = current_user
         async with httpx.AsyncClient(timeout=30.0) as client:
-            session_key = str(current_user.id)
+            session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/messages/threads/{session_key}"
             
             response = await client.get(url)
@@ -177,8 +185,9 @@ async def get_zalo_messages(
         )
     
     try:
+        user = current_user
         async with httpx.AsyncClient(timeout=30.0) as client:
-            session_key = str(current_user.id)
+            session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/messages/conversation/{session_key}"
             
             params = {
@@ -221,12 +230,13 @@ async def logout_zalo(
     Đăng xuất khỏi Zalo và xóa session.
     """
     try:
+        user = current_user
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # Xóa session của user
-            params = {"key": str(current_user.id)}
-            url = f"{ZALO_API_BASE_URL}/auth/logout"
+            # Xóa session của user: gọi đúng endpoint zaloapi (POST /api/auth/logout)
+            payload = {"key": str(user.id)}
+            url = f"{ZALO_API_BASE_URL}/api/auth/logout"
             
-            response = await client.delete(url, params=params)
+            response = await client.post(url, json=payload)
             
             if response.status_code == 200:
                 return {"message": "Đã đăng xuất khỏi Zalo thành công"}
@@ -256,9 +266,10 @@ async def get_conversations(
     Lấy danh sách cuộc trò chuyện Zalo của user.
     """
     try:
+        user = current_user
         async with httpx.AsyncClient(timeout=10.0) as client:
             # Sử dụng user_id làm session_key
-            session_key = str(current_user.id)
+            session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/messages/threads/{session_key}"
             
             response = await client.get(url)
@@ -295,9 +306,10 @@ async def get_messages(
     Lấy tin nhắn trong cuộc trò chuyện.
     """
     try:
+        user = current_user
         async with httpx.AsyncClient(timeout=10.0) as client:
             # Sử dụng user_id làm session_key
-            session_key = str(current_user.id)
+            session_key = str(user.id)
             
             params = {
                 "limit": limit,
@@ -330,4 +342,96 @@ async def get_messages(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi khi lấy tin nhắn: {str(e)}"
+        )
+
+@router.put("/chatbot-priority")
+async def set_chatbot_priority(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Đặt ưu tiên chatbot cho session của user.
+    
+    - **priority**: 'mobile' hoặc 'custom'
+    """
+    body = await request.json()
+    priority = body.get("priority")
+    # Cho phép xóa ưu tiên bằng cách gửi 'null' (string) hoặc null
+    if isinstance(priority, str) and priority.lower() == "null":
+        priority = None
+    # Chỉ validate khi priority không phải None
+    if priority is not None and priority not in ['mobile', 'custom']:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Priority phải là 'mobile' hoặc 'custom'"
+        )
+    
+    try:
+        user = current_user
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            session_key = str(user.id)
+            url = f"{ZALO_API_BASE_URL}/api/session/{session_key}/chatbot-priority"
+            
+            payload = {"priority": priority}
+            response = await client.put(url, json=payload)
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Không thể cập nhật ưu tiên chatbot"
+                )
+                
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi cập nhật ưu tiên chatbot: {str(e)}"
+        )
+
+@router.get("/chatbot-priority")
+async def get_chatbot_priority(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Lấy thông tin ưu tiên chatbot của session hiện tại.
+    """
+    try:
+        user = current_user
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            session_key = str(user.id)
+            url = f"{ZALO_API_BASE_URL}/api/session/{session_key}/chatbot-priority"
+            
+            response = await client.get(url)
+            
+            if response.status_code == 200:
+                return response.json()
+            elif response.status_code == 404:
+                # Nếu session không tồn tại, trả về priority mặc định
+                return {
+                    "ok": True,
+                    "chatbot_priority": "mobile"
+                }
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Không thể lấy thông tin ưu tiên chatbot"
+                )
+                
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi lấy ưu tiên chatbot: {str(e)}"
         )

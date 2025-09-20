@@ -41,7 +41,8 @@ from app.controllers import (
     chatbot_linhkien_controller,
     faq_mobile_controller,
     zalo_controller,
-    staffzalo_controller
+    staffzalo_controller,
+    zalo_ignored_controller
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -53,14 +54,14 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# 📌 Middleware log lỗi chi tiết cho tất cả các request
+# Middleware log lỗi chi tiết cho tất cả các request
 @app.middleware("http")
 async def log_exceptions(request: Request, call_next):
     try:
         response = await call_next(request)
         return response
     except Exception as e:
-        print("🔥🔥🔥 Lỗi xảy ra trong middleware log_exceptions:")
+        print(" Lỗi xảy ra trong middleware log_exceptions:")
         traceback.print_exc()
         return JSONResponse(
             status_code=500,
@@ -122,6 +123,7 @@ app.include_router(warranty_service_controller.router, prefix="/api/v1/warranty-
 app.include_router(chatbot_linhkien_controller.router, prefix="/api/v1/chatbot-linhkien", tags=["Chatbot Linh Kiện"])
 app.include_router(faq_mobile_controller.router, prefix="/api/v1", tags=["FAQ Mobile"])
 app.include_router(zalo_controller.router, prefix="/api/v1/zalo", tags=["Zalo"])
+app.include_router(zalo_ignored_controller.router, prefix="/api/v1/zalo", tags=["Zalo Ignored"])
 app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Zalo"])
 
 

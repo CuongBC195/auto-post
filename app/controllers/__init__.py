@@ -24,6 +24,7 @@ from app.controllers.admin_controller import router as admin_router
 from app.controllers.auth_controller import router as auth_router
 from app.controllers.websocket_controller import router as websocket_router
 from app.controllers.zalo_controller import router as zalo_router
+from app.controllers.zalo_ignored_controller import router as zalo_ignored_router
 
 __all__ = [
     "user_router",
@@ -52,4 +53,5 @@ __all__ = [
     "auth_router",
     "websocket_router",
     "zalo_router",
+    "zalo_ignored_router",
 ]
