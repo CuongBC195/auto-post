@@ -492,7 +492,7 @@ async def create_or_update_store_info_mobile(
         chatbot_mobile_url = CHATBOT_API_BASE_URL
         
         async with httpx.AsyncClient() as client:
-            url = f"{chatbot_mobile_url}/{user_id}"
+            url = f"{chatbot_mobile_url}/store-info/{user_id}"
             headers = {"Content-Type": "application/json"}
             response = await client.put(url, json=store_info_dict, headers=headers, timeout=None)
             
@@ -525,7 +525,7 @@ async def get_store_info_mobile(
         chatbot_mobile_url = CHATBOT_API_BASE_URL
         
         async with httpx.AsyncClient() as client:
-            url = f"{chatbot_mobile_url}/{user_id}"
+            url = f"{chatbot_mobile_url}/store-info/{user_id}"
             response = await client.get(url, timeout=None)
             
             if response.status_code == 200:
@@ -570,7 +570,7 @@ async def delete_store_info_mobile(
         chatbot_mobile_url = CHATBOT_API_BASE_URL
         
         async with httpx.AsyncClient() as client:
-            url = f"{chatbot_mobile_url}/{user_id}"
+            url = f"{chatbot_mobile_url}/store-info/{user_id}"
             response = await client.delete(url, timeout=None)
             
             if response.status_code in [200, 204]:
