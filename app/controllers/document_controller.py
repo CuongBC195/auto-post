@@ -454,4 +454,131 @@ async def delete_store_info(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi xóa thông tin cửa hàng: {str(e)}")
 
+# Store Info API endpoints for ChatbotMobile integration
+
+@router.post("/documents-mobile/store-info")
+async def create_or_update_store_info_mobile(
+    store_info: str = Form(...),
+    file: UploadFile = File(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Tạo mới hoặc cập nhật thông tin cửa hàng.
+    Nếu có file, upload lên cloud và ghi đè URL vào store_info.store_image.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        # Lấy user_id từ current_user
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
         
+        # Parse JSON string thành dictionary
+        try:
+            store_info_dict = json.loads(store_info)
+        except json.JSONDecodeError as e:
+            raise HTTPException(status_code=400, detail=f"store_info không phải là JSON hợp lệ: {str(e)}")
+        
+        # Chỉ upload file nếu có file được gửi lên
+        if file and file.filename:
+            from app.services.file_storage_service import FileStorageService
+            upload_result = await FileStorageService.upload_file_to_cms(file, user_id)
+            
+            # Ghi đè URL public vào store_info.store_image
+            store_info_dict["store_image"] = upload_result["public_url"]
+        
+        # Gọi API ChatbotCustom để lưu thông tin cửa hàng
+        chatbot_mobile_url = CHATBOT_API_BASE_URL
+        
+        async with httpx.AsyncClient() as client:
+            url = f"{chatbot_mobile_url}/{user_id}"
+            headers = {"Content-Type": "application/json"}
+            response = await client.put(url, json=store_info_dict, headers=headers, timeout=None)
+            
+            if response.status_code in [200, 201]:
+                return response.json()
+            else:
+                raise HTTPException(status_code=response.status_code, detail=f"Lỗi từ ChatbotCustom: {response.text}")
+                
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi lưu thông tin cửa hàng: {str(e)}")
+
+@router.get("/documents-mobile/store-info")
+async def get_store_info_mobile(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy thông tin cửa hàng của người dùng hiện tại.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        # Lấy user_id từ current_user
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        # Gọi API ChatbotCustom để lấy thông tin cửa hàng
+        chatbot_mobile_url = CHATBOT_API_BASE_URL
+        
+        async with httpx.AsyncClient() as client:
+            url = f"{chatbot_mobile_url}/{user_id}"
+            response = await client.get(url, timeout=None)
+            
+            if response.status_code == 200:
+                return response.json()
+            elif response.status_code == 404:
+                # Trả về thông tin mặc định nếu chưa có
+                return {
+                    "store_name": "",
+                    "store_address": "", 
+                    "store_phone": "",
+                    "store_email": "",
+                    "store_website": "",
+                    "store_facebook": "",
+                    "store_address_map": "",
+                    "store_image": "",
+                    "info_more": ""
+                }
+            else:
+                raise HTTPException(status_code=response.status_code, detail=f"Lỗi từ ChatbotCustom: {response.text}")
+                
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi lấy thông tin cửa hàng: {str(e)}")
+
+@router.delete("/documents-mobile/store-info")
+async def delete_store_info_mobile(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Xóa thông tin cửa hàng của người dùng hiện tại.
+    Gọi API từ ChatbotCustom.
+    """
+    try:
+        # Lấy user_id từ current_user
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+            
+        # Gọi API ChatbotCustom để xóa thông tin cửa hàng
+        chatbot_mobile_url = CHATBOT_API_BASE_URL
+        
+        async with httpx.AsyncClient() as client:
+            url = f"{chatbot_mobile_url}/{user_id}"
+            response = await client.delete(url, timeout=None)
+            
+            if response.status_code in [200, 204]:
+                return {"message": "Đã xóa thông tin cửa hàng thành công"}
+            else:
+                raise HTTPException(status_code=response.status_code, detail=f"Lỗi từ ChatbotCustom: {response.text}")
+                
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi xóa thông tin cửa hàng: {str(e)}")
