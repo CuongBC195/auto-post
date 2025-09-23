@@ -6,3 +6,4 @@ class ChatRequest(BaseModel):
     llm_provider: str
     api_key: Optional[str] = None
     stream: Optional[bool] = False
+    thread_id: Optional[str] = None
