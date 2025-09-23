@@ -7,8 +7,8 @@ from app.database.database import get_db
 from app.middlewares.api_key_middleware import get_user_for_chatbot
 from app.models.user import User
 from app.dto.chatbot_dto import ChatRequest
-from app.services.chatbot_service import ChatbotService
 from app.dto.response import ResponseModel
+from app.services.chatbot_service import ChatbotService
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +51,8 @@ async def chat_endpoint(
                 detail="Bạn chưa thêm API key bên trang cấu hình."
             )
         
-        # Use user_id as both thread_id and customer_id
-        thread_id = str(current_user.id)
+        # Prefer provided thread_id (e.g., from Zalo thread) if available; otherwise use user_id
+        thread_id = str(request.thread_id) if getattr(request, 'thread_id', None) else str(current_user.id)
         customer_id = str(current_user.id)
         
         logger.info(f"Chatbot request - User: {current_user.id}, Scopes: {scopes}")
