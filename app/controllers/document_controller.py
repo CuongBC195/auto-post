@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Body, Response, Form
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
@@ -10,7 +10,8 @@ import os
 import io
 import base64
 import json
-from typing import Dict, Any
+import asyncio
+from typing import Dict, Any, Optional
 
 router = APIRouter()
 
@@ -582,3 +583,72 @@ async def delete_store_info_mobile(
         raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi xóa thông tin cửa hàng: {str(e)}")
+
+@router.post("/documents/upload-website")
+async def upload_website(
+    website_url: str = Form(...),
+    source: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Crawl website sitemap and upload all found URLs as documents.
+    Streams progress in real-time by calling the upload-sitemap API from CHATBOT_API_BASE_URL.
+    """
+    async def generate_progress():
+        try:
+            # Lấy user_id từ current_user
+            user_id = str(current_user.id)
+            if not user_id:
+                yield f"data: {json.dumps({'status': 'error', 'message': '❌ Không thể xác định người dùng'})}\n\n"
+                return
+            
+            # Prepare form data for the external API
+            form_data = {
+                "website_url": website_url
+            }
+            if source:
+                form_data["source"] = source
+            
+            # Call the external streaming API
+            async with httpx.AsyncClient(timeout=None) as client:
+                url = f"{CHATBOT_API_BASE_URL}/upload-sitemap/{user_id}"
+                
+                async with client.stream(
+                    "POST",
+                    url,
+                    data=form_data,
+                    headers={
+                        "Accept": "text/event-stream",
+                        "Cache-Control": "no-cache",
+                        "Connection": "keep-alive"
+                    }
+                ) as response:
+                    if response.status_code != 200:
+                        yield f"data: {json.dumps({'status': 'error', 'message': f'❌ Lỗi từ ChatbotMobileStore: {response.status_code}'})}\n\n"
+                        return
+                    
+                    # Stream the response from the external API
+                    async for chunk in response.aiter_text():
+                        if chunk.strip():
+                            # Forward the chunk as-is since it's already in SSE format
+                            yield chunk
+                            # Small delay to prevent overwhelming
+                            await asyncio.sleep(0.01)
+                            
+        except httpx.RequestError as e:
+            yield f"data: {json.dumps({'status': 'error', 'message': f'❌ Không thể kết nối đến ChatbotMobileStore: {str(e)}'})}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'status': 'error', 'message': f'❌ Lỗi hệ thống: {str(e)}'})}\n\n"
+    
+    return StreamingResponse(
+        generate_progress(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "*",
+        }
+    )
+
