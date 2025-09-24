@@ -592,8 +592,62 @@ async def upload_website(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Crawl website sitemap and upload all found URLs as documents.
-    Streams progress in real-time by calling the upload-sitemap API from CHATBOT_API_BASE_URL.
+    Start a sitemap crawl task and return task_id immediately.
+    Use the task_id to get progress via /documents/sitemap-progress/{task_id} or cancel via /documents/cancel-crawl/{task_id}
+    """
+    try:
+        # Lấy user_id từ current_user
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        
+        # Prepare form data for the external API
+        form_data = {
+            "website_url": website_url
+        }
+        if source:
+            form_data["source"] = source
+        
+        # Call the external API to start crawl task
+        async with httpx.AsyncClient(timeout=30) as client:
+            url = f"{CHATBOT_API_BASE_URL}/start-sitemap-crawl/{user_id}"
+            
+            response = await client.post(
+                url,
+                data=form_data,
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/x-www-form-urlencoded"
+                }
+            )
+            
+            if response.status_code != 200:
+                raise HTTPException(
+                    status_code=response.status_code, 
+                    detail=f"Lỗi từ ChatbotMobileStore: {response.text}"
+                )
+            
+            result = response.json()
+            
+            # Add our own endpoints to the response
+            result["progress_url"] = f"/documents/sitemap-progress/{result['task_id']}"
+            result["cancel_url"] = f"/documents/cancel-crawl/{result['task_id']}"
+            
+            return result
+            
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobileStore: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi hệ thống: {str(e)}")
+
+@router.get("/documents/sitemap-progress/{task_id}")
+async def get_sitemap_progress(
+    task_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Stream progress for a specific crawl task.
     """
     async def generate_progress():
         try:
@@ -603,28 +657,23 @@ async def upload_website(
                 yield f"data: {json.dumps({'status': 'error', 'message': '❌ Không thể xác định người dùng'})}\n\n"
                 return
             
-            # Prepare form data for the external API
-            form_data = {
-                "website_url": website_url
-            }
-            if source:
-                form_data["source"] = source
-            
             # Call the external streaming API
             async with httpx.AsyncClient(timeout=None) as client:
-                url = f"{CHATBOT_API_BASE_URL}/upload-sitemap/{user_id}"
+                url = f"{CHATBOT_API_BASE_URL}/sitemap-progress/{task_id}"
                 
                 async with client.stream(
-                    "POST",
+                    "GET",
                     url,
-                    data=form_data,
                     headers={
                         "Accept": "text/event-stream",
                         "Cache-Control": "no-cache",
                         "Connection": "keep-alive"
                     }
                 ) as response:
-                    if response.status_code != 200:
+                    if response.status_code == 404:
+                        yield f"data: {json.dumps({'status': 'error', 'message': f'❌ Task {task_id} không tìm thấy'})}\n\n"
+                        return
+                    elif response.status_code != 200:
                         yield f"data: {json.dumps({'status': 'error', 'message': f'❌ Lỗi từ ChatbotMobileStore: {response.status_code}'})}\n\n"
                         return
                     
@@ -649,6 +698,47 @@ async def upload_website(
             "Connection": "keep-alive",
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Headers": "*",
+            "X-Task-ID": task_id,  # Return task ID in header
         }
     )
 
+@router.post("/documents/cancel-crawl/{task_id}")
+async def cancel_crawl(
+    task_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Cancel an active crawl task.
+    """
+    try:
+        # Lấy user_id từ current_user
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        
+        # Call the external API to cancel crawl task
+        async with httpx.AsyncClient(timeout=30) as client:
+            url = f"{CHATBOT_API_BASE_URL}/cancel-crawl/{task_id}"
+            
+            response = await client.post(
+                url,
+                headers={
+                    "Accept": "application/json"
+                }
+            )
+            
+            if response.status_code == 404:
+                raise HTTPException(status_code=404, detail=f"Task {task_id} không tìm thấy")
+            elif response.status_code != 200:
+                raise HTTPException(
+                    status_code=response.status_code, 
+                    detail=f"Lỗi từ ChatbotMobileStore: {response.text}"
+                )
+            
+            return response.json()
+            
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobileStore: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi hệ thống: {str(e)}")
