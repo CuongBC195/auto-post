@@ -44,6 +44,7 @@ from app.controllers import (
     zalo_controller,
     staffzalo_controller,
     zalo_ignored_controller,
+    zalo_bot_config_controller,
     order_controller,
     order_chatcustom_controller,
 )
@@ -128,6 +129,7 @@ app.include_router(chatbot_linhkien_controller.router, prefix="/api/v1/chatbot-l
 app.include_router(faq_mobile_controller.router, prefix="/api/v1", tags=["FAQ Mobile"])
 app.include_router(zalo_controller.router, prefix="/api/v1/zalo", tags=["Zalo"])
 app.include_router(zalo_ignored_controller.router, prefix="/api/v1/zalo", tags=["Zalo Ignored"])
+app.include_router(zalo_bot_config_controller.router, prefix="/api/v1/zalo", tags=["Zalo Bot Config"])
 app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Zalo"])
 app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])
 app.include_router(order_chatcustom_controller.router, prefix="/api/v1", tags=["Orders Custom"])
