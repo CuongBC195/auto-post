@@ -373,7 +373,8 @@ class ExcelService:
                 required_fields = []
                 if product_code_column:
                     required_fields.append(product_code_column)
-                required_fields += ["Tên thiết bị", "Màu sắc", "Dung lượng"]
+                # Không bắt buộc "Màu sắc" và "Dung lượng" nữa
+                required_fields += ["Tên thiết bị"]
                 if all((field not in row or pd.isna(row[field]) or not str(row[field]).strip()) for field in required_fields):
                     continue
 
@@ -382,7 +383,7 @@ class ExcelService:
                 if product_code_column and not pd.isna(row.get(product_code_column)):
                     product_code = str(row.get(product_code_column)).strip() or None
 
-                # Kiểm tra trùng lặp cho các dòng không có mã sản phẩm
+                # Kiểm tra trùng lặp cho các dòng không có mã sản phẩm (màu sắc và dung lượng là tùy chọn)
                 if not product_code:
                     device_name = safe_str(row.get("Tên thiết bị"))
                     color_name = safe_str(row.get("Màu sắc"))
@@ -393,17 +394,16 @@ class ExcelService:
                     battery_condition = safe_str(row.get("Tình trạng pin"))
                     warranty = safe_str(row.get("Bảo hành"))
 
-                    if device_name and color_name and dung_luong_str:
+                    if device_name:
                         device_info = await DeviceInfoRepository.get_by_model(db, device_name)
-                        color = await ColorRepository.get_by_name(db, color_name, None)
-                        
-                        match = re.search(r"(\d+)", dung_luong_str)
+                        color = await ColorRepository.get_by_name(db, color_name, None) if color_name else None
+                        match = re.search(r"(\d+)", dung_luong_str) if dung_luong_str else None
                         capacity = int(match.group(1)) if match else None
                         device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity) if device_info and capacity is not None else None
 
-                        if device_info and color and device_storage:
+                        if device_info:
                             duplicate_device = await user_device_repository.find_duplicate(
-                                db, user_id, device_info.id, color.id, device_storage.id,
+                                db, user_id, device_info.id, color.id if color else None, device_storage.id if device_storage else None,
                                 price, None, device_type, device_condition, battery_condition, warranty
                             )
                             if duplicate_device:
@@ -473,12 +473,6 @@ class ExcelService:
                         if "Tên thiết bị" not in row or pd.isna(row["Tên thiết bị"]) or not str(row["Tên thiết bị"]).strip():
                             errors.append(f"Dòng {current_row}: Thiếu trường 'Tên thiết bị'")
                             has_error = True
-                        if "Màu sắc" not in row or pd.isna(row["Màu sắc"]) or not str(row["Màu sắc"]).strip():
-                            errors.append(f"Dòng {current_row}: Thiếu trường 'Màu sắc'")
-                            has_error = True
-                        if "Dung lượng" not in row or pd.isna(row["Dung lượng"]) or not str(row["Dung lượng"]).strip():
-                            errors.append(f"Dòng {current_row}: Thiếu trường 'Dung lượng'")
-                            has_error = True
                         
                         if has_error:
                             error += 1
@@ -491,25 +485,13 @@ class ExcelService:
                             error += 1
                             continue
 
-                        color_name = str(row["Màu sắc"]).strip()
-                        color = await ColorRepository.get_by_name(db, color_name, None)
-                        if not color:
-                            errors.append(f"Dòng {current_row}: Không tìm thấy màu sắc '{color_name}'")
-                            error += 1
-                            continue
+                        color_name = safe_str(row.get("Màu sắc"))
+                        color = await ColorRepository.get_by_name(db, color_name, None) if color_name else None
 
-                        dung_luong_str = str(row["Dung lượng"])
-                        match = re.search(r"(\d+)", dung_luong_str)
-                        if not match:
-                            errors.append(f"Dòng {current_row}: Dung lượng không hợp lệ '{dung_luong_str}'")
-                            error += 1
-                            continue
-                        capacity = int(match.group(1))
-                        device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity)
-                        if not device_storage:
-                            errors.append(f"Dòng {current_row}: Không tìm thấy dung lượng '{dung_luong_str}' cho thiết bị '{device_name}'")
-                            error += 1
-                            continue
+                        dung_luong_str = safe_str(row.get("Dung lượng"))
+                        match = re.search(r"(\d+)", dung_luong_str) if dung_luong_str else None
+                        capacity = int(match.group(1)) if match else None
+                        device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity) if capacity is not None else None
 
                         battery_condition = safe_str(row.get("Tình trạng pin"))
                         warranty = safe_str(row.get("Bảo hành"))
@@ -520,8 +502,8 @@ class ExcelService:
                         updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
 
                         device_data = UserDeviceCreate(
-                            user_id=user_id, device_info_id=device_info.id, color_id=color.id, 
-                            device_storage_id=device_storage.id, warranty=warranty, device_condition=device_condition,
+                            user_id=user_id, device_info_id=device_info.id, color_id=color.id if color else None, 
+                            device_storage_id=device_storage.id if device_storage else None, warranty=warranty, device_condition=device_condition,
                             device_type=device_type, battery_condition=battery_condition, price=price,
                             wholesale_price=wholesale_price, inventory=inventory, notes=notes,
                             created_at=created_at, updated_at=updated_at, product_code=product_code # Use provided product_code
@@ -535,16 +517,10 @@ class ExcelService:
                             error += 1
                             errors.append(f"Dòng {current_row}: Lỗi khi tạo thiết bị mới: {str(create_error)}")
                 else:
-                    # Logic to create a new device
+                    # Logic to create a new device (màu sắc và dung lượng là tùy chọn)
                     has_error = False
                     if "Tên thiết bị" not in row or pd.isna(row["Tên thiết bị"]) or not str(row["Tên thiết bị"]).strip():
                         errors.append(f"Dòng {current_row}: Thiếu trường 'Tên thiết bị'")
-                        has_error = True
-                    if "Màu sắc" not in row or pd.isna(row["Màu sắc"]) or not str(row["Màu sắc"]).strip():
-                        errors.append(f"Dòng {current_row}: Thiếu trường 'Màu sắc'")
-                        has_error = True
-                    if "Dung lượng" not in row or pd.isna(row["Dung lượng"]) or not str(row["Dung lượng"]).strip():
-                        errors.append(f"Dòng {current_row}: Thiếu trường 'Dung lượng'")
                         has_error = True
                     
                     if has_error:
@@ -558,25 +534,13 @@ class ExcelService:
                         error += 1
                         continue
 
-                    color_name = str(row["Màu sắc"]).strip()
-                    color = await ColorRepository.get_by_name(db, color_name, None)
-                    if not color:
-                        errors.append(f"Dòng {current_row}: Không tìm thấy màu sắc '{color_name}'")
-                        error += 1
-                        continue
+                    color_name = safe_str(row.get("Màu sắc"))
+                    color = await ColorRepository.get_by_name(db, color_name, None) if color_name else None
 
-                    dung_luong_str = str(row["Dung lượng"])
-                    match = re.search(r"(\d+)", dung_luong_str)
-                    if not match:
-                        errors.append(f"Dòng {current_row}: Dung lượng không hợp lệ '{dung_luong_str}'")
-                        error += 1
-                        continue
-                    capacity = int(match.group(1))
-                    device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity)
-                    if not device_storage:
-                        errors.append(f"Dòng {current_row}: Không tìm thấy dung lượng '{dung_luong_str}' cho thiết bị '{device_name}'")
-                        error += 1
-                        continue
+                    dung_luong_str = safe_str(row.get("Dung lượng"))
+                    match = re.search(r"(\d+)", dung_luong_str) if dung_luong_str else None
+                    capacity = int(match.group(1)) if match else None
+                    device_storage = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info.id, capacity) if capacity is not None else None
 
                     battery_condition = safe_str(row.get("Tình trạng pin"))
                     warranty = safe_str(row.get("Bảo hành"))
@@ -584,7 +548,7 @@ class ExcelService:
                     wholesale_price = float(row["Giá bán buôn"]) if "Giá bán buôn" in row and not pd.isna(row["Giá bán buôn"]) else None
 
                     duplicate_device = await user_device_repository.find_duplicate(
-                        db, user_id, device_info.id, color.id, device_storage.id,
+                        db, user_id, device_info.id, color.id if color else None, device_storage.id if device_storage else None,
                         price, wholesale_price, device_type, device_condition, battery_condition, warranty
                     )
                     if duplicate_device:
@@ -596,8 +560,8 @@ class ExcelService:
                     updated_at = convert_to_vietnam_time(row["Ngày cập nhật"]) if "Ngày cập nhật" in row and not pd.isna(row["Ngày cập nhật"]) else None
 
                     device_data = UserDeviceCreate(
-                        user_id=user_id, device_info_id=device_info.id, color_id=color.id, 
-                        device_storage_id=device_storage.id, warranty=warranty, device_condition=device_condition,
+                        user_id=user_id, device_info_id=device_info.id, color_id=color.id if color else None, 
+                        device_storage_id=device_storage.id if device_storage else None, warranty=warranty, device_condition=device_condition,
                         device_type=device_type, battery_condition=battery_condition, price=price,
                         wholesale_price=wholesale_price, inventory=inventory, notes=notes,
                         created_at=created_at, updated_at=updated_at, product_code=None
