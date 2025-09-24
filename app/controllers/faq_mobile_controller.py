@@ -17,11 +17,13 @@ router = APIRouter(tags=["FAQ Mobile"])
 
 # Pydantic models for FAQ data
 class FaqCreate(BaseModel):
+    classification: str
     question: str
     answer: str
 
 class FaqRow(BaseModel):
     faq_id: str
+    classification: str
     question: str
     answer: str
     customer_id: str
