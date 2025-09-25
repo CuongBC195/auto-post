@@ -105,7 +105,7 @@ class UserRepository:
     @staticmethod
     async def get_all(db: AsyncSession, skip: int = 0, limit: int = 100) -> List[User]:
         """
-        Lấy danh sách người dùng với phân trang.
+        Lấy danh sách người dùng với phân trang, sắp xếp theo thứ tự mới nhất đứng đầu.
         
         Args:
             db: Database session
@@ -113,9 +113,9 @@ class UserRepository:
             limit: Số lượng bản ghi tối đa
             
         Returns:
-            Danh sách các đối tượng User
+            Danh sách các đối tượng User sắp xếp theo created_at giảm dần
         """
-        result = await db.execute(select(User).offset(skip).limit(limit))
+        result = await db.execute(select(User).order_by(User.created_at.desc()).offset(skip).limit(limit))
         return result.scalars().all()
     
     @staticmethod
