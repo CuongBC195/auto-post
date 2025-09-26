@@ -36,6 +36,8 @@ class User(Base):
     device_brands = relationship("DeviceBrand", back_populates="user", cascade="all, delete-orphan")
     product_components = relationship("ProductComponent", back_populates="user", cascade="all, delete-orphan")
     warranty_services = relationship("WarrantyService", back_populates="user", cascade="all, delete-orphan")
+    # Per-user sync URL (one-to-one)
+    sync_url = relationship("UserSyncUrl", back_populates="user", uselist=False, cascade="all, delete-orphan")
 
     # Chatbot Relationships
     chatbot_subscriptions = relationship("UserChatbotSubscription", back_populates="user", cascade="all, delete-orphan")

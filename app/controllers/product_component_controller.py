@@ -18,6 +18,7 @@ from fastapi import File, UploadFile
 from app.services.chatbot_sync_service import ChatbotSyncService
 from app.services.api_data_service import ApiDataService
 from app.database.database import async_session
+from app.repositories.user_sync_url_repository import UserSyncUrlRepository
 router = APIRouter()
 
 # Static routes should come before parameterized routes to avoid 422 path-matching against UUID
@@ -447,13 +448,22 @@ async def sync_from_api_and_export(
     """
     try:
         # Bước 1: Đồng bộ dữ liệu vào DB (chờ cho xong)
+        # BẮT BUỘC dùng URL đồng bộ riêng của người dùng
+        user_sync = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=True)
+        if not user_sync or not user_sync.url:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Vui lòng cấu hình Sync URL cá nhân trước khi đồng bộ."
+            )
+        api_url_override = user_sync.url
         sync_result = await ApiDataService.sync_product_components_from_api(
             db=db,
             user_id=current_user.id,
             background_tasks=background_tasks,
             current_user=current_user,
             is_today=False,
-            sync_individually=False 
+            sync_individually=False,
+            api_url_override=api_url_override 
         )
 
         # Bước 2: Chạy nền phần export và đồng bộ chatbot (tạo session riêng trong task)
@@ -481,13 +491,22 @@ async def sync_now_from_api_and_export(
     """
     try:
         # Bước 1: Đồng bộ dữ liệu vào DB (chờ cho xong)
+        # BẮT BUỘC dùng URL đồng bộ riêng của người dùng
+        user_sync = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=True)
+        if not user_sync or not user_sync.url:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Vui lòng cấu hình Sync URL cá nhân trước khi đồng bộ."
+            )
+        api_url_override = user_sync.url
         sync_result = await ApiDataService.sync_product_components_from_api(
             db=db,
             user_id=current_user.id,
             background_tasks=background_tasks,
             current_user=current_user,
             is_today=True,
-            sync_individually=False
+            sync_individually=False,
+            api_url_override=api_url_override
         )
 
         # Bước 2: Chạy nền phần export và đồng bộ chatbot (tạo session riêng trong task)

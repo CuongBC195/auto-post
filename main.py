@@ -47,6 +47,7 @@ from app.controllers import (
     zalo_bot_config_controller,
     order_controller,
     order_chatcustom_controller,
+    user_sync_url_controller,
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -133,6 +134,7 @@ app.include_router(zalo_bot_config_controller.router, prefix="/api/v1/zalo", tag
 app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Zalo"])
 app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])
 app.include_router(order_chatcustom_controller.router, prefix="/api/v1", tags=["Orders Custom"])
+app.include_router(user_sync_url_controller, prefix="/api/v1", tags=["User Sync URL"])
 
 
 @app.get("/")

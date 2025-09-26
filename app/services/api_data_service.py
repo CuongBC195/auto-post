@@ -82,7 +82,8 @@ class ApiDataService:
         background_tasks: BackgroundTasks,
         current_user: User,
         is_today: bool = False,
-        sync_individually: bool = True
+        sync_individually: bool = True,
+        api_url_override: Optional[str] = None
     ) -> Dict[str, int]:
         """
         Đồng bộ dữ liệu linh kiện từ API bên ngoài.
@@ -98,8 +99,8 @@ class ApiDataService:
         Returns:
             Dict chứa thống kê đồng bộ
         """
-        # Lấy URL API từ environment
-        api_url = os.getenv("API_DATA")
+        # Lấy URL API từ environment hoặc override theo user
+        api_url = api_url_override or os.getenv("API_DATA")
         if not api_url:
             raise HTTPException(
                 status_code=500,
@@ -108,7 +109,7 @@ class ApiDataService:
         
         # Thêm param is_today nếu cần
         if is_today:
-            api_url += "?is_today=true"
+            api_url = f"{api_url}&is_today=true" if ("?" in api_url) else f"{api_url}?is_today=true"
             
         try:
             # Gọi API để lấy dữ liệu

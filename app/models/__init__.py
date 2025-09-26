@@ -24,6 +24,7 @@ from app.models.chatbot_plan import ChatbotPlan, chatbot_plan_service_associatio
 from app.models.user_chatbot_subscription import UserChatbotSubscription
 from app.models.user_api_key import UserApiKey
 from app.models.material import Material
+from app.models.user_sync_url import UserSyncUrl
 # ProductComponentProperty model removed due to schema change
 
 __all__ = [
@@ -54,4 +55,5 @@ __all__ = [
     "UserChatbotSubscription",
     "UserApiKey",
     "Material",
+    "UserSyncUrl",
 ]
