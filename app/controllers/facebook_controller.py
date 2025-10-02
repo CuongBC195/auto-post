@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from typing import List
 from uuid import UUID
 import httpx
@@ -12,6 +13,8 @@ from app.database.database import get_db
 from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
 from app.services.facebook_acc_service import FacebookService
 from app.middlewares.subscription_middleware import check_active_subscription
+from app.models.social_account import SocialAccount
+from app.utils.crypto import token_encryption
 
 from app.configs.settings import settings
 
@@ -22,7 +25,7 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://say-confidential-wyoming-acquisition.trycloudflare.com/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://required-discuss-mainland-module.trycloudflare.com/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
@@ -152,6 +155,100 @@ async def get_instagram_accounts(
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
     instagram_accounts = [acc for acc in accounts if acc["platform"] == "youtube"]
     return [FacebookResponse(**acc) for acc in instagram_accounts]
+
+
+@router.get("/conversations")
+async def list_page_conversations(
+    page_id: str = Query(..., description="Facebook Page ID được liên kết (dùng PAT của Page này)"),
+    platform: str = Query("messenger", pattern="^(messenger|instagram)$"),
+    limit: int = Query(25, ge=1, le=100),
+    before: str | None = Query(None),
+    after: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    # Tìm Page thuộc user và giải mã Page Access Token
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        pat = token_encryption.decrypt(acc.access_token)
+    except Exception:
+        raise HTTPException(400, detail="Token Page không hợp lệ")
+
+    url = f"{settings.FACEBOOK_API_BASE_URL}/{page_id}/conversations"
+    # Request key fields so frontend can render like Messenger
+    params: dict = {
+        "access_token": pat,
+        "platform": platform,
+        "limit": limit,
+        # Include participants, updated_time, snippet (last message preview), and unread_count
+        "fields": "participants.limit(10){id,name},updated_time,snippet,unread_count"
+    }
+    if before:
+        params["before"] = before
+    if after:
+        params["after"] = after
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r = await client.get(url, params=params)
+        # Trả lỗi rõ ràng từ Graph API
+        if r.status_code != 200:
+            try:
+                err = r.json()
+            except Exception:
+                err = {"error": {"message": r.text}}
+            raise HTTPException(r.status_code, detail=err)
+        return r.json()
+
+
+@router.get("/conversations/{conversation_id}/messages")
+async def get_conversation_messages(
+    conversation_id: str,
+    page_id: str = Query(..., description="Facebook Page ID để lấy PAT"),
+    limit: int = Query(20, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    # Tìm Page thuộc user và giải mã PAT
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        pat = token_encryption.decrypt(acc.access_token)
+    except Exception:
+        raise HTTPException(400, detail="Token Page không hợp lệ")
+
+    # Expand messages với các trường cần thiết, giới hạn 20 theo khuyến nghị
+    url = f"{settings.FACEBOOK_API_BASE_URL}/{conversation_id}"
+    fields = f"messages.limit({limit}){{id,created_time,from,to,message}}"
+    params = {"access_token": pat, "fields": fields}
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r = await client.get(url, params=params)
+        if r.status_code != 200:
+            try:
+                err = r.json()
+            except Exception:
+                err = {"error": {"message": r.text}}
+            raise HTTPException(r.status_code, detail=err)
+        return r.json()
 
 
 @router.get("/{account_id}", response_model=FacebookResponse)

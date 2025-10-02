@@ -7,7 +7,6 @@ from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, Dict, Any
 from zoneinfo import ZoneInfo
-
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
 from app.dto.facebook_dto import FacebookTokenRequest, PlatformEnum
@@ -22,14 +21,13 @@ from app.services.facebook_service import (
     post_video_to_facebook_page,
     post_reel_to_facebook_page,
     poll_facebook_video_status,
-    post_multiple_photos_to_facebook_page
+    post_multiple_photos_to_facebook_page,
 )
 from sqlalchemy.exc import NoResultFound
-# Sử dụng hàm _extract_urls đã khai báo trong InstagramService để tái sử dụng logic tách URL JSON/list
 from app.services.instagram_acc_service import InstagramService
 from app.models.platform_post_media_asset import platform_post_media_asset
+from app.configs.settings import settings
 
-# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
 def now_vn_naive():
     return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
@@ -697,6 +695,41 @@ class FacebookService:
             "fb_type": fb_post_type,
             "fb_response": fb_response
         }
+ 
+    @staticmethod
+    async def _subscribe_page_webhooks(page_id: str, page_access_token: str, fields: list[str] | None = None) -> bool:
+        """
+        Đăng ký nhận Webhooks cho một Facebook Page qua /{PAGE-ID}/subscribed_apps.
+        Trả về True nếu thành công, False nếu thất bại. Không raise để tránh chặn luồng chính.
+        """
+        try:
+            subscribed_fields = fields or [
+                "messages",
+                "message_reactions",
+                "message_reads",
+                "message_deliveries",
+                "message_echoes",
+                "messaging_postbacks",
+                "messaging_optins",
+                "messaging_handovers",
+                "standby",
+            ]
+            url = f"{settings.FACEBOOK_API_BASE_URL}/{page_id}/subscribed_apps"
+            params = {
+                "access_token": page_access_token,
+                "subscribed_fields": ",".join(subscribed_fields),
+            }
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.post(url, params=params)
+            if resp.status_code == 200:
+                print(f"✅ Subscribed webhooks cho Page {page_id}: {params['subscribed_fields']}")
+                return True
+            else:
+                print(f"⚠️ Không thể subscribe webhooks cho Page {page_id}: {resp.status_code} {resp.text}")
+                return False
+        except Exception as e:
+            print(f"❌ Lỗi subscribe webhooks cho Page {page_id}: {e}")
+            return False
 
     @staticmethod
     async def add_all_facebook_pages(
@@ -800,6 +833,13 @@ class FacebookService:
                     if fb_account:
                         saved_accounts.append(fb_account)
                         print(f"Lưu Facebook Page: {page_name} (ID: {page_id})")
+                        # Đăng ký Webhooks để nhận sự kiện từ Messenger cho Page
+                        try:
+                            ok = await FacebookService._subscribe_page_webhooks(page_id, page_access_token)
+                            if not ok:
+                                print(f"⚠️ Subscribe webhooks không thành công cho Page {page_name} ({page_id})")
+                        except Exception as sub_err:
+                            print(f"⚠️ Lỗi khi subscribe webhooks cho Page {page_name} ({page_id}): {sub_err}")
 
                     # Kiểm tra Instagram Business Account liên kết
                     try:
