@@ -50,7 +50,7 @@ class DeviceInfoService:
         device_create_dto = DeviceInfoCreate(**device_data)
         db_device_info = await DeviceInfoRepository.create(db, device_create_dto)
         
-        return DeviceInfoService._convert_to_dto(db_device_info, db)
+        return await DeviceInfoService._convert_to_dto(db_device_info, db)
     
     @staticmethod
     async def get_device_info(db: AsyncSession, device_info_id: uuid.UUID) -> DeviceInfoRead:
@@ -67,7 +67,7 @@ class DeviceInfoService:
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id)
         if not device_info:
             raise NotFoundException("Không tìm thấy thông tin máy")
-        return DeviceInfoService._convert_to_dto(device_info, db)
+        return await DeviceInfoService._convert_to_dto(device_info, db)
     
     @staticmethod
     async def update_device_info(db: AsyncSession, device_info_id: uuid.UUID, data: DeviceInfoUpdate, current_user: User) -> DeviceInfoRead:
@@ -93,7 +93,7 @@ class DeviceInfoService:
         # Cập nhật dữ liệu thông qua repository
         db_device_info = await DeviceInfoRepository.update(db, device_info_id, data)
         
-        return DeviceInfoService._convert_to_dto(db_device_info, db)
+        return await DeviceInfoService._convert_to_dto(db_device_info, db)
     
     @staticmethod
     async def delete_device_info(db: AsyncSession, device_info_id: uuid.UUID, current_user) -> bool:
