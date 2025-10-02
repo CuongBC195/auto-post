@@ -22,13 +22,13 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://autodangbai.doiquanai.vn/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://say-confidential-wyoming-acquisition.trycloudflare.com/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
     "pages_read_engagement", "pages_manage_metadata", "pages_read_user_content",
     "pages_manage_posts", "pages_manage_engagement", "instagram_basic",
-    "instagram_content_publish", "instagram_manage_insights"
+    "instagram_content_publish", "instagram_manage_insights","pages_messaging"
 ])
 
 

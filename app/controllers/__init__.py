@@ -29,6 +29,7 @@ from app.controllers.zalo_bot_config_controller import router as zalo_bot_config
 from app.controllers.order_controller import router as order_router
 from app.controllers.order_chatcustom_controller import router as order_chatcustom_router
 from app.controllers.user_sync_url_controller import router as user_sync_url_controller
+from app.controllers.messenger_webhook_controller import router as messenger_router
 
 __all__ = [
     "user_router",
@@ -62,4 +63,5 @@ __all__ = [
     "order_router",
     "order_chatcustom_router",
     "user_sync_url_controller",
+    "messenger_router",
 ]

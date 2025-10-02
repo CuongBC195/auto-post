@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     FACEBOOK_API_BASE_URL: str = f"https://graph.facebook.com/{FACEBOOK_API_VERSION}"
     FACEBOOK_APP_ID: str
     FACEBOOK_APP_SECRET: str
+    FACEBOOK_VERIFY_TOKEN: str | None = None
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = ""
