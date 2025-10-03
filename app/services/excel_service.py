@@ -389,8 +389,8 @@ class ExcelService:
                     color_name = safe_str(row.get("Màu sắc"))
                     dung_luong_str = safe_str(row.get("Dung lượng"))
                     price = float(row["Giá bán lẻ"]) if "Giá bán lẻ" in row and not pd.isna(row["Giá bán lẻ"]) else 0
-                    device_type = safe_str(row.get("Loại máy")) or "Mới"
-                    device_condition = safe_str(row.get("Tình trạng máy")) or "Cũ"
+                    device_type = safe_str(row.get("Loại máy"))
+                    device_condition = safe_str(row.get("Tình trạng máy"))
                     battery_condition = safe_str(row.get("Tình trạng pin"))
                     warranty = safe_str(row.get("Bảo hành"))
 
@@ -414,8 +414,8 @@ class ExcelService:
                 # Không kiểm tra hợp lệ các trường còn lại
                 price = float(row["Giá bán lẻ"]) if "Giá bán lẻ" in row and not pd.isna(row["Giá bán lẻ"]) else 0
                 inventory = int(float(row["Tồn kho"])) if "Tồn kho" in row and not pd.isna(row["Tồn kho"]) else 0
-                device_condition = str(row["Tình trạng máy"]).strip() if "Tình trạng máy" in row and not pd.isna(row["Tình trạng máy"]) else "Cũ"  # Default to "Cũ" if not provided
-                device_type = str(row["Loại máy"]).strip() if "Loại máy" in row and not pd.isna(row["Loại máy"]) else "Mới"  # Default to "Mới" if not provided
+                device_condition = str(row["Tình trạng máy"]).strip() if "Tình trạng máy" in row and not pd.isna(row["Tình trạng máy"]) else ""  # Default to "Cũ" if not provided
+                device_type = str(row["Loại máy"]).strip() if "Loại máy" in row and not pd.isna(row["Loại máy"]) else ""  # Default to "Mới" if not provided
 
                 if product_code:
                     existing_device = await user_device_repository.get_by_product_code_and_user_id(db, product_code, user_id)

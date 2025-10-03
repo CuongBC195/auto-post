@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, UniqueConstraint, Integer
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from zoneinfo import ZoneInfo
 
@@ -28,6 +28,9 @@ class MessengerBotConfig(Base):
     # Toggles
     mobile_enabled = Column(Boolean, nullable=False, default=True)
     custom_enabled = Column(Boolean, nullable=False, default=False)
+
+    # TTL tạm dừng tự động (phút) khi phát hiện người thật takeover qua echo; 0 = tắt tính năng
+    pause_ttl_minutes = Column(Integer, nullable=False, default=10)
 
     created_at = Column(DateTime, default=now_vn_naive)
     updated_at = Column(DateTime, default=now_vn_naive, onupdate=now_vn_naive)
