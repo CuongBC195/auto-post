@@ -492,12 +492,24 @@ async def receive_webhook(
                 # Best-effort: do not block webhook on single event failure
                 try:
                     if recipient_id or page_id:
+                        # If we already have a record with the same mid, update it instead of inserting a duplicate
+                        mid_existing = event.get("message", {}).get("mid") if event.get("message") else None
+                        if mid_existing:
+                            from sqlalchemy import select as _select
+                            result = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid_existing))
+                            existing_msg = result.scalars().first()
+                            if existing_msg:
+                                existing_msg.status = "error"
+                                existing_msg.error = str(e)
+                                await db.commit()
+                                continue
+
                         fail = MessengerMessage(
                             user_id=user_obj.id if 'user_obj' in locals() and user_obj else None,
                             page_id=recipient_id or page_id,
                             sender_id=sender_id,
                             recipient_id=recipient_id or page_id,
-                            message_mid=event.get("message", {}).get("mid") if event.get("message") else None,
+                            message_mid=mid_existing,
                             message_text=event.get("message", {}).get("text") if event.get("message") else None,
                             attachments=event.get("message", {}).get("attachments") if event.get("message") else None,
                             timestamp_ms=event.get("timestamp"),
