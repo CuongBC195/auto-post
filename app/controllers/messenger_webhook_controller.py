@@ -1,8 +1,105 @@
+from __future__ import annotations
+def _now_vn_naive() -> datetime:
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+
+
+async def _get_pause_ttl_minutes(db: AsyncSession, user_id, page_id: str) -> int:
+    """
+    Lấy TTL tạm dừng (phút) từ cấu hình bot theo từng Page. Mặc định 10 nếu không có cấu hình.
+    TTL = 0 nghĩa là tắt tính năng auto-pause.
+    """
+    stmt = select(MessengerBotConfig).where(
+        MessengerBotConfig.user_id == user_id,
+        MessengerBotConfig.page_id == page_id,
+    )
+    res = await db.execute(stmt)
+    cfg = res.scalars().first()
+    if not cfg:
+        return 10
+    # If value is None (unset), default to 10. If explicitly 0, keep 0 (feature off).
+    try:
+        raw = getattr(cfg, "pause_ttl_minutes", None)
+        ttl = int(raw) if raw is not None else 10
+    except Exception:
+        ttl = 10
+    return max(ttl, 0)
+
+
+async def _set_paused(db: AsyncSession, user_id, page_id: str, psid: str, ttl_minutes: int, reason: str = "human_takeover") -> None:
+    """
+    Đặt paused_until = now + ttl phút cho hội thoại (user_id, page_id, psid).
+    Nếu ttl_minutes <= 0 thì không làm gì.
+    """
+    if ttl_minutes <= 0:
+        return
+    now = _now_vn_naive()
+    paused_until = now + timedelta(minutes=ttl_minutes)
+    # upsert
+    stmt = select(MessengerConversationState).where(
+        MessengerConversationState.user_id == user_id,
+        MessengerConversationState.page_id == page_id,
+        MessengerConversationState.psid == psid,
+    )
+    res = await db.execute(stmt)
+    st = res.scalars().first()
+    if not st:
+        st = MessengerConversationState(
+            user_id=user_id,
+            page_id=page_id,
+            psid=psid,
+            paused_until=paused_until,
+            reason=reason,
+        )
+        db.add(st)
+    else:
+        st.paused_until = paused_until
+        st.reason = reason
+    await db.commit()
+
+
+async def _is_paused(db: AsyncSession, user_id, page_id: str, psid: str) -> bool:
+    """
+    Kiểm tra hội thoại có đang paused không; nếu hết hạn thì tự clear.
+    """
+    now = _now_vn_naive()
+    stmt = select(MessengerConversationState).where(
+        MessengerConversationState.user_id == user_id,
+        MessengerConversationState.page_id == page_id,
+        MessengerConversationState.psid == psid,
+    )
+    res = await db.execute(stmt)
+    st = res.scalars().first()
+    if not st or not st.paused_until:
+        return False
+    if st.paused_until > now:
+        return True
+    # Hết hạn: clear
+    st.paused_until = None
+    await db.commit()
+    return False
+
+def _extract_psid_from_event(event) -> str | None:
+    """
+    Lấy PSID từ event một cách an toàn.
+    - Echo (page -> user): PSID nằm ở recipient.id
+    - Inbound (user -> page): PSID nằm ở sender.id
+    """
+    try:
+        msg = event.get("message", {}) or {}
+        if msg.get("is_echo"):
+            return event.get("recipient", {}).get("id")
+        return event.get("sender", {}).get("id")
+    except Exception:
+        return None
+
 import hmac
 import hashlib
 import json
 from typing import Optional
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +111,7 @@ from app.configs.settings import settings
 from app.models.social_account import SocialAccount
 from app.models.messenger_message import MessengerMessage
 from app.models.messenger_bot_config import MessengerBotConfig
+from app.models.messenger_conversation_state import MessengerConversationState
 from app.models.user import User
 from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
@@ -21,6 +119,7 @@ from app.repositories.user_chatbot_subscription_repository import UserChatbotSub
 from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
 from app.middlewares.subscription_middleware import check_active_subscription
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 FACEBOOK_API_BASE_URL = settings.FACEBOOK_API_BASE_URL
@@ -194,6 +293,7 @@ async def receive_webhook(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON body")
 
+
     if body.get("object") != "page":
         # Not a page subscription
         raise HTTPException(status_code=404, detail="Not a page subscription")
@@ -209,35 +309,124 @@ async def receive_webhook(
                 recipient_id = event.get("recipient", {}).get("id")
                 timestamp_ms = event.get("timestamp")
 
-                # Only process text messages from users (not echoes)
+
+                # Handle delivery/read receipts first (they do not include 'message')
+                delivery_obj = event.get("delivery")
+                if delivery_obj:
+                    # Resolve account by Page ID from entry
+                    user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
+                    if user_obj:
+                        mids = delivery_obj.get("mids") or []
+                        if mids:
+                            from sqlalchemy import select as _select
+                            for d_mid in mids:
+                                existing = await db.execute(
+                                    _select(MessengerMessage).where(
+                                        MessengerMessage.message_mid == d_mid,
+                                        MessengerMessage.direction == "out",
+                                        MessengerMessage.user_id == user_obj.id,
+                                    )
+                                )
+                                mm = existing.scalars().first()
+                                if mm:
+                                    if mm.status != "read":  # keep 'read' as highest state
+                                        mm.status = "delivered"
+                                else:
+                                    # No echo/outbound persisted for this MID -> likely human-sent from page tools
+                                    psid = sender_id or _extract_psid_from_event(event)
+                                    if psid:
+                                        try:
+                                            ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id or "")
+                                            logger.info(
+                                                "Auto-pause decision: user_id=%s page_id=%s psid=%s ttl=%s reason=human_delivery",
+                                                user_obj.id,
+                                                page_id,
+                                                psid,
+                                                ttl,
+                                            )
+                                        except Exception:
+                                            ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id or "")
+                                        await _set_paused(db, user_obj.id, page_id or "", psid, ttl, reason="human_delivery")
+                            await db.commit()
+                    continue
+
+                read_obj = event.get("read")
+                if read_obj:
+                    # Resolve account by Page ID from entry
+                    user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
+                    if user_obj:
+                        watermark = read_obj.get("watermark")
+                        # For read: sender.id is PSID
+                        psid = sender_id or _extract_psid_from_event(event)
+                        if watermark and psid:
+                            from sqlalchemy import select as _select
+                            res = await db.execute(
+                                _select(MessengerMessage).where(
+                                    MessengerMessage.user_id == user_obj.id,
+                                    MessengerMessage.page_id == page_id,
+                                    MessengerMessage.direction == "out",
+                                    MessengerMessage.recipient_id == psid,
+                                    MessengerMessage.timestamp_ms <= watermark,
+                                )
+                            )
+                            for mm in res.scalars().all():
+                                mm.status = "read"
+                            await db.commit()
+                    continue
+
+                # Process message events: handle echo first (logging + auto-pause), then inbound text
                 message_obj = event.get("message")
                 if not message_obj:
                     continue
                 if message_obj.get("is_echo"):
-                    # Store echo as outgoing for record and skip reply
-                    user_obj, page_token, acc = await _get_user_and_page_token_by_page_id(db, recipient_id or page_id or "")
+                    # Store echo as outgoing for record; if echo không phải của app => auto-pause TTL
+                    # Quan trọng: tra cứu theo PAGE_ID (entry.id), không dùng recipient_id (PSID)
+                    user_obj, page_token, acc = await _get_user_and_page_token_by_page_id(db, page_id or "")
                     if user_obj:
                         # Avoid duplicate by mid
                         mid = message_obj.get("mid")
                         if mid:
                             from sqlalchemy import select as _select
                             existing = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid))
-                            if existing.scalars().first():
-                                continue
-                        msg = MessengerMessage(
-                            user_id=user_obj.id,
-                            page_id=page_id,  # always store Page ID here
-                            sender_id=sender_id,
-                            recipient_id=recipient_id or page_id,
-                            message_mid=mid,
-                            message_text=message_obj.get("text"),
-                            attachments=message_obj.get("attachments"),
-                            timestamp_ms=timestamp_ms,
-                            direction="out",
-                            status="replied",
-                        )
-                        db.add(msg)
-                        await db.commit()
+                            already = existing.scalars().first() is not None
+                        else:
+                            already = False
+                        # Lưu echo out nếu chưa có
+                        if not already:
+                            msg = MessengerMessage(
+                                user_id=user_obj.id,
+                                page_id=page_id,  # always store Page ID here
+                                sender_id=sender_id,
+                                recipient_id=recipient_id or page_id,
+                                message_mid=mid,
+                                message_text=message_obj.get("text"),
+                                attachments=message_obj.get("attachments"),
+                                timestamp_ms=timestamp_ms,
+                                direction="out",
+                                status="replied",
+                            )
+                            db.add(msg)
+                            await db.commit()
+
+                        # Phát hiện echo từ người thật (không phải app hiện tại)
+                        app_id = message_obj.get("app_id")
+                        is_human_echo = (app_id is None) or (str(app_id) != str(settings.FACEBOOK_APP_ID))
+                        if is_human_echo:
+                            ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id)
+                            # PSID trong echo là recipient.id
+                            psid = _extract_psid_from_event(event) or recipient_id or ""
+                            if psid:
+                                try:
+                                    logger.info(
+                                        "Auto-pause decision: user_id=%s page_id=%s psid=%s ttl=%s reason=human_echo",
+                                        user_obj.id,
+                                        page_id,
+                                        psid,
+                                        ttl,
+                                    )
+                                except Exception:
+                                    pass
+                                await _set_paused(db, user_obj.id, page_id, psid, ttl, reason="human_echo")
                     continue
 
                 text = message_obj.get("text")
@@ -257,7 +446,8 @@ async def receive_webhook(
                 if mid:
                     from sqlalchemy import select as _select
                     existing_in = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid))
-                    if existing_in.scalars().first():
+                    ex = existing_in.scalars().first()
+                    if ex:
                         continue
 
                 inbound = MessengerMessage(
@@ -275,8 +465,23 @@ async def receive_webhook(
                 db.add(inbound)
                 await db.commit()
 
+                # Check paused state before generating reply
+                page_for_conv = (recipient_id or page_id)
+                paused = await _is_paused(db, user_obj.id, page_for_conv, sender_id)
+                if paused:
+                    try:
+                        logger.info(
+                            "Conversation paused: page_id=%s psid=%s - skip auto-reply",
+                            page_for_conv,
+                            sender_id,
+                        )
+                    except Exception:
+                        pass
+                    # Đang tạm dừng: không trả lời
+                    continue
+
                 # Generate reply via chatbot
-                reply = await _generate_reply(db, user_obj.id, recipient_id or page_id, sender_id, text)
+                reply = await _generate_reply(db, user_obj.id, page_for_conv, sender_id, text)
 
                 if reply:
                     # Send reply back to PSID
@@ -322,11 +527,13 @@ async def get_bot_config(
     res = await db.execute(stmt)
     cfg = res.scalars().first()
     if not cfg:
-        return {"page_id": page_id, "mobile_enabled": True, "custom_enabled": False}
+        return {"page_id": page_id, "mobile_enabled": True, "custom_enabled": False, "pause_ttl_minutes": 10}
     return {
         "page_id": page_id,
         "mobile_enabled": bool(cfg.mobile_enabled),
         "custom_enabled": bool(cfg.custom_enabled),
+        # If None (unset), show 10; if explicitly 0, keep 0
+        "pause_ttl_minutes": (int(getattr(cfg, "pause_ttl_minutes", 0)) if getattr(cfg, "pause_ttl_minutes", None) is not None else 10),
     }
 
 
@@ -339,8 +546,9 @@ async def set_bot_config(
 ):
     mobile_enabled = payload.get("mobile_enabled")
     custom_enabled = payload.get("custom_enabled")
-    if mobile_enabled is None and custom_enabled is None:
-        raise HTTPException(status_code=400, detail="Cần cung cấp mobile_enabled hoặc custom_enabled")
+    pause_ttl_minutes = payload.get("pause_ttl_minutes")
+    if mobile_enabled is None and custom_enabled is None and pause_ttl_minutes is None:
+        raise HTTPException(status_code=400, detail="Cần cung cấp ít nhất một trong các trường: mobile_enabled, custom_enabled, pause_ttl_minutes")
 
     stmt = select(MessengerBotConfig).where(
         MessengerBotConfig.user_id == current_user.id,
@@ -355,6 +563,7 @@ async def set_bot_config(
             page_id=page_id,
             mobile_enabled=bool(mobile_enabled) if mobile_enabled is not None else True,
             custom_enabled=bool(custom_enabled) if custom_enabled is not None else False,
+            pause_ttl_minutes=int(pause_ttl_minutes) if pause_ttl_minutes is not None else 10,
         )
         db.add(cfg)
     else:
@@ -362,6 +571,11 @@ async def set_bot_config(
             cfg.mobile_enabled = bool(mobile_enabled)
         if custom_enabled is not None:
             cfg.custom_enabled = bool(custom_enabled)
+        if pause_ttl_minutes is not None:
+            try:
+                cfg.pause_ttl_minutes = max(int(pause_ttl_minutes), 0)
+            except Exception:
+                raise HTTPException(status_code=400, detail="pause_ttl_minutes phải là số nguyên không âm")
 
     await db.commit()
 
@@ -369,4 +583,5 @@ async def set_bot_config(
         "page_id": page_id,
         "mobile_enabled": bool(cfg.mobile_enabled),
         "custom_enabled": bool(cfg.custom_enabled),
+        "pause_ttl_minutes": int(getattr(cfg, "pause_ttl_minutes", 10) or 0),
     }
