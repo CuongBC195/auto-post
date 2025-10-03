@@ -152,7 +152,6 @@ class ExcelService:
         for col in df.columns:
             normalized = str(col).strip().lower()
             # Xử lý các ký tự đặc biệt Vietnamese
-            normalized = normalized.replace("ỏ", "o")  # Handle Vietnamese characters
             normalized = (normalized
                          .replace(" ", "_")
                          .replace("→", "_")
@@ -198,7 +197,13 @@ class ExcelService:
                         logger.warning(f"Invalid device ID format: {device_id_raw}, will create new device")
                 
                 # --- 2. Xử lý Vật liệu --- 
-                materials_raw = row.get("vat_lieu_vo") or row.get("vật_liệu_vỏ") or row.get("vat_lieu_vỏ")
+                # Hỗ trợ cả tiêu đề từ file export và các biến thể normalize trước đây
+                materials_raw = (
+                    row.get("vật_liệu_vỏ")
+                    or row.get("vật_liệu_vo")
+                    or row.get("vat_lieu_vỏ")
+                    or row.get("vat_lieu_vo")
+                )
                 logger.info(f"Materials raw value for model '{model_name}': {materials_raw}")
                 material_ids = []
                 if pd.notna(materials_raw):
@@ -258,7 +263,13 @@ class ExcelService:
                     'connectivity_os': safe_str(row.get("ket_noi___hđh")),
                     'color_english': safe_str(row.get("mau_sac_tieng_anh")),
                     'dimensions_weight': safe_str(row.get("kich_thuoc___trong_luong")),
-                    'sensors_health_features': safe_str(row.get("cảm_biến_tính_năng_sức_khỏe")),
+                    # Chấp nhận cả tiêu đề export và biến thể do normalize lỗi 'ỏ' -> 'o'
+                    'sensors_health_features': safe_str(
+                        row.get("cảm_biến_tính_năng_sức_khỏe")
+                        or row.get("cảm_biến_tính_năng_sức_khoe")
+                        or row.get("cảm_biến__tính_năng_sức_khỏe")
+                        or row.get("cam_bien_tinh_nang_suc_khoe")
+                    ),
                     'warranty': safe_str(row.get("bao_hanh")),
                     'brand': safe_str(row.get("brand")),
                     'user_id': user_id_for_import
