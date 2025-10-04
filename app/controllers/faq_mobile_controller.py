@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+import json
+import os
+from fastapi import APIRouter, Depends, Form, HTTPException, status, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import httpx
@@ -66,52 +68,104 @@ async def get_all_faqs(
             detail=str(e)
         )
 
+# @router.post("/mobile-faq")
+# async def add_faq(
+#     faq_data: FaqCreate,
+#     db: AsyncSession = Depends(get_db),
+#     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
+# ):
+#     """Thêm mới một cặp FAQ thông qua ChatbotMobile API."""
+#     try:
+#         current_user, scopes = auth_result
+#         customer_id = str(current_user.id)
+        
+#         async with httpx.AsyncClient() as client:
+#             response = await client.post(
+#                 f"{settings.CHATBOT_API_BASE_URL}/faq/{customer_id}",
+#                 json=faq_data.model_dump()
+#             )
+            
+#             if response.status_code == 200:
+#                 result = response.json()
+#                 return ResponseModel.success(
+#                     data=result,
+#                     message="FAQ đã được thêm thành công"
+#                 )
+#             else:
+#                 raise HTTPException(
+#                     status_code=response.status_code,
+#                     detail=f"Lỗi từ ChatbotMobile API: {response.text}"
+#                 )
+                
+#     except httpx.RequestError as e:
+#         logger.error(f"Request error when calling ChatbotMobile API: {e}")
+#         raise HTTPException(
+#             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+#             detail="Không thể kết nối đến ChatbotMobile API"
+#         )
+#     except Exception as e:
+#         logger.error(f"Error in add_faq: {e}")
+#         raise HTTPException(
+#             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+#             detail=str(e)
+#         )
+
 @router.post("/mobile-faq")
 async def add_faq(
-    faq_data: FaqCreate,
+    faq_data: str = Form(...),
+    file: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
 ):
-    """Thêm mới một cặp FAQ thông qua ChatbotMobile API."""
+    """
+    Tạo mới hoặc cập nhật thông tin cặp FAQ.
+    Nếu có file, upload lên cloud và ghi đè URL vào faq_data.image.
+    Gọi API từ ChatbotMobile.
+    """
     try:
+        # Lấy user_id từ current_user
         current_user, scopes = auth_result
         customer_id = str(current_user.id)
+        if not customer_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        
+        # Parse JSON string thành dictionary
+        try:
+            faq_data_dict = json.loads(faq_data)
+        except json.JSONDecodeError as e:
+            raise HTTPException(status_code=400, detail=f"faq_data không phải là JSON hợp lệ: {str(e)}")
+        
+        # Chỉ upload file nếu có file được gửi lên
+        if file and file.filename:
+            from app.services.file_storage_service import FileStorageService
+            upload_result = await FileStorageService.upload_file_to_cms(file, customer_id)
+            
+            # Ghi đè URL public vào store_info.store_image
+            faq_data_dict["image"] = upload_result["public_url"]
+        
+        # Gọi API ChatbotMobile để lưu thông tin cửa hàng
+        chatbot_mobile_url = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
         
         async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{settings.CHATBOT_API_BASE_URL}/faq/{customer_id}",
-                json=faq_data.model_dump()
-            )
+            url = f"{chatbot_mobile_url}/faq/{customer_id}"
+            headers = {"Content-Type": "application/json"}
+            response = await client.post(url, json=faq_data_dict, headers=headers, timeout=None)
             
-            if response.status_code == 200:
-                result = response.json()
-                return ResponseModel.success(
-                    data=result,
-                    message="FAQ đã được thêm thành công"
-                )
+            if response.status_code in [200, 201]:
+                return response.json()
             else:
-                raise HTTPException(
-                    status_code=response.status_code,
-                    detail=f"Lỗi từ ChatbotMobile API: {response.text}"
-                )
+                raise HTTPException(status_code=response.status_code, detail=f"Lỗi từ ChatbotMobile: {response.text}")
                 
     except httpx.RequestError as e:
-        logger.error(f"Request error when calling ChatbotMobile API: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Không thể kết nối đến ChatbotMobile API"
-        )
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobile: {str(e)}")
     except Exception as e:
-        logger.error(f"Error in add_faq: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=f"Lỗi khi lưu thông tin cặp FAQ: {str(e)}")
 
 @router.put("/mobile-faq/{faq_id}")
 async def update_faq(
     faq_id: str,
-    faq_data: FaqCreate,
+    faq_data: str = Form(...),
+    file: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
 ):
@@ -120,10 +174,24 @@ async def update_faq(
         current_user, scopes = auth_result
         customer_id = str(current_user.id)
         
+        # Parse JSON string thành dictionary
+        try:
+            faq_data_dict = json.loads(faq_data)
+        except json.JSONDecodeError as e:
+            raise HTTPException(status_code=400, detail=f"faq_data không phải là JSON hợp lệ: {str(e)}")
+        
+        # Chỉ upload file nếu có file được gửi lên
+        if file and file.filename:
+            from app.services.file_storage_service import FileStorageService
+            upload_result = await FileStorageService.upload_file_to_cms(file, customer_id)
+            
+            # Ghi đè URL public vào faq_data.image
+            faq_data_dict["image"] = upload_result["public_url"]
+        
         async with httpx.AsyncClient() as client:
             response = await client.put(
                 f"{settings.CHATBOT_API_BASE_URL}/faq/{customer_id}/{faq_id}",
-                json=faq_data.model_dump()
+                json=faq_data_dict
             )
             
             if response.status_code == 200:
@@ -135,21 +203,18 @@ async def update_faq(
             else:
                 raise HTTPException(
                     status_code=response.status_code,
-                    detail=f"Lỗi từ ChatbotMobile API: {response.text}"
+                    detail=f"Lỗi từ ChatbotMobile: {response.text}"
                 )
                 
     except httpx.RequestError as e:
-        logger.error(f"Request error when calling ChatbotMobile API: {e}")
+        logger.error(f"Request error when calling ChatbotMobile: {e}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Không thể kết nối đến ChatbotMobile API"
+            detail="Không thể kết nối đến ChatbotMobile"
         )
     except Exception as e:
         logger.error(f"Error in update_faq: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=f"Lỗi khi cập nhật cặp FAQ: {str(e)}")
 
 @router.delete("/mobile-faq/{faq_id}")
 async def delete_faq(
