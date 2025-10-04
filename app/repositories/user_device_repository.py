@@ -36,6 +36,41 @@ class UserDeviceRepository:
         return warranty
     
     @staticmethod
+    def _format_percentage_field(value: Optional[str]) -> Optional[str]:
+        """
+        Định dạng các trường dạng phần trăm. Hỗ trợ các trường hợp:
+        - "99" -> "99%"
+        - 0.99 hoặc "0.99" -> "99%"
+        - "99%" giữ nguyên (chuẩn hóa bỏ .0)
+        - "99.0" -> "99%" (nếu trong khoảng 0..100)
+        """
+        if value is None:
+            return value
+        s = str(value).strip()
+        if not s:
+            return s
+        # Đã có ký hiệu %
+        if re.match(r'^\d+(?:\.\d+)?%$', s):
+            try:
+                num = float(s.replace('%', ''))
+                return f"{int(round(num))}%"
+            except Exception:
+                return s
+        # Giá trị số
+        try:
+            f = float(s)
+            if 0.0 <= f <= 1.0:
+                return f"{int(round(f * 100))}%"
+            if 0.0 <= f <= 100.0:
+                return f"{int(round(f))}%"
+        except Exception:
+            pass
+        # Số nguyên dạng chuỗi
+        if re.match(r'^\d+$', s):
+            return f"{s}%"
+        return s
+    
+    @staticmethod
     def _format_battery_condition(battery_condition: str) -> str:
         """
         Định dạng trường tình trạng pin.
@@ -46,13 +81,9 @@ class UserDeviceRepository:
         Returns:
             Trường tình trạng pin đã định dạng với dấu phần trăm
         """
-        if battery_condition:
-            # Loại bỏ khoảng trắng ở đầu và cuối
-            battery_condition = battery_condition.strip()
-            # Kiểm tra nếu chỉ chứa số thì thêm dấu phần trăm ở cuối
-            if re.match(r'^\d+$', battery_condition):
-                battery_condition = f"{battery_condition}%"
-        return battery_condition
+        if battery_condition is None:
+            return battery_condition
+        return UserDeviceRepository._format_percentage_field(battery_condition)
     
     @staticmethod
     async def create(db: AsyncSession, data: UserDeviceCreate) -> UserDevice:
@@ -92,8 +123,19 @@ class UserDeviceRepository:
         # Xử lý trường bảo hành
         warranty = UserDeviceRepository._format_warranty(data.warranty)
         
-        # Xử lý trường tình trạng pin
-        battery_condition = UserDeviceRepository._format_battery_condition(data.battery_condition)
+        # Xử lý tự động tình trạng máy và pin dựa trên loại máy
+        device_condition = data.device_condition
+        battery_condition = data.battery_condition
+        
+        # Nếu loại máy là "Mới" hoặc "mới" thì tự động set tình trạng máy và pin
+        if data.device_type and data.device_type.lower() == "mới":
+            device_condition = "Mới"
+            battery_condition = "100%"
+        else:
+            # Xử lý trường tình trạng pin bình thường
+            battery_condition = UserDeviceRepository._format_battery_condition(battery_condition)
+            # Xử lý tình trạng máy nếu nhập dạng số/thập phân (ví dụ 0.99 -> 99%)
+            device_condition = UserDeviceRepository._format_percentage_field(device_condition)
         
         # Tạo đối tượng UserDevice
         db_user_device = UserDevice(
@@ -103,7 +145,7 @@ class UserDeviceRepository:
             device_storage_id=data.device_storage_id,
             product_code=product_code,
             warranty=warranty,
-            device_condition=data.device_condition,
+            device_condition=device_condition,
             device_type=data.device_type,
             battery_condition=battery_condition,
             price=data.price,
@@ -298,13 +340,22 @@ class UserDeviceRepository:
         
         # Cập nhật các trường
         update_data = data.dict(exclude_unset=True)
+        
+        # Xử lý tự động tình trạng máy và pin nếu loại máy được cập nhật
+        if 'device_type' in update_data and update_data['device_type'] and update_data['device_type'].lower() == "mới":
+            update_data['device_condition'] = "Mới"
+            update_data['battery_condition'] = "100%"
+        
         for key, value in update_data.items():
             # Xử lý trường bảo hành nếu có cập nhật
             if key == 'warranty':
                 value = UserDeviceRepository._format_warranty(value)
-            # Xử lý trường tình trạng pin nếu có cập nhật
-            elif key == 'battery_condition':
+            # Xử lý trường tình trạng pin nếu có cập nhật (trừ khi đã được set tự động)
+            elif key == 'battery_condition' and not (update_data.get('device_type', '').lower() == "mới"):
                 value = UserDeviceRepository._format_battery_condition(value)
+            # Xử lý trường tình trạng máy nếu là số/thập phân
+            elif key == 'device_condition' and not (update_data.get('device_type', '').lower() == "mới"):
+                value = UserDeviceRepository._format_percentage_field(value)
             setattr(db_user_device, key, value)
         
         # Lưu thay đổi
@@ -440,9 +491,10 @@ class UserDeviceRepository:
         Returns:
             Đối tượng UserDevice trùng lặp nếu có, ngược lại là None
         """
-        # Xử lý trường bảo hành và tình trạng pin để so sánh nhất quán
+        # Xử lý trường bảo hành, tình trạng pin và tình trạng máy để so sánh nhất quán
         formatted_warranty = UserDeviceRepository._format_warranty(warranty)
         formatted_battery_condition = UserDeviceRepository._format_battery_condition(battery_condition)
+        formatted_device_condition = UserDeviceRepository._format_percentage_field(device_condition)
 
         query = select(UserDevice).where(
             UserDevice.user_id == user_id,
@@ -450,7 +502,7 @@ class UserDeviceRepository:
             UserDevice.color_id == color_id,
             UserDevice.device_storage_id == device_storage_id,
             UserDevice.warranty == formatted_warranty,
-            UserDevice.device_condition == device_condition,
+            UserDevice.device_condition == formatted_device_condition,
             UserDevice.device_type == device_type,
             UserDevice.battery_condition == formatted_battery_condition,
             UserDevice.price == price,
@@ -463,7 +515,6 @@ class UserDeviceRepository:
 
         result = await db.execute(query)
         return result.scalars().first()
-    
     @staticmethod
     async def count_by_user_id(db: AsyncSession, user_id: uuid.UUID, filters: Optional[dict] = None) -> int:
         """
