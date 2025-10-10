@@ -27,6 +27,12 @@ from app.models.material import Material
 from app.models.user_sync_url import UserSyncUrl
 from app.models.messenger_message import MessengerMessage
 from app.models.messenger_bot_config import MessengerBotConfig
+from app.models.oa_account import OaAccount
+from app.models.oa_token import OaToken
+from app.models.oauth_state import OauthState
+from app.models.oa_conversation import OaConversation
+from app.models.oa_message import OaMessage
+from app.models.oa_webhook_event import OaWebhookEvent
 # ProductComponentProperty model removed due to schema change
 
 __all__ = [
@@ -60,4 +66,10 @@ __all__ = [
     "UserSyncUrl",
     "MessengerMessage",
     "MessengerBotConfig",
+    "OaAccount",
+    "OaToken",
+    "OauthState",
+    "OaConversation",
+    "OaMessage",
+    "OaWebhookEvent",
 ]
