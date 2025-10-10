@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from app.models.user import User
 import httpx
 import os
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 router = APIRouter()
 

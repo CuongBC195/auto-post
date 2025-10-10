@@ -113,13 +113,13 @@ async def get_all_faqs(
 @router.post("/mobile-faq")
 async def add_faq(
     faq_data: str = Form(...),
-    file: UploadFile = File(None),
+    files: List[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
 ):
     """
     Tạo mới hoặc cập nhật thông tin cặp FAQ.
-    Nếu có file, upload lên cloud và ghi đè URL vào faq_data.image.
+    Nếu có files, upload lên cloud và ghi đè URLs vào faq_data.images.
     Gọi API từ ChatbotMobile.
     """
     try:
@@ -135,13 +135,22 @@ async def add_faq(
         except json.JSONDecodeError as e:
             raise HTTPException(status_code=400, detail=f"faq_data không phải là JSON hợp lệ: {str(e)}")
         
-        # Chỉ upload file nếu có file được gửi lên
-        if file and file.filename:
+        # Upload files nếu có files được gửi lên
+        if files and len(files) > 0:
             from app.services.file_storage_service import FileStorageService
-            upload_result = await FileStorageService.upload_file_to_cms(file, customer_id)
+            uploaded_urls = []
             
-            # Ghi đè URL public vào store_info.store_image
-            faq_data_dict["image"] = upload_result["public_url"]
+            for file in files:
+                if file and file.filename:
+                    upload_result = await FileStorageService.upload_file_to_cms(file, customer_id)
+                    uploaded_urls.append(upload_result["public_url"])
+            
+            # Ghi đè URLs public vào faq_data.images
+            if uploaded_urls:
+                faq_data_dict["images"] = uploaded_urls
+                # Giữ lại image cũ nếu có (backward compatibility)
+                if len(uploaded_urls) == 1:
+                    faq_data_dict["image"] = uploaded_urls[0]
         
         # Gọi API ChatbotMobile để lưu thông tin cửa hàng
         chatbot_mobile_url = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
@@ -165,7 +174,7 @@ async def add_faq(
 async def update_faq(
     faq_id: str,
     faq_data: str = Form(...),
-    file: UploadFile = File(None),
+    files: List[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
 ):
@@ -180,13 +189,22 @@ async def update_faq(
         except json.JSONDecodeError as e:
             raise HTTPException(status_code=400, detail=f"faq_data không phải là JSON hợp lệ: {str(e)}")
         
-        # Chỉ upload file nếu có file được gửi lên
-        if file and file.filename:
+        # Upload files nếu có files được gửi lên
+        if files and len(files) > 0:
             from app.services.file_storage_service import FileStorageService
-            upload_result = await FileStorageService.upload_file_to_cms(file, customer_id)
+            uploaded_urls = []
             
-            # Ghi đè URL public vào faq_data.image
-            faq_data_dict["image"] = upload_result["public_url"]
+            for file in files:
+                if file and file.filename:
+                    upload_result = await FileStorageService.upload_file_to_cms(file, customer_id)
+                    uploaded_urls.append(upload_result["public_url"])
+            
+            # Ghi đè URLs public vào faq_data.images
+            if uploaded_urls:
+                faq_data_dict["images"] = uploaded_urls
+                # Giữ lại image cũ nếu có (backward compatibility)
+                if len(uploaded_urls) == 1:
+                    faq_data_dict["image"] = uploaded_urls[0]
         
         async with httpx.AsyncClient() as client:
             response = await client.put(
