@@ -45,6 +45,8 @@ from app.controllers import (
     staffzalo_controller,
     zalo_ignored_controller,
     zalo_bot_config_controller,
+    zalo_oa_controller,
+    zalo_oa_webhook_controller,
     messenger_webhook_controller,
     order_controller,
     order_chatcustom_controller,
@@ -133,6 +135,8 @@ app.include_router(faq_mobile_controller.router, prefix="/api/v1", tags=["FAQ Mo
 app.include_router(zalo_controller.router, prefix="/api/v1/zalo", tags=["Zalo"])
 app.include_router(zalo_ignored_controller.router, prefix="/api/v1/zalo", tags=["Zalo Ignored"])
 app.include_router(zalo_bot_config_controller.router, prefix="/api/v1/zalo", tags=["Zalo Bot Config"])
+app.include_router(zalo_oa_controller.router, prefix="/api/v1/zalo-oa", tags=["Zalo OA"])
+app.include_router(zalo_oa_webhook_controller.router, prefix="/api/v1/zalo-oa", tags=["Zalo OA Webhook"])
 app.include_router(messenger_webhook_controller.router, prefix="/api/v1/messenger", tags=["Messenger Webhook"])
 app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Zalo"])
 app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])

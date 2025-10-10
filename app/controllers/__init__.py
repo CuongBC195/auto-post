@@ -26,6 +26,8 @@ from app.controllers.websocket_controller import router as websocket_router
 from app.controllers.zalo_controller import router as zalo_router
 from app.controllers.zalo_ignored_controller import router as zalo_ignored_router
 from app.controllers.zalo_bot_config_controller import router as zalo_bot_config_router
+from app.controllers.zalo_oa_controller import router as zalo_oa_router
+from app.controllers.zalo_oa_webhook_controller import router as zalo_oa_webhook_router
 from app.controllers.order_controller import router as order_router
 from app.controllers.order_chatcustom_controller import router as order_chatcustom_router
 from app.controllers.user_sync_url_controller import router as user_sync_url_controller
@@ -61,6 +63,8 @@ __all__ = [
     "zalo_router",
     "zalo_ignored_router",
     "zalo_bot_config_router",
+    "zalo_oa_router",
+    "zalo_oa_webhook_router",
     "order_router",
     "order_chatcustom_router",
     "user_sync_url_controller",

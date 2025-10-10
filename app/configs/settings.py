@@ -13,7 +13,6 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/v1"
     # SERVER_HOST: str = "http://localhost:8000"
     SERVER_HOST: str = "https://autodangbai.doiquanai.vn"
-    CLIENT_ORIGIN: str = "https://doiquanai.vn"
     
     # Celery settings
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
@@ -73,7 +72,7 @@ class Settings(BaseSettings):
     
     # Local file storage settings
     LOCAL_STORAGE_PATH: str = "./uploads"
-    
+    CLIENT_ORIGIN: str
     # Supabase settings
     SUPABASE_URL: Optional[str] = None
     SUPABASE_SERVICE_KEY: Optional[str] = None
@@ -87,6 +86,24 @@ class Settings(BaseSettings):
     
     # Zalo API settings
     ZALO_API_BASE_URL: str = "http://localhost:3000"
+    # Zalo OA (Official Account) settings
+    ZALO_OA_APP_ID: str | None = None
+    ZALO_OA_SECRET_KEY: str | None = None
+    ZALO_OAUTH_BASE_URL: str = "https://oauth.zaloapp.com"
+    ZALO_GRAPH_BASE_URL: str = "https://graph.zalo.me/v2.0"
+    ZALO_OA_OPENAPI_BASE_URL: str = "https://openapi.zalo.me"
+    # Callback/Webhook paths (joined with SERVER_HOST)
+    ZALO_OA_CALLBACK_PATH: str = "/api/v1/zalo-oa/auth/callback"
+    ZALO_OA_WEBHOOK_PATH: str = "/api/v1/zalo-oa/webhook"
+    # Webhook verification (either verify token or signature secret depending on OA config)
+    ZALO_OA_WEBHOOK_VERIFY_TOKEN: str | None = None
+    ZALO_OA_WEBHOOK_SECRET: str | None = None
+
+    @property
+    def zalo_oa_callback_url(self) -> str:
+        """Derived absolute callback URL for OA OAuth flow."""
+        return f"{self.SERVER_HOST}{self.ZALO_OA_CALLBACK_PATH}"
+
     class Config:
         env_file = BASE_DIR / ".env"
         env_file_encoding = 'utf-8'
