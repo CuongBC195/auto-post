@@ -7,6 +7,9 @@ from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
 from app.dto.user_sync_url_dto import UserSyncUrlCreate, UserSyncUrlUpdate, UserSyncUrlRead
 from app.repositories.user_sync_url_repository import UserSyncUrlRepository
+from fastapi import BackgroundTasks, Query
+from app.dto.response import ResponseModel
+from app.services.user_sync_from_url_service import UserSyncFromUrlService
 
 router = APIRouter()
 
@@ -51,3 +54,31 @@ async def deactivate_sync_url(
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy sync URL để vô hiệu hoá")
     return {"success": True}
+
+
+@router.post("/sync-url/sync-devices", response_model=ResponseModel[dict])
+async def sync_devices_from_url(
+    background_tasks: BackgroundTasks,
+    updated_today: bool = Query(False, description="Nếu true, chỉ đồng bộ các sản phẩm cập nhật hôm nay"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Đồng bộ danh sách thiết bị từ URL người dùng đã cấu hình vào bảng `user_devices` hiện có.
+    Không yêu cầu migration. Tự động thêm/cập nhật và đồng bộ Chatbot như `UserDeviceService`.
+    """
+    try:
+        result = await UserSyncFromUrlService.sync_devices(
+            db=db,
+            user=current_user,
+            updated_today=updated_today,
+            background_tasks=background_tasks,
+        )
+        return ResponseModel.success(
+            data=result,
+            message="Đồng bộ thiết bị từ URL thành công"
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))

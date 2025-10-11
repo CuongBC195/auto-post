@@ -5,6 +5,9 @@ import traceback
 import os
 
 from app.configs.settings import settings
+from app.database.database import create_tables
+# Ensure all models are imported so SQLAlchemy metadata is populated
+import app.models  # noqa: F401
 from app.middlewares.error_handler import ErrorHandlerMiddleware
 from app.middlewares.subscription_middleware import check_active_subscription
 

@@ -19,6 +19,7 @@ class UserSyncUrl(Base):
 
     # Relationships
     user = relationship("User", back_populates="sync_url")
+    devices = relationship("UserDeviceFromUrl", back_populates="sync_url", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<UserSyncUrl(user_id='{self.user_id}', url='{self.url}')>"
