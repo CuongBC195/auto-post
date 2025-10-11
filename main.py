@@ -54,6 +54,7 @@ from app.controllers import (
     order_controller,
     order_chatcustom_controller,
     user_sync_url_controller,
+    chatbot_js_settings_controller,
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -144,6 +145,7 @@ app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Z
 app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])
 app.include_router(order_chatcustom_controller.router, prefix="/api/v1", tags=["Orders Custom"])
 app.include_router(user_sync_url_controller, prefix="/api/v1", tags=["User Sync URL"])
+app.include_router(chatbot_js_settings_controller.router, prefix="/api/v1", tags=["Chatbot JS Settings"])
 
 
 @app.get("/")

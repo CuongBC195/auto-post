@@ -465,6 +465,7 @@ async def create_chatbot_js_agent(
     chatbot_callout: str,
     chatbot_message_default: str,
     chatbot_icon_url: str,
+    chatbot_name: str,
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
 ):
@@ -485,6 +486,7 @@ async def create_chatbot_js_agent(
                 "chatbot_callout": chatbot_callout,
                 "chatbot_message_default": chatbot_message_default,
                 "chatbot_icon_url": chatbot_icon_url,
+                "chatbot_name": chatbot_name,
                 "customer_id": user_id
             },
         )
@@ -520,6 +522,7 @@ async def update_chatbot_js_agent(
     chatbot_callout: str,
     chatbot_message_default: str,
     chatbot_icon_url: str,
+    chatbot_name: str,
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
 ):
@@ -539,7 +542,8 @@ async def update_chatbot_js_agent(
             data={
                 "chatbot_callout": chatbot_callout,
                 "chatbot_message_default": chatbot_message_default,
-                "chatbot_icon_url": chatbot_icon_url
+                "chatbot_icon_url": chatbot_icon_url,
+                "chatbot_name": chatbot_name
             },
         )
         return result
@@ -576,6 +580,7 @@ async def create_chatbot_js_custom(
     chatbot_callout: str,
     chatbot_message_default: str,
     chatbot_icon_url: str,
+    chatbot_name: str,
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
 ):
@@ -596,6 +601,7 @@ async def create_chatbot_js_custom(
                 "chatbot_callout": chatbot_callout,
                 "chatbot_message_default": chatbot_message_default,
                 "chatbot_icon_url": chatbot_icon_url,
+                "chatbot_name": chatbot_name,
             },
         )
         return result
