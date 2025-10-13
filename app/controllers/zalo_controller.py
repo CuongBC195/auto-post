@@ -126,6 +126,60 @@ async def get_zalo_status(
             detail=f"Lỗi khi kiểm tra trạng thái: {str(e)}"
         )
 
+@router.post("/send-message")
+async def send_zalo_message(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Gửi tin nhắn văn bản tới một thread Zalo thông qua service zaloapi.
+
+    Body JSON: { "thread_id": string, "message": string }
+    - Xác thực: Bearer JWT (user), và X-API-Key (đính kèm nếu có) để service node có thể kiểm tra quyền.
+    - Chuyển tiếp tới zaloapi: POST /api/groups/send-message với payload { session_key, thread_id, message }.
+    """
+    try:
+        body = await request.json()
+        thread_id = body.get("thread_id")
+        message = body.get("message")
+        if not thread_id or not str(thread_id).strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing thread_id")
+        if not message or not str(message).strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing message")
+
+        user = current_user
+        session_key = str(user.id)
+        url = f"{ZALO_API_BASE_URL}/api/groups/send-message"
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            # Forward X-API-Key if present
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+            payload = {"session_key": session_key, "thread_id": str(thread_id), "message": str(message)}
+            response = await client.post(url, json=payload, headers=headers)
+
+            if response.status_code == 200:
+                return response.json()
+            else:
+                # Try parse error body
+                try:
+                    err = response.json()
+                except Exception:
+                    err = {"detail": f"zaloapi error HTTP {response.status_code}"}
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=err.get("error") or err.get("detail") or "Không thể gửi tin nhắn")
+    except HTTPException:
+        raise
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi gửi tin nhắn: {str(e)}",
+        )
 @router.get("/conversations")
 async def get_zalo_conversations(
     current_user: User = Depends(get_current_user),

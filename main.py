@@ -103,6 +103,8 @@ app.include_router(chatbot_subscription_controller.router, prefix="/api/v1", tag
 app.include_router(user_config_controller.router, prefix="/api/v1", tags=["User Config"])
 app.include_router(document_controller.router, prefix="/api/v1", tags=["Documents"])
 app.include_router(file_upload_controller.router, prefix="/api/v1/files", tags=["File Upload"])
+# WebSocket endpoints (real-time chat bridge)
+app.include_router(websocket_controller.router, prefix="/api/v1", tags=["WebSocket"])
 # Các router quản lý chung, có thể không cần check sub, chỉ cần login
 app.include_router(admin_controller.router, prefix="/api/v1/admin", tags=["Admin"])
 app.include_router(task_controller.task_router, prefix="/api/v1/tasks", tags=["Tasks"])
