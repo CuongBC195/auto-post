@@ -758,17 +758,17 @@ class ExcelService:
             
             device_data.update({
                 'Mã sản phẩm': device.product_code,
-                'Tên thiết bị': device_info.model if device_info else None,
-                'Màu sắc': device.color.name if device.color else None,
-                'Dung lượng': f"{device.device_storage.capacity}GB" if device.device_storage and device.device_storage.capacity else None,
-                'Bảo hành': device.warranty,
-                'Tình trạng máy': device.device_condition,
-                'Loại máy': device.device_type,
-                'Tình trạng pin': device.battery_condition,
+                'Tên thiết bị': device_info.model if device_info else getattr(device, 'device_name', None),
+                'Màu sắc': device.color.name if getattr(device, 'color', None) else None,
+                'Dung lượng': f"{getattr(device, 'device_storage').capacity}GB" if getattr(device, 'device_storage', None) and getattr(device.device_storage, 'capacity', None) else None,
+                'Bảo hành': getattr(device, 'warranty', None),
+                'Tình trạng máy': getattr(device, 'device_condition', None),
+                'Loại máy': getattr(device, 'device_type', None),
+                'Tình trạng pin': getattr(device, 'battery_condition', None),
                 'Giá bán lẻ': price,
                 'Giá bán buôn': wholesale_price,
                 'Tồn kho': inventory,
-                'Ghi chú': device.notes,
+                'Ghi chú': getattr(device, 'notes', None),
             })
             
             # Additional device info is not needed for ChatbotMobileStore format

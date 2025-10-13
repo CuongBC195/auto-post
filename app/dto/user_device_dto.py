@@ -70,6 +70,7 @@ class UserDeviceRead(BaseModel):
     color_id: Optional[uuid.UUID] = None
     device_storage_id: Optional[uuid.UUID] = None
     product_code: Optional[str] = None
+    device_name: Optional[str] = None
     warranty: Optional[str] = None
     device_condition: str
     device_type: str
@@ -92,6 +93,7 @@ class UserDeviceDetailRead(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
     product_code: Optional[str] = None
+    device_name: Optional[str] = None
     warranty: Optional[str] = None
     device_condition: str
     device_type: str
@@ -102,7 +104,7 @@ class UserDeviceDetailRead(BaseModel):
     notes: Optional[str] = None
     created_at: datetime
     updated_at: datetime
-    device_info: DeviceInfoRead
+    device_info: Optional[DeviceInfoRead] = None
     color: Optional[ColorRead] = None
     device_storage: Optional[StorageRead] = None
     device_storage_id: Optional[uuid.UUID] = None

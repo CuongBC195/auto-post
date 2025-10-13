@@ -1,5 +1,6 @@
 import os
 from app.celery_app import celery_app
+from celery.schedules import crontab
 
 """
 File này dùng để khởi động Celery beat scheduler.
@@ -19,6 +20,11 @@ celery_app.conf.beat_schedule = {
     'cleanup-old-media-daily': {
         'task': 'cleanup_old_media',
         'schedule': 86400.0,  # Chạy mỗi 24 giờ (86400 giây)
+        'options': {'queue': 'default'},
+    },
+    'sync-user-urls-daily-at-3am': {
+        'task': 'sync_user_urls_daily',
+        'schedule': crontab(hour=3, minute=0),  # Chạy lúc 03:00 hàng ngày
         'options': {'queue': 'default'},
     },
 }

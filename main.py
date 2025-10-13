@@ -55,6 +55,7 @@ from app.controllers import (
     order_chatcustom_controller,
     user_sync_url_controller,
     chatbot_js_settings_controller,
+    user_device_from_url_router,
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
@@ -145,6 +146,7 @@ app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Z
 app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])
 app.include_router(order_chatcustom_controller.router, prefix="/api/v1", tags=["Orders Custom"])
 app.include_router(user_sync_url_controller, prefix="/api/v1", tags=["User Sync URL"])
+app.include_router(user_device_from_url_router, prefix="/api/v1", tags=["User Devices From URL"])
 app.include_router(chatbot_js_settings_controller.router, prefix="/api/v1", tags=["Chatbot JS Settings"])
 
 
@@ -159,4 +161,4 @@ def root():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=False)

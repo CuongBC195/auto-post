@@ -49,6 +49,11 @@ celery_app.conf.beat_schedule = {
         'schedule': crontab(hour=3, minute=0),
         'options': {'queue': 'default'},
     },
+    'sync-user-urls-daily-at-3am': {
+        'task': 'sync_user_urls_daily',
+        'schedule': crontab(hour=3, minute=0),
+        'options': {'queue': 'default'},
+    },
     'purge-soft-deleted-records-daily-at-1am': {
         'task': 'purge_soft_deleted_records',
         'schedule': crontab(hour=1, minute=0),

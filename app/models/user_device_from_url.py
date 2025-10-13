@@ -19,11 +19,12 @@ class UserDeviceFromUrl(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     sync_url_id = Column(UUID(as_uuid=True), ForeignKey("user_sync_urls.id"), nullable=True, index=True)
 
-    device_info_id = Column(UUID(as_uuid=True), ForeignKey("device_info.id"), nullable=False)
+    device_info_id = Column(UUID(as_uuid=True), ForeignKey("device_info.id"), nullable=True)
     color_id = Column(UUID(as_uuid=True), ForeignKey("colors.id"), nullable=True)
     device_storage_id = Column(UUID(as_uuid=True), ForeignKey("device_storage.id"), nullable=True)
 
     product_code = Column(String, nullable=True)
+    device_name = Column(String, nullable=True)
     warranty = Column(String, nullable=True)
     device_condition = Column(String, nullable=False)
     device_type = Column(String, nullable=False)

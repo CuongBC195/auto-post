@@ -10,6 +10,8 @@ from app.services.api_data_service import ApiDataService
 from app.services.product_component_service import ProductComponentService
 from app.services.excel_service import ExcelService
 from app.services.chatbot_service import ChatbotService
+from app.models.user_sync_url import UserSyncUrl
+from app.services.user_sync_from_url_service import UserSyncFromUrlService
 from app.services.chatbot_sync_service import ChatbotSyncService
 
 logger = get_task_logger(__name__)
@@ -99,6 +101,60 @@ async def _scheduled_sync_from_api_and_export():
         "successful_users": successful_users,
         "failed_users": failed_users,
         "summary": f"Sync completed. Success: {len(successful_users)}, Failed: {len(failed_users)}."
+    }
+    logger.info(result["summary"])
+    return result
+
+
+# ===================== New: Sync all users having active URL daily =====================
+@celery_app.task(name="sync_user_urls_daily")
+def sync_user_urls_daily():
+    """
+    Celery task: Mỗi ngày lúc 03:00, kiểm tra bảng user_sync_urls và đồng bộ cho từng user có URL đang active.
+    Sử dụng updated_today=True để ưu tiên URL theo ngày (url_today) nếu có.
+    """
+    loop = _get_loop()
+    try:
+        return loop.run_until_complete(_sync_user_urls_daily())
+    except Exception as e:
+        logger.error(f"Error in sync_user_urls_daily: {e}", exc_info=True)
+        traceback.print_exc()
+        return {"status": "error", "message": str(e)}
+
+
+async def _sync_user_urls_daily():
+    """
+    Hàm async thực hiện đồng bộ cho tất cả user có cấu hình URL đang active.
+    """
+    logger.info("Starting daily URL sync for all users with active user_sync_urls")
+    successful_users = []
+    failed_users = []
+
+    async with async_session() as db:
+        # Lấy danh sách user có user_sync_urls active và có url
+        stmt = (
+            select(User)
+            .join(UserSyncUrl, UserSyncUrl.user_id == User.id)
+            .where(User.is_active == True, UserSyncUrl.is_active == True, UserSyncUrl.url.isnot(None))
+        )
+        users = (await db.execute(stmt)).scalars().all()
+        logger.info(f"Found {len(users)} users with active sync URLs")
+
+        for user in users:
+            try:
+                logger.info(f"Syncing from URL for user {user.email} ({user.id})")
+                # updated_today=True -> sử dụng url_today nếu có, hoặc thêm tham số updated_today=true
+                await UserSyncFromUrlService.sync_from_url(db, user, updated_today=True, background_tasks=None)
+                successful_users.append(user.email)
+            except Exception as e:
+                logger.error(f"Failed URL sync for user {user.email}: {e}", exc_info=True)
+                failed_users.append({"email": user.email, "error": str(e)})
+
+    result = {
+        "status": "completed",
+        "successful_users": successful_users,
+        "failed_users": failed_users,
+        "summary": f"Daily URL sync completed. Success: {len(successful_users)}, Failed: {len(failed_users)}."
     }
     logger.info(result["summary"])
     return result

@@ -7,12 +7,14 @@ class UserSyncUrlCreate(BaseModel):
     url: str
     is_active: bool = True
     type_url: Optional[str] = None  # 'device' | 'component' | 'service'
+    url_today: Optional[str] = None
 
 
 class UserSyncUrlUpdate(BaseModel):
     url: Optional[str] = None
     is_active: Optional[bool] = None
     type_url: Optional[str] = None
+    url_today: Optional[str] = None
 
 
 class UserSyncUrlRead(BaseModel):
@@ -20,6 +22,7 @@ class UserSyncUrlRead(BaseModel):
     url: str
     is_active: bool
     type_url: Optional[str] = None
+    url_today: Optional[str] = None
 
     class Config:
         from_attributes = True

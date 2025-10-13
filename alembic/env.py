@@ -16,6 +16,9 @@ sys.path.insert(0, project_root)
 
 # Load environment variables from .env (if present) and set fallbacks required by settings
 load_dotenv(os.path.join(project_root, '.env'))
+# Also try to load from repository root (one level above project_root) if exists
+repo_root = os.path.dirname(project_root)
+load_dotenv(os.path.join(repo_root, '.env'))
 
 os.environ.setdefault('SECRET_KEY', 'dummy_key_for_migration')
 os.environ.setdefault('ENCRYPTION_KEY', 'dummy_key_for_migration')
@@ -30,6 +33,7 @@ os.environ.setdefault('MAIL_SERVER', 'smtp.example.com')
 os.environ.setdefault('MAIL_FROM_NAME', 'dummy')
 os.environ.setdefault('YOUTUBE_CLIENT_ID', 'dummy')
 os.environ.setdefault('YOUTUBE_CLIENT_SECRET', 'dummy')
+os.environ.setdefault('CLIENT_ORIGIN', 'http://localhost:5173')
 
 # Load app settings and Base
 from app.configs.settings import settings

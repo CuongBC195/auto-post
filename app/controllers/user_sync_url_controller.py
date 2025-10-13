@@ -21,7 +21,7 @@ async def get_sync_url(
     record = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=False)
     if not record:
         return None
-    return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active)
+    return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active, type_url=record.type_url, url_today=record.url_today)
 
 @router.post("/sync-url", response_model=UserSyncUrlRead, status_code=status.HTTP_201_CREATED)
 async def upsert_sync_url(
@@ -31,8 +31,8 @@ async def upsert_sync_url(
 ):
     if not payload.url:
         raise HTTPException(status_code=400, detail="URL không được để trống")
-    record = await UserSyncUrlRepository.upsert(db, current_user.id, payload.url, payload.is_active)
-    return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active)
+    record = await UserSyncUrlRepository.upsert(db, current_user.id, payload.url, payload.is_active, payload.type_url, payload.url_today)
+    return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active, type_url=record.type_url, url_today=record.url_today)
 
 @router.put("/sync-url", response_model=UserSyncUrlRead)
 async def update_sync_url(
@@ -40,10 +40,10 @@ async def update_sync_url(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    record = await UserSyncUrlRepository.update(db, current_user.id, url=payload.url, is_active=payload.is_active)
+    record = await UserSyncUrlRepository.update(db, current_user.id, url=payload.url, is_active=payload.is_active, type_url=payload.type_url, url_today=payload.url_today)
     if not record:
         raise HTTPException(status_code=404, detail="Chưa có sync URL để cập nhật")
-    return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active)
+    return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active, type_url=record.type_url, url_today=record.url_today)
 
 @router.delete("/sync-url", response_model=dict)
 async def deactivate_sync_url(
@@ -68,15 +68,23 @@ async def sync_devices_from_url(
     Không yêu cầu migration. Tự động thêm/cập nhật và đồng bộ Chatbot như `UserDeviceService`.
     """
     try:
-        result = await UserSyncFromUrlService.sync_devices(
+        result = await UserSyncFromUrlService.sync_from_url(
             db=db,
             user=current_user,
             updated_today=updated_today,
             background_tasks=background_tasks,
         )
+        msg = "Đồng bộ thành công"
+        t = result.get("type")
+        if t == "component":
+            msg = "Đồng bộ linh kiện từ URL thành công"
+        elif t == "service":
+            msg = "Đồng bộ dịch vụ từ URL thành công"
+        else:
+            msg = "Đồng bộ thiết bị từ URL thành công"
         return ResponseModel.success(
             data=result,
-            message="Đồng bộ thiết bị từ URL thành công"
+            message=msg
         )
     except HTTPException:
         raise
