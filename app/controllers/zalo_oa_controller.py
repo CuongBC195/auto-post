@@ -26,6 +26,40 @@ from app.services.zalo_oa_service import ZaloOAService
 router = APIRouter()
 
 
+async def _ensure_access_token_valid(db: AsyncSession, account_id):
+    res = await db.execute(select(OaToken).where(OaToken.oa_account_id == account_id).order_by(desc(OaToken.created_at)))
+    token = res.scalars().first()
+    if not token:
+        raise HTTPException(status_code=400, detail="Chưa có access token")
+    now = datetime.utcnow()
+    if token.expires_at and token.expires_at <= now:
+        if not token.refresh_token:
+            raise HTTPException(status_code=400, detail="Không có refresh_token để làm mới")
+        if token.refresh_token_expires_at and token.refresh_token_expires_at <= now:
+            raise HTTPException(status_code=400, detail="Refresh token đã hết hạn. Vui lòng kết nối lại OA")
+        try:
+            data = await ZaloOAService.refresh_token(token.refresh_token)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Lỗi refresh token: {e}")
+        access_token = data.get("access_token")
+        if not access_token:
+            raise HTTPException(status_code=502, detail="Thiếu access_token sau khi refresh")
+        expires_in = data.get("expires_in")
+        rt_expires_in = data.get("refresh_token_expires_in")
+        expires_at = datetime.utcnow() + timedelta(seconds=int(expires_in or 0)) if expires_in else None
+        rt_expires_at = datetime.utcnow() + timedelta(seconds=int(rt_expires_in or 0)) if rt_expires_in else None
+        new_token = OaToken(
+            oa_account_id=account_id,
+            access_token=access_token,
+            refresh_token=data.get("refresh_token") or token.refresh_token,
+            expires_at=expires_at,
+            refresh_token_expires_at=rt_expires_at,
+        )
+        db.add(new_token)
+        return access_token
+    return token.access_token
+
+
 @router.get("/auth/login")
 async def zalo_oa_login(
     request: Request,
@@ -269,13 +303,8 @@ async def get_oa_me(
     if not account:
         raise HTTPException(status_code=404, detail="Không tìm thấy OA account")
 
-    from sqlalchemy import desc
-    res = await db.execute(select(OaToken).where(OaToken.oa_account_id == account.id).order_by(desc(OaToken.created_at)))
-    token = res.scalars().first()
-    if not token:
-        raise HTTPException(status_code=400, detail="Chưa có access token")
-
-    data = await ZaloOAService.get_oa_info(token.access_token)
+    access_token = await _ensure_access_token_valid(db, account.id)
+    data = await ZaloOAService.get_oa_info(access_token)
     return data
 
 
@@ -297,14 +326,9 @@ async def oa_list_recent_chat(
     if not account:
         raise HTTPException(status_code=404, detail="Không tìm thấy OA account")
 
-    # Latest token
-    res = await db.execute(select(OaToken).where(OaToken.oa_account_id == account.id).order_by(desc(OaToken.created_at)))
-    token = res.scalars().first()
-    if not token:
-        raise HTTPException(status_code=400, detail="Chưa có access token")
-
     try:
-        resp = await ZaloOAService.list_recent_chat(token.access_token, offset=offset, count=count)
+        access_token = await _ensure_access_token_valid(db, account.id)
+        resp = await ZaloOAService.list_recent_chat(access_token, offset=offset, count=count)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Lỗi gọi listrecentchat: {e}")
 
@@ -330,14 +354,9 @@ async def oa_get_conversation(
     if not account:
         raise HTTPException(status_code=404, detail="Không tìm thấy OA account")
 
-    # Latest token
-    res = await db.execute(select(OaToken).where(OaToken.oa_account_id == account.id).order_by(desc(OaToken.created_at)))
-    token = res.scalars().first()
-    if not token:
-        raise HTTPException(status_code=400, detail="Chưa có access token")
-
     try:
-        resp = await ZaloOAService.get_conversation(token.access_token, user_id=user_id, offset=offset, count=count)
+        access_token = await _ensure_access_token_valid(db, account.id)
+        resp = await ZaloOAService.get_conversation(access_token, user_id=user_id, offset=offset, count=count)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Lỗi gọi conversation: {e}")
 
@@ -468,15 +487,9 @@ async def send_message(
     if not account:
         raise HTTPException(status_code=404, detail="Không tìm thấy OA account")
 
-    # Latest token
-    from sqlalchemy import desc as _desc
-    res = await db.execute(select(OaToken).where(OaToken.oa_account_id == account.id).order_by(_desc(OaToken.created_at)))
-    token = res.scalars().first()
-    if not token:
-        raise HTTPException(status_code=400, detail="Chưa có access token")
-
     try:
-        result = await ZaloOAService.send_text_message(token.access_token, to_user_id, text)
+        access_token = await _ensure_access_token_valid(db, account.id)
+        result = await ZaloOAService.send_text_message(access_token, to_user_id, text)
     except NotImplementedError:
         raise HTTPException(status_code=501, detail="Gửi tin nhắn OA chưa được cấu hình. Vui lòng cấu hình endpoint trong ZaloOAService.send_text_message")
     except Exception as e:
