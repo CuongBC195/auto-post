@@ -79,6 +79,7 @@ async def chat_with_linhkien_bot(
     message: str = Form(...),
     model_choice: str = Form(default="gemini"),
     session_id: str = Form(default="default"),
+    image_url: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_authorized_user_for_components)
@@ -153,6 +154,8 @@ async def chat_with_linhkien_bot(
                 "api_key": api_key,
                 "session_id": session_id
             }
+            if image_url:
+                form_data["image_url"] = image_url
             
             logger.info(f"Calling ChatbotCustom API - Method: POST, URL: {url}")
             logger.info(f"Form data: {form_data}")
