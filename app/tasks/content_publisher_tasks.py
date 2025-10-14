@@ -11,10 +11,13 @@ import asyncio
 import traceback
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+import logging
 
 from celery import chain
 from sqlalchemy import select, update, or_, and_
 from sqlalchemy.exc import SQLAlchemyError
+
+logger = logging.getLogger(__name__)
 
 from app.celery_app import celery_app
 from app.database.database import async_session
@@ -73,7 +76,7 @@ async def _publish_scheduled_posts():
         if not posts:
             return {"status": "success", "message": "No posts", "published": 0, "errors": 0}
 
-        print(f"[Scheduler] Found {len(posts)} posts to publish")
+        logger.info(f"[Scheduler] Found {len(posts)} posts to publish")
 
         for pp in posts:
             try:
@@ -84,7 +87,7 @@ async def _publish_scheduled_posts():
                 ).apply_async(queue="default")
                 published += 1
             except Exception as e:
-                print(f"[Scheduler] Error scheduling {pp.id}: {e}")
+                logger.error(f"[Scheduler] Error scheduling {pp.id}: {e}")
                 errors += 1
 
         return {
@@ -124,7 +127,7 @@ def publish_single_post(post_id: str, user_id: str):
 def prepare_media_for_post(self, post_id: str, user_id: str):
     loop = _get_loop()
     tid = self.request.id
-    print(f"[{tid}] Preparing media for post {post_id}")
+    logger.info(f"[{tid}] Preparing media for post {post_id}")
 
     try:
         result = loop.run_until_complete(_prepare_media_for_post(post_id, user_id))
@@ -164,7 +167,7 @@ async def _prepare_media_for_post(post_id: str, user_id: str):
             media_asset = await db.get(MediaAsset, media_asset_id)
 
         if not media_asset:
-            print(f"[WARN] Media asset {media_asset_id} missing → post {post_id} text-only")
+            logger.warning(f"[WARN] Media asset {media_asset_id} missing → post {post_id} text-only")
             return {"has_media": False, "content": platform_post.generated_content}
 
         return {
@@ -186,7 +189,7 @@ def call_platform_api(self, media_info):
     tid = self.request.id
     post_id = media_info["post_id"]
     user_id = media_info["user_id"]
-    print(f"[{tid}] Calling platform API for post {post_id}")
+    logger.info(f"[{tid}] Calling platform API for post {post_id}")
 
     try:
         res = loop.run_until_complete(_call_platform_api(post_id, user_id))
@@ -199,7 +202,7 @@ def call_platform_api(self, media_info):
 
     except Exception as e:
         err_msg = str(e)
-        print(f"[{tid}] API error {post_id}: {err_msg}")
+        logger.error(f"[{tid}] API error {post_id}: {err_msg}")
         loop.run_until_complete(_update_post_status_failed(post_id, user_id, err_msg))
         raise
 
@@ -245,7 +248,7 @@ def update_post_status(self, api_result):
     loop = _get_loop()
     tid = self.request.id
     post_id = api_result["post_id"]
-    print(f"[{tid}] Updating status for {post_id}")
+    logger.info(f"[{tid}] Updating status for {post_id}")
 
     try:
         return loop.run_until_complete(_update_post_status(post_id, api_result))
@@ -331,10 +334,10 @@ async def _cleanup_old_media():
         old_posts = (await db.execute(stmt)).scalars().all()
         
         if not old_posts:
-            print("[Cleanup] No old posts found")
+            logger.info("[Cleanup] No old posts found")
             return {"status": "success", "message": "No old media files to delete", "deleted": 0, "errors": 0}
         
-        print(f"[Cleanup] Found {len(old_posts)} old posts to process")
+        logger.info(f"[Cleanup] Found {len(old_posts)} old posts to process")
         
         for post in old_posts:
             # Lấy media_asset_id liên kết với post
@@ -353,7 +356,7 @@ async def _cleanup_old_media():
                 
             # Kiểm tra xem media đã bị xóa chưa
             if media_asset.size_bytes == 0 or (isinstance(media_asset.url, dict) and media_asset.url.get("deleted")):
-                print(f"[Cleanup] Media {media_asset_id} already deleted, skipping")
+                logger.info(f"[Cleanup] Media {media_asset_id} already deleted, skipping")
                 continue  # Media đã bị xóa trước đó, bỏ qua
             
             # Xóa file từ S3
@@ -367,18 +370,20 @@ async def _cleanup_old_media():
                 if update_success:
                     await db.commit()
                     deleted_count += 1
-                    print(f"[Cleanup] Deleted {media_asset.file_type} for post {post.id}, media {media_asset_id}, path {media_asset.storage_path}")
+                    logger.info(f"[Cleanup] Deleted {media_asset.file_type} for post {post.id}, media {media_asset_id}, path {media_asset.storage_path}")
                 else:
                     await db.rollback()
                     error_count += 1
-                    print(f"[Cleanup] Failed to update database for video {media_asset_id}")
+                    logger.error(f"[Cleanup] Failed to update database for video {media_asset_id}")
             else:
                 error_count += 1
-                print(f"[Cleanup] Failed to delete {media_asset.file_type} for post {post.id}, media {media_asset_id}, path {media_asset.storage_path}")
+                logger.error(f"[Cleanup] Failed to delete {media_asset.file_type} for post {post.id}, media {media_asset_id}, path {media_asset.storage_path}")
     
-    return {
+    result = {
         "status": "success",
         "message": f"Deleted {deleted_count} media files with {error_count} errors",
         "deleted": deleted_count,
         "errors": error_count
     }
+    logger.info(f"[Cleanup] Task completed: {result['message']}")
+    return result
