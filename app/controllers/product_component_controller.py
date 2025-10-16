@@ -449,7 +449,7 @@ async def sync_from_api_and_export(
     try:
         # Bước 1: Đồng bộ dữ liệu vào DB (chờ cho xong)
         # BẮT BUỘC dùng URL đồng bộ riêng của người dùng
-        user_sync = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=True)
+        user_sync = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=True, type_url="component")
         if not user_sync or not user_sync.url:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -492,7 +492,7 @@ async def sync_now_from_api_and_export(
     try:
         # Bước 1: Đồng bộ dữ liệu vào DB (chờ cho xong)
         # BẮT BUỘC dùng URL đồng bộ riêng của người dùng
-        user_sync = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=True)
+        user_sync = await UserSyncUrlRepository.get_by_user_id(db, current_user.id, only_active=True, type_url="component")
         if not user_sync or not user_sync.url:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

@@ -589,6 +589,11 @@ class ExcelService:
                 error += 1
                 errors.append(f"Dòng {index + 2}: {str(e)}")
                 logging.error(traceback.format_exc())
+                # Reset failed transaction state so subsequent iterations can continue
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
 
         if processed_devices:
             try:
@@ -1319,6 +1324,11 @@ class ExcelService:
                         except Exception as create_error:
                             error += 1
                             errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
+                            # Ensure the session is usable for the next rows
+                            try:
+                                await db.rollback()
+                            except Exception:
+                                pass
                 else:
                     # Tạo linh kiện mới (không có mã sản phẩm)
                     # Chỉ check trùng lặp khi không có product_code
@@ -1356,6 +1366,11 @@ class ExcelService:
                     except Exception as create_error:
                         error += 1
                         errors.append(f"Dòng {current_row}: Lỗi khi tạo linh kiện mới: {str(create_error)}")
+                        # Ensure the session is usable for the next rows
+                        try:
+                            await db.rollback()
+                        except Exception:
+                            pass
             except Exception as e:
                 error += 1
                 errors.append(f"Dòng {index + 2}: {str(e)}")

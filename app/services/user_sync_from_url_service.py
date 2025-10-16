@@ -143,19 +143,23 @@ class UserSyncFromUrlService:
         user: User,
         updated_today: bool = False,
         background_tasks: Optional[BackgroundTasks] = None,
+        fetch_url: Optional[str] = None,
+        sync_url_id: Optional[uuid.UUID] = None,
     ) -> Dict[str, Any]:
         """
         Fetch devices from user's sync URL and upsert into user_devices.
         Does not require DB migrations. Uses existing tables and services.
         """
-        record = await UserSyncUrlRepository.get_by_user_id(db, user.id, only_active=True)
-        if not record or not record.url:
-            raise ValueError("Chưa cấu hình hoặc đã vô hiệu hoá sync URL cho tài khoản này")
-
-        # Prefer dedicated daily URL if provided
-        fetch_url = record.url_today if (updated_today and record.url_today) else record.url
-        if updated_today and not record.url_today:
-            fetch_url = UserSyncFromUrlService._append_query_param(fetch_url, "updated_today", "true")
+        if not fetch_url:
+            record = await UserSyncUrlRepository.get_by_user_id(db, user.id, only_active=True, type_url="device")
+            if not record or not record.url:
+                raise ValueError("Chưa cấu hình hoặc đã vô hiệu hoá sync URL cho tài khoản này")
+            # Prefer dedicated daily URL if provided
+            fetch_url = record.url_today if (updated_today and record.url_today) else record.url
+            if updated_today and not record.url_today:
+                fetch_url = UserSyncFromUrlService._append_query_param(fetch_url, "updated_today", "true")
+            # Make sure we carry the sync_url_id for create operations
+            sync_url_id = record.id
 
         created = updated = skipped = 0
         errors: List[str] = []
@@ -226,7 +230,7 @@ class UserSyncFromUrlService:
 
                 create_data = {
                     "user_id": user.id,
-                    "sync_url_id": record.id,
+                    "sync_url_id": sync_url_id,
                     "device_info_id": None,
                     "device_name": model_name,
                     "color_id": color_id,
@@ -395,8 +399,17 @@ class UserSyncFromUrlService:
         user: User,
         updated_today: bool = False,
         background_tasks: Optional[BackgroundTasks] = None,
+        type_url: Optional[str] = None,
     ) -> Dict[str, Any]:
-        record = await UserSyncUrlRepository.get_by_user_id(db, user.id, only_active=True)
+        # Normalize requested type (if provided)
+        normalized_type = (type_url or "").strip().lower() or None
+        # Prefer device record by default if no explicit type provided
+        if normalized_type is None:
+            record = await UserSyncUrlRepository.get_by_user_id(db, user.id, only_active=True, type_url="device")
+            if not record:
+                record = await UserSyncUrlRepository.get_by_user_id(db, user.id, only_active=True)
+        else:
+            record = await UserSyncUrlRepository.get_by_user_id(db, user.id, only_active=True, type_url=normalized_type)
         if not record or not record.url:
             raise ValueError("Chưa cấu hình hoặc đã vô hiệu hoá sync URL cho tài khoản này")
 
@@ -405,8 +418,8 @@ class UserSyncFromUrlService:
         if updated_today and not record.url_today:
             fetch_url = UserSyncFromUrlService._append_query_param(fetch_url, "updated_today", "true")
 
-        # Normalize type
-        t = (record.type_url or "device").strip().lower()
+        # Normalize type: prefer explicit param, then record.type_url, default 'device'
+        t = (normalized_type or (record.type_url or "device")).strip().lower()
         if t in {"linhkien", "component", "components"}:
             result = await UserSyncFromUrlService.sync_components(db, user, fetch_url)
             result["type"] = "component"
@@ -416,6 +429,6 @@ class UserSyncFromUrlService:
             result["type"] = "service"
             return result
         # default: device
-        result = await UserSyncFromUrlService.sync_devices(db, user, updated_today=updated_today, background_tasks=background_tasks)
+        result = await UserSyncFromUrlService.sync_devices(db, user, updated_today=updated_today, background_tasks=background_tasks, fetch_url=fetch_url, sync_url_id=record.id)
         result["type"] = "device"
         return result

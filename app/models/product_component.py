@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Text, ForeignKey, Numeric, DateTime, UniqueConstraint
+from sqlalchemy import Column, String, Integer, Text, ForeignKey, Numeric, DateTime, Index, text
 from sqlalchemy.dialects.postgresql import UUID as pgUUID
 from sqlalchemy.orm import relationship
 from app.database.database import Base
@@ -36,7 +36,13 @@ class ProductComponent(Base):
 
     # Tạo unique constraint theo user_id và product_code
     __table_args__ = (
-        UniqueConstraint('user_id', 'product_code', name='ix_product_components_user_product_code'),
+        Index(
+            'uq_product_components_user_code_active',
+            'user_id',
+            'product_code',
+            unique=True,
+            postgresql_where=text('trashed_at IS NULL')
+        ),
     )
 
     def __repr__(self):

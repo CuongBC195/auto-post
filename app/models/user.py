@@ -36,8 +36,8 @@ class User(Base):
     device_brands = relationship("DeviceBrand", back_populates="user", cascade="all, delete-orphan")
     product_components = relationship("ProductComponent", back_populates="user", cascade="all, delete-orphan")
     warranty_services = relationship("WarrantyService", back_populates="user", cascade="all, delete-orphan")
-    # Per-user sync URL (one-to-one)
-    sync_url = relationship("UserSyncUrl", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    # Per-user sync URLs (allow multiple types: device/component/service)
+    sync_urls = relationship("UserSyncUrl", back_populates="user", cascade="all, delete-orphan")
     # User devices synced from URL (separate table)
     user_devices_from_url = relationship("UserDeviceFromUrl", back_populates="user", cascade="all, delete-orphan")
 
