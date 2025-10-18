@@ -182,6 +182,10 @@ async def zalo_oa_webhook(
             # Inbound from user -> OA
             oa_id = recipient_id
             partner_id = sender_id
+        elif evt_name == "user_send_image":
+            # Inbound image from user -> OA
+            oa_id = recipient_id
+            partner_id = sender_id
         elif evt_name == "user_received_message":
             # Outbound from OA -> user (self-sent message or echo)
             oa_id = sender_id
@@ -251,7 +255,7 @@ async def zalo_oa_webhook(
             )
             return {"ok": True, "paused": 10, "until": until.isoformat()}
 
-        # Inbound user message
+        # Inbound user message (text)
         if evt_name == "user_send_text":
             if not text or not isinstance(text, str) or not text.strip():
                 return {"ok": True}
@@ -305,6 +309,70 @@ async def zalo_oa_webhook(
                         custom_status = r2.json() if r2.status_code == 200 else None
                         if not _is_stopped_status(custom_status):
                             reply = await _call_custom_chatbot(base_url, api_key, partner_id, text.strip())
+                except Exception:
+                    pass
+
+            if reply:
+                await _send_zalo_reply(db, account, owner_user_id, oa_id, partner_id, reply)
+
+        # Inbound user message (image)
+        elif evt_name == "user_send_image":
+            img_url = _extract_first_image_url(payload)
+            # If image URL not present, nothing to do
+            if not img_url:
+                return {"ok": True}
+
+            # Check paused state
+            if _is_paused(owner_user_id, oa_id, partner_id):
+                pu = _get_pause_until(owner_user_id, oa_id, partner_id)
+                try:
+                    logger.info(
+                        "ZaloOA webhook: inbound image skipped due to paused; owner_user_id=%s oa_id=%s partner_id=%s until=%s",
+                        owner_user_id, oa_id, partner_id, (pu.isoformat() if pu else None),
+                    )
+                except Exception:
+                    pass
+                return {"ok": True, "paused": True, "until": (pu.isoformat() if pu else None)}
+
+            # Get user's API key for X-API-Key auth
+            api_key = await _get_user_api_key(db, account.owner_user_id)
+            if not api_key:
+                return {"ok": True, "no_api_key": True}
+
+            # Decide which chatbot to use: check mobile first, then custom
+            use_mobile = True
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    mobile_url = f"{settings.CHATBOT_API_BASE_URL}/customer/status/{owner_user_id}"
+                    r1 = await client.get(mobile_url)
+                    mobile_status = r1.json() if r1.status_code == 200 else None
+                    if _is_stopped_status(mobile_status):
+                        use_mobile = False
+            except Exception:
+                use_mobile = True
+
+            # Build base URL
+            try:
+                host = (request.headers.get("host") or (
+                    f"{request.url.hostname}:{request.url.port}" if getattr(request.url, "port", None) else str(request.url.hostname)
+                ))
+                base_url = f"{request.url.scheme}://{host}"
+            except Exception:
+                base_url = ""
+
+            reply: Optional[str] = None
+            msg_text = (text.strip() if isinstance(text, str) else "") or ""
+
+            if use_mobile:
+                reply = await _call_mobile_chatbot(base_url, api_key, partner_id, msg_text, image_url=img_url)
+            else:
+                try:
+                    async with httpx.AsyncClient(timeout=5.0) as client:
+                        custom_url = f"{settings.CHATBOT_CUSTOM_API_BASE_URL}/bot-status/{owner_user_id}"
+                        r2 = await client.get(custom_url)
+                        custom_status = r2.json() if r2.status_code == 200 else None
+                        if not _is_stopped_status(custom_status):
+                            reply = await _call_custom_chatbot(base_url, api_key, partner_id, msg_text, image_url=img_url)
                 except Exception:
                     pass
 
@@ -467,32 +535,47 @@ def _extract_message_text(payload: Any) -> str | None:
     except Exception:
         return None
 
-def _extract_message_id(payload: Any) -> str | None:
+def _extract_first_image_url(payload: Any) -> str | None:
     try:
         if not isinstance(payload, dict):
             return None
         m = payload.get("message") or {}
-        for k in [
-            "msg_id", "message_id", "msgId", "messageId",
-        ]:
-            v = None
-            if isinstance(m, dict):
-                v = m.get(k)
-            if not v:
-                v = payload.get(k)
-            if isinstance(v, (str, int)):
-                return str(v)
+        atts = m.get("attachments") if isinstance(m, dict) else None
+        if not isinstance(atts, list):
+            return None
+        for att in atts:
+            if not isinstance(att, dict):
+                continue
+            t = str(att.get("type") or "").lower()
+            if t != "image":
+                continue
+            p = att.get("payload") or {}
+            if isinstance(p, dict):
+                url = (
+                    p.get("url")
+                    or p.get("href")
+                    or p.get("thumbnail")
+                    or p.get("thumb")
+                )
+                if isinstance(url, str) and url.strip():
+                    return url
         return None
     except Exception:
         return None
 
-async def _call_mobile_chatbot(self_base_url: str, api_key: str, thread_id: str, text: str) -> str | None:
+ 
+
+async def _call_mobile_chatbot(self_base_url: str, api_key: str, thread_id: str, text: str, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> str | None:
     url = f"{self_base_url}/api/v1/chatbot/chat"
     payload = {
         "query": text,
         "llm_provider": "google_genai",
         "thread_id": thread_id,
     }
+    if image_url:
+        payload["image_url"] = image_url
+    if image_base64:
+        payload["image_base64"] = image_base64
     headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -510,13 +593,15 @@ async def _call_mobile_chatbot(self_base_url: str, api_key: str, thread_id: str,
         return None
 
 
-async def _call_custom_chatbot(self_base_url: str, api_key: str, thread_id: str, text: str) -> str | None:
+async def _call_custom_chatbot(self_base_url: str, api_key: str, thread_id: str, text: str, image_url: Optional[str] = None) -> str | None:
     url = f"{self_base_url}/api/v1/chatbot-linhkien/chat"
     form = {
         "message": text,
         "model_choice": "gemini",
         "session_id": thread_id,
     }
+    if image_url:
+        form["image_url"] = image_url
     headers = {"X-API-Key": api_key}
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
