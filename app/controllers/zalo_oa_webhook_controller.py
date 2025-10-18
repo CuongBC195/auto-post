@@ -563,7 +563,25 @@ def _extract_first_image_url(payload: Any) -> str | None:
     except Exception:
         return None
 
- 
+def _extract_message_id(payload: Any) -> str | None:
+    try:
+        if not isinstance(payload, dict):
+            return None
+        m = payload.get("message") or {}
+        for k in [
+            "msg_id", "message_id", "msgId", "messageId",
+        ]:
+            v = None
+            if isinstance(m, dict):
+                v = m.get(k)
+            if not v:
+                v = payload.get(k)
+            if isinstance(v, (str, int)):
+                return str(v)
+        return None
+    except Exception:
+        return None
+
 
 async def _call_mobile_chatbot(self_base_url: str, api_key: str, thread_id: str, text: str, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> str | None:
     url = f"{self_base_url}/api/v1/chatbot/chat"
