@@ -7,3 +7,5 @@ class ChatRequest(BaseModel):
     api_key: Optional[str] = None
     stream: Optional[bool] = False
     thread_id: Optional[str] = None
+    image_url: Optional[str] = None
+    image_base64: Optional[str] = None

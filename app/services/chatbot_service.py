@@ -1,5 +1,5 @@
 import httpx
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
@@ -252,7 +252,7 @@ class ChatbotService:
                     logger.error(f"Lỗi không xác định khi thêm dịch vụ {brand.service_code} vào chatbot: {e}")
 
     @staticmethod
-    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None):
+    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None):
         """
         Gửi yêu cầu chat đến chatbot backend và stream phản hồi.
         """
@@ -269,6 +269,10 @@ class ChatbotService:
             "access": access,
             "stream": True  # Yêu cầu streaming
         }
+        if image_url:
+            payload["image_url"] = image_url
+        if image_base64:
+            payload["image_base64"] = image_base64
 
         async with httpx.AsyncClient(timeout=300.0) as client:
             try:
@@ -284,7 +288,7 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi stream chat với bot: {e}")
 
     @staticmethod
-    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None) -> Dict[str, Any]:
+    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> Dict[str, Any]:
         """
         Gửi yêu cầu chat đến chatbot backend.
         """
@@ -300,6 +304,10 @@ class ChatbotService:
             "api_key": api_key,
             "access": access  # Sử dụng access thay vì scopes
         }
+        if image_url:
+            payload["image_url"] = image_url
+        if image_base64:
+            payload["image_base64"] = image_base64
         
         logger.info(f"Payload gửi đến chatbot: {payload}")
 

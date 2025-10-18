@@ -138,7 +138,7 @@ class AIService:
                             "description": func_args,
                             "tags": []
                         }
-                else:
+                else:   
                     response = await client.chat.completions.create(
                         model=model_openai,
                         messages=messages,

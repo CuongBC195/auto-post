@@ -65,7 +65,9 @@ async def chat_endpoint(
                     customer_id=customer_id,
                     llm_provider=request.llm_provider,
                     api_key=api_key,
-                    scopes=scopes
+                    scopes=scopes,
+                    image_url=getattr(request, 'image_url', None),
+                    image_base64=getattr(request, 'image_base64', None),
                 ),
                 media_type="text/event-stream"
             )
@@ -76,7 +78,9 @@ async def chat_endpoint(
                 customer_id=customer_id,
                 llm_provider=request.llm_provider,
                 api_key=api_key,
-                scopes=scopes
+                scopes=scopes,
+                image_url=getattr(request, 'image_url', None),
+                image_base64=getattr(request, 'image_base64', None),
             )
             return ResponseModel.success(data=response, message="Chatbot response")
     except HTTPException:
