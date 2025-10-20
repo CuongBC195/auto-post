@@ -100,7 +100,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Form
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -675,3 +675,83 @@ async def send_message_to_psid(
                 err = {"error": {"message": r.text}}
             raise HTTPException(status_code=r.status_code, detail=err)
         return r.json()
+
+
+@router.post("/messages/send-image")
+async def send_image_message(
+    page_id: str = Form(...),
+    psid: str = Form(...),
+    file: UploadFile = File(...),
+    is_reusable: bool = Form(True),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        pat = token_encryption.decrypt(acc.access_token)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Token Page không hợp lệ")
+
+    upload_url = f"{FACEBOOK_API_BASE_URL}/{page_id}/message_attachments"
+    message_obj = {"attachment": {"type": "image", "payload": {"is_reusable": bool(is_reusable)}}}
+    try:
+        content = await file.read()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Không đọc được file")
+
+    files = {
+        "filedata": (
+            file.filename or "image",
+            content,
+            file.content_type or "application/octet-stream",
+        )
+    }
+    data = {"message": json.dumps(message_obj)}
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        ur = await client.post(upload_url, params={"access_token": pat}, data=data, files=files)
+        if ur.status_code != 200:
+            try:
+                err_up = ur.json()
+            except Exception:
+                err_up = {"error": {"message": ur.text}}
+            raise HTTPException(status_code=ur.status_code, detail=err_up)
+
+        up_json = ur.json()
+        attachment_id = up_json.get("attachment_id") if isinstance(up_json, dict) else None
+        if not attachment_id:
+            raise HTTPException(status_code=500, detail="Không lấy được attachment_id")
+
+        send_url = f"{FACEBOOK_API_BASE_URL}/me/messages"
+        body = {
+            "messaging_type": "RESPONSE",
+            "recipient": {"id": psid},
+            "message": {
+                "attachment": {
+                    "type": "image",
+                    "payload": {"attachment_id": attachment_id},
+                }
+            },
+        }
+        sr = await client.post(send_url, params={"access_token": pat}, json=body)
+        if sr.status_code != 200:
+            try:
+                err_send = sr.json()
+            except Exception:
+                err_send = {"error": {"message": sr.text}}
+            raise HTTPException(status_code=sr.status_code, detail=err_send)
+
+        out = sr.json()
+        if isinstance(out, dict):
+            out["attachment_id"] = attachment_id
+        return out
