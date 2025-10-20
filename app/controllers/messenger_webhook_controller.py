@@ -597,3 +597,81 @@ async def set_bot_config(
         "custom_enabled": bool(cfg.custom_enabled),
         "pause_ttl_minutes": int(getattr(cfg, "pause_ttl_minutes", 10) or 0),
     }
+
+
+@router.post("/messages/send")
+async def send_message_to_psid(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    page_id = (payload or {}).get("page_id")
+    psid = (payload or {}).get("psid")
+    text = (payload or {}).get("text")
+    image_url = (payload or {}).get("image_url")
+    attachment_id = (payload or {}).get("attachment_id")
+
+    if not page_id or not psid:
+        raise HTTPException(status_code=400, detail="page_id và psid là bắt buộc")
+
+    provided = [x for x in [text, image_url, attachment_id] if x]
+    if len(provided) != 1:
+        raise HTTPException(status_code=400, detail="Cần cung cấp đúng một trong: text, image_url, attachment_id")
+
+    # Tra cứu Page thuộc user và giải mã PAT
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        pat = token_encryption.decrypt(acc.access_token)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Token Page không hợp lệ")
+
+    url = f"{FACEBOOK_API_BASE_URL}/me/messages"
+    msg_payload: dict
+    if text:
+        msg_payload = {
+            "messaging_type": "RESPONSE",
+            "recipient": {"id": psid},
+            "message": {"text": str(text)},
+        }
+    elif image_url:
+        msg_payload = {
+            "messaging_type": "RESPONSE",
+            "recipient": {"id": psid},
+            "message": {
+                "attachment": {
+                    "type": "image",
+                    "payload": {"url": str(image_url), "is_reusable": True},
+                }
+            },
+        }
+    else:  # attachment_id
+        msg_payload = {
+            "messaging_type": "RESPONSE",
+            "recipient": {"id": psid},
+            "message": {
+                "attachment": {
+                    "type": "image",
+                    "payload": {"attachment_id": str(attachment_id)},
+                }
+            },
+        }
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r = await client.post(url, params={"access_token": pat}, json=msg_payload)
+        if r.status_code != 200:
+            try:
+                err = r.json()
+            except Exception:
+                err = {"error": {"message": r.text}}
+            raise HTTPException(status_code=r.status_code, detail=err)
+        return r.json()
