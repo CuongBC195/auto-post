@@ -379,7 +379,8 @@ async def zalo_oa_webhook(
             if reply:
                 await _send_zalo_reply(db, account, owner_user_id, oa_id, partner_id, reply)
 
-    except Exception:
+    except Exception as e:
+        logger.exception(f"Failed to handle Zalo webhook event: {e}")
         # best-effort: never break webhook contract
         pass
 
