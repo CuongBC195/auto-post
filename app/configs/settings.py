@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Đăng Bài Tự Động"
     API_V1_PREFIX: str = "/v1"
     # SERVER_HOST: str = "http://localhost:8000"
-    SERVER_HOST: str = "https://autodangbai.doiquanai.vn"
+    SERVER_HOST: str = "https://backend.doiquanai.com"
     
     # Celery settings
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
