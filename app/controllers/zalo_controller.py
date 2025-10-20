@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import httpx
@@ -114,7 +114,6 @@ async def get_zalo_status(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Không thể kiểm tra trạng thái Zalo"
                 )
-                
     except httpx.ConnectError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -124,6 +123,68 @@ async def get_zalo_status(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi khi kiểm tra trạng thái: {str(e)}"
+        )
+
+@router.post("/send-image-file")
+async def send_zalo_image_file(
+    request: Request,
+    thread_id: str = Form(...),
+    message: str | None = Form(None),
+    image: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Gửi ảnh từ tệp người dùng tải lên (multipart/form-data) tới một thread Zalo thông qua service zaloapi.
+
+    Form fields: thread_id (required), message (optional), image (file field)
+    Forward đến zaloapi: POST /api/groups/send-image-file (multipart)
+    """
+    try:
+        if not thread_id or not str(thread_id).strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing thread_id")
+        if not image:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing image file")
+
+        user = current_user
+        session_key = str(user.id)
+        url = f"{ZALO_API_BASE_URL}/api/groups/send-image-file"
+
+        file_bytes = await image.read()
+        files = {
+            "image": (image.filename or "image.jpg", file_bytes, image.content_type or "application/octet-stream")
+        }
+        data = {
+            "session_key": session_key,
+            "thread_id": str(thread_id),
+        }
+        if message and str(message).strip():
+            data["message"] = str(message)
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+            response = await client.post(url, data=data, files=files, headers=headers)
+
+            if response.status_code == 200:
+                return response.json()
+            else:
+                try:
+                    err = response.json()
+                except Exception:
+                    err = {"detail": f"zaloapi error HTTP {response.status_code}"}
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=err.get("error") or err.get("detail") or "Không thể gửi ảnh (file)")
+    except HTTPException:
+        raise
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi gửi ảnh (file): {str(e)}",
         )
 
 @router.post("/send-message")
@@ -179,6 +240,69 @@ async def send_zalo_message(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi khi gửi tin nhắn: {str(e)}",
+        )
+
+@router.post("/send-image")
+async def send_zalo_image(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Gửi ảnh tới một thread Zalo thông qua service zaloapi.
+
+    Body JSON: { "thread_id": string, "image_url"?: string, "file_path"?: string, "message"?: string }
+    - Xác thực: Bearer JWT (user), và X-API-Key (đính kèm nếu có).
+    - Chuyển tiếp tới zaloapi: POST /api/groups/send-image với payload { session_key, thread_id, image_url?, file_path?, message? }.
+    """
+    try:
+        body = await request.json()
+        thread_id = body.get("thread_id")
+        image_url = body.get("image_url")
+        file_path = body.get("file_path")
+        message = body.get("message")
+
+        if not thread_id or not str(thread_id).strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing thread_id")
+        if (not image_url or not str(image_url).strip()) and (not file_path or not str(file_path).strip()):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing image_url or file_path")
+
+        user = current_user
+        session_key = str(user.id)
+        url = f"{ZALO_API_BASE_URL}/api/groups/send-image"
+
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            # Forward X-API-Key if present
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+            payload = {
+                "session_key": session_key,
+                "thread_id": str(thread_id),
+                **({"image_url": str(image_url)} if image_url else {}),
+                **({"file_path": str(file_path)} if file_path else {}),
+                **({"message": str(message)} if message else {}),
+            }
+            response = await client.post(url, json=payload, headers=headers)
+
+            if response.status_code == 200:
+                return response.json()
+            else:
+                try:
+                    err = response.json()
+                except Exception:
+                    err = {"detail": f"zaloapi error HTTP {response.status_code}"}
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=err.get("error") or err.get("detail") or "Không thể gửi ảnh")
+    except HTTPException:
+        raise
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi gửi ảnh: {str(e)}",
         )
 @router.get("/conversations")
 async def get_zalo_conversations(
