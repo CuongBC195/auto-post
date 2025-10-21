@@ -1440,15 +1440,34 @@ class ExcelService:
                 # Không kiểm tra hợp lệ các trường còn lại
                 service_name = safe_str(row.get("Tên dịch vụ"))
                 brand_name = safe_str(row.get("Loại sản phẩm"))
-                device_brand = safe_str(row.get("Hãng điện thoại"))
-                warranty = safe_str(row.get("Bảo hành")) or "Không có"
-                device_type = safe_str(row.get("Loại máy"))
-                color = safe_str(row.get("Màu sắc"))
-                price = safe_str(row.get("Giá bán lẻ"))
+
+                device_brand_raw = row.get("Hãng điện thoại")
+                device_brand = safe_str(device_brand_raw)
+                device_brand_blank = ("Hãng điện thoại" in row and (pd.isna(device_brand_raw) or not str(device_brand_raw).strip()))
+
+                warranty_raw = row.get("Bảo hành")
+                warranty = safe_str(warranty_raw)
+                warranty_blank = ("Bảo hành" in row and (pd.isna(warranty_raw) or not str(warranty_raw).strip()))
+
+                device_type_raw = row.get("Loại máy")
+                device_type = safe_str(device_type_raw)
+                device_type_blank = ("Loại máy" in row and (pd.isna(device_type_raw) or not str(device_type_raw).strip()))
+
+                color_raw = row.get("Màu sắc")
+                color = safe_str(color_raw)
+                color_blank = ("Màu sắc" in row and (pd.isna(color_raw) or not str(color_raw).strip()))
+
+                price_raw = row.get("Giá bán lẻ")
+                price = safe_str(price_raw)
+                price_blank = ("Giá bán lẻ" in row and (pd.isna(price_raw) or not str(price_raw).strip()))
+
                 wholesale_price_raw = row.get("Giá bán buôn")
                 wholesale_price = safe_str(wholesale_price_raw)
                 wholesale_price_blank = ("Giá bán buôn" in row and (pd.isna(wholesale_price_raw) or not str(wholesale_price_raw).strip()))
-                note = safe_str(row.get("Ghi chú"))
+
+                note_raw = row.get("Ghi chú")
+                note = safe_str(note_raw)
+                note_blank = ("Ghi chú" in row and (pd.isna(note_raw) or not str(note_raw).strip()))
 
                 # Logic to create or update a brand
                 if not brand_name:
@@ -1464,13 +1483,18 @@ class ExcelService:
                     # Update existing brand
                     update_fields = {}
                     if brand_name is not None: update_fields['name'] = brand_name
-                    if warranty is not None: update_fields['warranty'] = warranty
-                    if device_type is not None: update_fields['device_type'] = device_type
-                    if color is not None: update_fields['color'] = color
-                    if price is not None: update_fields['price'] = price
+                    if warranty_blank: update_fields['warranty'] = 'Không có'
+                    elif warranty is not None: update_fields['warranty'] = warranty
+                    if device_type_blank: update_fields['device_type'] = None
+                    elif device_type is not None: update_fields['device_type'] = device_type
+                    if color_blank: update_fields['color'] = None
+                    elif color is not None: update_fields['color'] = color
+                    if price_blank: update_fields['price'] = '0'
+                    elif price is not None: update_fields['price'] = price
                     if wholesale_price_blank: update_fields['wholesale_price'] = '0'
                     elif wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
-                    if note is not None: update_fields['note'] = note
+                    if note_blank: update_fields['note'] = None
+                    elif note is not None: update_fields['note'] = note
 
                     if device_brand is not None:
                         device_brand_obj = await DeviceBrandRepository.get_by_name_and_user(db, device_brand, user_id)
@@ -1478,6 +1502,8 @@ class ExcelService:
                             device_brand_model = DeviceBrand(name=device_brand, user_id=user_id)
                             device_brand_obj = await DeviceBrandRepository.create(db, device_brand_model)
                         update_fields['device_brand_id'] = device_brand_obj.id if device_brand_obj else None
+                    elif device_brand_blank:
+                        update_fields['device_brand_id'] = None
                     
                     if update_fields:
                         update_data = BrandUpdate(**update_fields)
@@ -1518,14 +1544,20 @@ class ExcelService:
                             # Cập nhật dịch vụ tồn tại thay vì báo lỗi
                             update_fields = {}
                             if brand_name is not None: update_fields['name'] = brand_name
-                            if warranty is not None: update_fields['warranty'] = warranty
-                            if device_type is not None: update_fields['device_type'] = device_type
-                            if color is not None: update_fields['color'] = color
-                            if price is not None: update_fields['price'] = price
+                            if warranty_blank: update_fields['warranty'] = 'Không có'
+                            elif warranty is not None: update_fields['warranty'] = warranty
+                            if device_type_blank: update_fields['device_type'] = None
+                            elif device_type is not None: update_fields['device_type'] = device_type
+                            if color_blank: update_fields['color'] = None
+                            elif color is not None: update_fields['color'] = color
+                            if price_blank: update_fields['price'] = '0'
+                            elif price is not None: update_fields['price'] = price
                             if wholesale_price_blank: update_fields['wholesale_price'] = '0'
                             elif wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
-                            if note is not None: update_fields['note'] = note
+                            if note_blank: update_fields['note'] = None
+                            elif note is not None: update_fields['note'] = note
                             if device_brand_id is not None: update_fields['device_brand_id'] = device_brand_id
+                            elif device_brand_blank: update_fields['device_brand_id'] = None
                             
                             if update_fields:
                                 update_data = BrandUpdate(**update_fields)
@@ -1541,7 +1573,7 @@ class ExcelService:
                     brand_data = BrandCreate(
                         name=brand_name,
                         device_brand_id=device_brand_id,
-                        warranty=warranty,
+                        warranty=warranty or "Không có",
                         service_id=service.id,
                         device_type=device_type,
                         color=color,
