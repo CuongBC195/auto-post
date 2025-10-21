@@ -1445,7 +1445,9 @@ class ExcelService:
                 device_type = safe_str(row.get("Loại máy"))
                 color = safe_str(row.get("Màu sắc"))
                 price = safe_str(row.get("Giá bán lẻ"))
-                wholesale_price = safe_str(row.get("Giá bán buôn"))
+                wholesale_price_raw = row.get("Giá bán buôn")
+                wholesale_price = safe_str(wholesale_price_raw)
+                wholesale_price_blank = ("Giá bán buôn" in row and (pd.isna(wholesale_price_raw) or not str(wholesale_price_raw).strip()))
                 note = safe_str(row.get("Ghi chú"))
 
                 # Logic to create or update a brand
@@ -1466,7 +1468,8 @@ class ExcelService:
                     if device_type is not None: update_fields['device_type'] = device_type
                     if color is not None: update_fields['color'] = color
                     if price is not None: update_fields['price'] = price
-                    if wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
+                    if wholesale_price_blank: update_fields['wholesale_price'] = '0'
+                    elif wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
                     if note is not None: update_fields['note'] = note
 
                     if device_brand is not None:
@@ -1519,7 +1522,8 @@ class ExcelService:
                             if device_type is not None: update_fields['device_type'] = device_type
                             if color is not None: update_fields['color'] = color
                             if price is not None: update_fields['price'] = price
-                            if wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
+                            if wholesale_price_blank: update_fields['wholesale_price'] = '0'
+                            elif wholesale_price is not None: update_fields['wholesale_price'] = wholesale_price
                             if note is not None: update_fields['note'] = note
                             if device_brand_id is not None: update_fields['device_brand_id'] = device_brand_id
                             
