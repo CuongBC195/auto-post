@@ -237,7 +237,7 @@ async def get_conversation_messages(
 
     # Expand messages với các trường cần thiết, giới hạn 20 theo khuyến nghị
     url = f"{settings.FACEBOOK_API_BASE_URL}/{conversation_id}"
-    fields = f"messages.limit({limit}){{id,created_time,from,to,message}}"
+    fields = f"messages.limit({limit}){{id,created_time,from,to,message,attachments{{id,image_data,mime_type,name,size}}}}"
     params = {"access_token": pat, "fields": fields}
 
     async with httpx.AsyncClient(timeout=20.0) as client:
