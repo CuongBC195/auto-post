@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Query, status, UploadFile, File, Form
 from fastapi.responses import RedirectResponse, JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
@@ -507,6 +507,94 @@ async def send_message(
     # TODO: map response to message_id_from_zalo and conversation_id
     return ResponseModel.success(data=result, message="Đã gửi tin nhắn")
 
+
+@router.post("/messages/upload-image")
+async def upload_image(
+    account_id: str = Form(...),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Validate ownership
+    try:
+        acc_uuid = uuid.UUID(account_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="account_id không hợp lệ")
+
+    res = await db.execute(select(OaAccount).where((OaAccount.id == acc_uuid) & (OaAccount.owner_user_id == current_user.id)))
+    account = res.scalars().first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Không tìm thấy OA account")
+
+    # Validate file type and size per Zalo OA constraints
+    if file.content_type not in {"image/jpeg", "image/png"}:
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ JPG/PNG")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="File rỗng")
+    if len(content) > 1_000_000:
+        raise HTTPException(status_code=400, detail="Kích thước ảnh vượt quá 1MB")
+
+    try:
+        access_token = await _ensure_access_token_valid(db, account.id)
+        result = await ZaloOAService.upload_image(access_token, content, file.filename or "image", file.content_type)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Lỗi upload ảnh: {e}")
+
+    # Extract attachment_id from API response
+    attach_id = None
+    try:
+        if isinstance(result, dict):
+            data = result.get("data") or {}
+            attach_id = data.get("attachment_id") or result.get("attachment_id")
+    except Exception:
+        pass
+    if not attach_id:
+        try:
+            if isinstance(result, dict) and int(result.get("error", 0)) != 0:
+                raise HTTPException(status_code=502, detail=f"Zalo API error {result.get('error')}: {result.get('message')}")
+        except Exception:
+            pass
+        raise HTTPException(status_code=502, detail="Không lấy được attachment_id từ phản hồi Zalo")
+
+    return ResponseModel.success(data={"attachment_id": attach_id}, message="Upload ảnh thành công")
+
+
+@router.post("/messages/send-image")
+async def send_image_message(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    account_id = payload.get("account_id")
+    to_user_id = payload.get("to_user_id") or payload.get("user_id")
+    attachment_id = payload.get("attachment_id")
+
+    if not account_id or not to_user_id or not attachment_id:
+        raise HTTPException(status_code=400, detail="Thiếu account_id, user_id hoặc attachment_id")
+
+    # Ensure ownership
+    res = await db.execute(select(OaAccount).where((OaAccount.id == uuid.UUID(account_id)) & (OaAccount.owner_user_id == current_user.id)))
+    account = res.scalars().first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Không tìm thấy OA account")
+
+    try:
+        access_token = await _ensure_access_token_valid(db, account.id)
+        result = await ZaloOAService.send_image_message(access_token, to_user_id, attachment_id)
+    except NotImplementedError:
+        raise HTTPException(status_code=501, detail="Gửi ảnh OA chưa được cấu hình")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi ảnh: {e}")
+
+    try:
+        if isinstance(result, dict) and int(result.get("error", 0)) != 0:
+            raise HTTPException(status_code=502, detail=f"Zalo API error {result.get('error')}: {result.get('message')}")
+    except Exception:
+        pass
+
+    return ResponseModel.success(data=result, message="Đã gửi ảnh")
 
 @router.patch("/conversations/{conv_id}")
 async def update_conversation_flags(

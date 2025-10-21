@@ -3,6 +3,7 @@ import httpx
 import json
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
+import mimetypes
 
 from app.configs.settings import settings
 
@@ -140,6 +141,63 @@ class ZaloOAService:
             resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             # API responds with JSON (sometimes labeled text/json)
+            try:
+                return resp.json()
+            except Exception:
+                return {"raw": resp.text}
+
+    @staticmethod
+    async def upload_image(access_token: str, file_bytes: bytes, filename: str, content_type: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Upload image to Zalo OA to obtain attachment_id.
+        Endpoint: POST /v2.0/oa/upload/image (multipart/form-data with field name 'file')
+        Header: access_token
+        """
+        url = f"{settings.ZALO_OA_OPENAPI_BASE_URL.rstrip('/')}/v2.0/oa/upload/image"
+        headers = {"access_token": access_token}
+        if not content_type:
+            content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        files = {"file": (filename or "image", file_bytes, content_type)}
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(url, headers=headers, files=files)
+            resp.raise_for_status()
+            try:
+                return resp.json()
+            except Exception:
+                return {"raw": resp.text}
+
+    @staticmethod
+    async def send_image_message(access_token: str, to_user_id: str, attachment_id: str) -> Dict[str, Any]:
+        """
+        Send image message using media template with a previously uploaded attachment_id.
+        Endpoint: POST /v3.0/oa/message/cs
+        Header: access_token, Content-Type: application/json
+        """
+        url = f"{settings.ZALO_OA_OPENAPI_BASE_URL.rstrip('/')}/v3.0/oa/message/cs"
+        headers = {
+            "Content-Type": "application/json",
+            "access_token": access_token,
+        }
+        payload: Dict[str, Any] = {
+            "recipient": {"user_id": to_user_id},
+            "message": {
+                "attachment": {
+                    "type": "template",
+                    "payload": {
+                        "template_type": "media",
+                        "elements": [
+                            {
+                                "media_type": "image",
+                                "attachment_id": attachment_id,
+                            }
+                        ],
+                    },
+                }
+            },
+        }
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
             try:
                 return resp.json()
             except Exception:
