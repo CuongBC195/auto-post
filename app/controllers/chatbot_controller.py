@@ -2,16 +2,19 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
+import os
+import httpx
 
 from app.database.database import get_db
 from app.middlewares.api_key_middleware import get_user_for_chatbot
+from app.middlewares.auth_middleware import get_current_active_superuser
 from app.models.user import User
 from app.dto.chatbot_dto import ChatRequest
 from app.dto.response import ResponseModel
 from app.services.chatbot_service import ChatbotService
 
 logger = logging.getLogger(__name__)
-
+CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
 router = APIRouter(tags=["Chatbot"])
 
 @router.post("/chat")
@@ -103,3 +106,48 @@ async def clear_history_chat(
         return ResponseModel.success(message="Lịch sử chat đã được xóa")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+async def _call_chatbot_api(endpoint: str, method: str = "GET", data: dict | None = None):
+    try:
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_API_BASE_URL}{endpoint}"
+            headers = {"Content-Type": "application/json"}
+            if method == "GET":
+                resp = await client.get(url)
+            elif method == "PUT":
+                resp = await client.put(url, json=data, headers=headers)
+            elif method == "POST":
+                resp = await client.post(url, json=data, headers=headers)
+            elif method == "DELETE":
+                resp = await client.delete(url)
+            else:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Method not supported")
+            if resp.status_code >= 400:
+                raise HTTPException(status_code=resp.status_code, detail=resp.text)
+            return resp.json()
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+@router.get("/admin/instructions")
+async def admin_get_instructions(current_user: User = Depends(get_current_active_superuser)):
+    return await _call_chatbot_api("/instructions", "GET")
+
+@router.get("/admin/instructions/{key}")
+async def admin_get_instruction_by_key(key: str, current_user: User = Depends(get_current_active_superuser)):
+    return await _call_chatbot_api(f"/instructions/{key}", "GET")
+
+@router.post("/admin/instructions")
+async def admin_create_instruction(item: dict, current_user: User = Depends(get_current_active_superuser)):
+    return await _call_chatbot_api("/instructions", "POST", data=item)
+
+@router.put("/admin/instructions")
+async def admin_update_instructions(update_data: dict, current_user: User = Depends(get_current_active_superuser)):
+    return await _call_chatbot_api("/instructions", "PUT", data=update_data)
+
+@router.put("/admin/instructions/{key}")
+async def admin_upsert_instruction(key: str, item: dict, current_user: User = Depends(get_current_active_superuser)):
+    return await _call_chatbot_api(f"/instructions/{key}", "PUT", data=item)
+
+@router.delete("/admin/instructions/{key}")
+async def admin_delete_instruction(key: str, current_user: User = Depends(get_current_active_superuser)):
+    return await _call_chatbot_api(f"/instructions/{key}", "DELETE")
