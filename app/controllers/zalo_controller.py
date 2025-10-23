@@ -125,6 +125,38 @@ async def get_zalo_status(
             detail=f"Lỗi khi kiểm tra trạng thái: {str(e)}"
         )
 
+@router.get("/sessions")
+async def list_zalo_sessions(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Liệt kê tất cả các phiên Zalo (tài khoản) đã đăng nhập của user hiện tại.
+    """
+    try:
+        user = current_user
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            url = f"{ZALO_API_BASE_URL}/api/auth/sessions"
+            params = {"key": str(user.id)}
+            response = await client.get(url, params=params)
+            if response.status_code == 200:
+                return response.json()
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Không thể liệt kê các phiên Zalo"
+                )
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi liệt kê phiên: {str(e)}"
+        )
+
 @router.post("/send-image-file")
 async def send_zalo_image_file(
     request: Request,
@@ -417,7 +449,8 @@ async def get_zalo_messages(
 @router.delete("/logout")
 async def logout_zalo(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    account_id: str | None = None,
 ):
     """
     Đăng xuất khỏi Zalo và xóa session.
@@ -427,6 +460,8 @@ async def logout_zalo(
         async with httpx.AsyncClient(timeout=10.0) as client:
             # Xóa session của user: gọi đúng endpoint zaloapi (POST /api/auth/logout)
             payload = {"key": str(user.id)}
+            if account_id and str(account_id).strip():
+                payload["account_id"] = str(account_id)
             url = f"{ZALO_API_BASE_URL}/api/auth/logout"
             
             response = await client.post(url, json=payload)
