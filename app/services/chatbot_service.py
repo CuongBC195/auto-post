@@ -359,55 +359,29 @@ class ChatbotService:
         
         logger.info(f"Chuyển đổi scopes {scopes} thành access code")
         
-        # Map scopes thành access code dựa trên combo plans thực tế
-        access_map = {
-            # Combo Tiết kiệm 2: Sửa chữa + Bán điện thoại
-            "sửa chữa": 2,
-            "dịch vụ sửa chữa": 2,
-            "repair": 2,
-            "service": 2,
-            
-            # Bán điện thoại
-            "bán điện thoại": 1,
-            "sản phẩm": 1,
-            "product": 1,
-            "phone": 1,
-            
-            # Bán linh kiện (chỉ có trong Combo Nâng cao 3)
-            "bán linh kiện": 3,
-            "linh kiện": 3,
-            "phụ kiện": 3,
-            "accessory": 3,
-            "component": 3,
-        }
-        
-        access_code = 0
-        for scope in scopes:
-            scope_lower = scope.lower()
-            for key, value in access_map.items():
-                if key in scope_lower:
-                    access_code |= value  # Sử dụng bitwise OR để kết hợp quyền
-                    logger.info(f"Scope '{scope}' -> {key} -> access += {value} (tổng: {access_code})")
-                    break
-        
-        # Xử lý đặc biệt cho Combo Tiết kiệm 2
-        # Nếu có cả sửa chữa (2) và bán điện thoại (1) thì access = 12 (không phải 3)
-        if access_code == 3 and len(scopes) == 2:
-            # Kiểm tra xem có phải là combo tiết kiệm 2 không
-            has_repair = any("sửa chữa" in scope.lower() or "repair" in scope.lower() for scope in scopes)
-            has_sales = any("bán điện thoại" in scope.lower() or "product" in scope.lower() for scope in scopes)
-            
-            if has_repair and has_sales:
-                logger.info("Phát hiện Combo Tiết kiệm 2: Sửa chữa + Bán điện thoại -> access = 12")
-                access_code = 12
-        
-        # Nếu không có quyền nào được map, trả về 0
-        if access_code == 0:
-            logger.warning(f"Không thể map scopes {scopes} thành access code, sử dụng 0")
-            return 0
-            
-        logger.info(f"Kết quả chuyển đổi: scopes {scopes} -> access {access_code}")
-        return access_code
+        # Xác định nhóm quyền theo từ khóa (không dùng bitwise OR vì access là mã tổ hợp 1/2/12/123)
+        has_repair = any(s and any(k in s.lower() for k in ["sửa chữa", "dịch vụ sửa chữa", "repair", "service"]) for s in scopes)
+        has_sales = any(s and any(k in s.lower() for k in ["bán điện thoại", "sản phẩm", "product", "phone"]) for s in scopes)
+        has_accessory = any(s and any(k in s.lower() for k in ["bán linh kiện", "linh kiện", "phụ kiện", "accessory", "component"]) for s in scopes)
+
+        # Ưu tiên cao nhất: nếu có linh kiện => Combo Nâng cao 3 (123)
+        if has_accessory:
+            logger.info("Phát hiện scope liên quan linh kiện -> access = 123 (Combo Nâng cao 3)")
+            return 123
+
+        # Combo Tiết kiệm 2: có cả sửa chữa và bán điện thoại -> 12
+        if has_repair and has_sales:
+            logger.info("Phát hiện Combo Tiết kiệm 2: Sửa chữa + Bán điện thoại -> access = 12")
+            return 12
+
+        # Đơn lẻ
+        if has_repair:
+            return 2
+        if has_sales:
+            return 1
+
+        logger.warning(f"Không thể map scopes {scopes} thành access code, sử dụng 0")
+        return 0
 
     @staticmethod
     async def add_service(brand_id: uuid.UUID, current_user: User):

@@ -163,6 +163,25 @@ async def _get_scopes_from_subscription(db: AsyncSession, user_id) -> list[str]:
     return [srv.name for srv in sub.plan.services]
 
 
+async def _get_access_from_subscription(db: AsyncSession, user_id) -> int:
+    sub = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, user_id)
+    if not sub or not sub.plan or not sub.plan.services:
+        return 123
+    ids = {str(s.id) for s in sub.plan.services}
+    has_repair = "154519e0-9043-44f4-b67b-fb3d6f901658" in ids
+    has_product = "9b1ad1bc-629c-46a9-9503-bd8c985b2407" in ids
+    has_accessory = "b807488e-b95e-4e17-bae6-ed7ffd03d8f3" in ids
+    if has_accessory:
+        return 123
+    if has_repair and has_product:
+        return 12
+    if has_repair:
+        return 2
+    if has_product:
+        return 1
+    return 0
+
+
 async def _choose_chatbot(db: AsyncSession, user_id, page_id: str) -> str:
     # Decide which chatbot to use based on toggles
     cfg = None
@@ -214,9 +233,8 @@ async def _generate_reply(
     thread_id = psid  # use PSID as thread/session id
 
     if chatbot == "mobile":
-        scopes = await _get_scopes_from_subscription(db, user_id)
         try:
-            access = ChatbotService._convert_scopes_to_access(scopes)
+            access = await _get_access_from_subscription(db, user_id)
             res = await ChatbotService.chat_with_bot(
                 thread_id=thread_id,
                 query=message_text,
@@ -225,7 +243,6 @@ async def _generate_reply(
                 api_key=api_key,
                 access=access,
             )
-            # ChatbotService returns dict from ChatbotMobileStore: {"response": "..."}
             return res.get("response") if isinstance(res, dict) else None
         except Exception:
             return None
