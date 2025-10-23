@@ -54,6 +54,7 @@ async def list_bot_configs(
 async def get_my_bot_config(
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
+    account_id: Optional[str] = None,
 ):
     """
     Lấy bot config của user hiện tại (session_key = user.id) từ zaloapi
@@ -64,7 +65,8 @@ async def get_my_bot_config(
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             url = f"{ZALO_API_BASE_URL}/api/bot-configs/{session_key}"
-            resp = await client.get(url)
+            params = { "account_id": account_id } if account_id else None
+            resp = await client.get(url, params=params)
 
             if resp.status_code == 200:
                 return resp.json()
@@ -114,6 +116,9 @@ async def upsert_my_bot_config(
             req_body = {
                 "stop_minutes": int(stop_minutes)
             }
+            account_id = payload.get("account_id")
+            if account_id:
+                req_body["account_id"] = str(account_id)
 
             resp = await client.put(url, json=req_body)
             if resp.status_code in (200, 201):

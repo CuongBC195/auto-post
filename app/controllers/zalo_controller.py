@@ -130,6 +130,7 @@ async def send_zalo_image_file(
     request: Request,
     thread_id: str = Form(...),
     message: str | None = Form(None),
+    account_id: str | None = Form(None),
     image: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -160,6 +161,8 @@ async def send_zalo_image_file(
         }
         if message and str(message).strip():
             data["message"] = str(message)
+        if account_id and str(account_id).strip():
+            data["account_id"] = str(account_id)
 
         async with httpx.AsyncClient(timeout=120.0) as client:
             x_api_key = await api_key_header(request)
@@ -204,6 +207,7 @@ async def send_zalo_message(
         body = await request.json()
         thread_id = body.get("thread_id")
         message = body.get("message")
+        account_id = body.get("account_id")
         if not thread_id or not str(thread_id).strip():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing thread_id")
         if not message or not str(message).strip():
@@ -218,6 +222,8 @@ async def send_zalo_message(
             x_api_key = await api_key_header(request)
             headers = {"X-API-Key": x_api_key} if x_api_key else {}
             payload = {"session_key": session_key, "thread_id": str(thread_id), "message": str(message)}
+            if account_id and str(account_id).strip():
+                payload["account_id"] = str(account_id)
             response = await client.post(url, json=payload, headers=headers)
 
             if response.status_code == 200:
@@ -261,6 +267,7 @@ async def send_zalo_image(
         image_url = body.get("image_url")
         file_path = body.get("file_path")
         message = body.get("message")
+        account_id = body.get("account_id")
 
         if not thread_id or not str(thread_id).strip():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing thread_id")
@@ -281,6 +288,7 @@ async def send_zalo_image(
                 **({"image_url": str(image_url)} if image_url else {}),
                 **({"file_path": str(file_path)} if file_path else {}),
                 **({"message": str(message)} if message else {}),
+                **({"account_id": str(account_id)} if account_id else {}),
             }
             response = await client.post(url, json=payload, headers=headers)
 
@@ -307,7 +315,8 @@ async def send_zalo_image(
 @router.get("/conversations")
 async def get_zalo_conversations(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    account_id: str | None = None,
 ):
     """
     Lấy danh sách cuộc trò chuyện Zalo của user hiện tại.
@@ -317,8 +326,11 @@ async def get_zalo_conversations(
         async with httpx.AsyncClient(timeout=30.0) as client:
             session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/messages/threads/{session_key}"
+            params = {}
+            if account_id and str(account_id).strip():
+                params["account_id"] = str(account_id)
             
-            response = await client.get(url)
+            response = await client.get(url, params=params)
             
             if response.status_code == 200:
                 return response.json()
@@ -345,6 +357,7 @@ async def get_zalo_messages(
     peer_id: str = None,
     limit: int = 50,
     order: str = "desc",
+    account_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -377,7 +390,9 @@ async def get_zalo_messages(
                 params["thread_id"] = thread_id
             if peer_id:
                 params["peer_id"] = peer_id
-            
+            if account_id and str(account_id).strip():
+                params["account_id"] = str(account_id)
+
             response = await client.get(url, params=params)
             
             if response.status_code == 200:
@@ -438,7 +453,8 @@ async def logout_zalo(
 @router.get("/conversations")
 async def get_conversations(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    account_id: str | None = None,
 ):
     """
     Lấy danh sách cuộc trò chuyện Zalo của user.
@@ -477,6 +493,7 @@ async def get_messages(
     peer_id: str = None,
     limit: int = 50,
     order: str = "asc",
+    account_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -500,7 +517,8 @@ async def get_messages(
                 params["peer_id"] = peer_id
                 
             url = f"{ZALO_API_BASE_URL}/api/messages/conversation/{session_key}"
-            
+            if account_id and str(account_id).strip():
+                params["account_id"] = str(account_id)
             response = await client.get(url, params=params)
             
             if response.status_code == 200:
@@ -551,7 +569,10 @@ async def set_chatbot_priority(
             session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/session/{session_key}/chatbot-priority"
             
+            account_id = body.get("account_id")
             payload = {"priority": priority}
+            if account_id and str(account_id).strip():
+                payload["account_id"] = str(account_id)
             response = await client.put(url, json=payload)
             
             if response.status_code == 200:
@@ -576,7 +597,8 @@ async def set_chatbot_priority(
 @router.get("/chatbot-priority")
 async def get_chatbot_priority(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    account_id: str | None = None,
 ):
     """
     Lấy thông tin ưu tiên chatbot của session hiện tại.
@@ -586,8 +608,10 @@ async def get_chatbot_priority(
         async with httpx.AsyncClient(timeout=10.0) as client:
             session_key = str(user.id)
             url = f"{ZALO_API_BASE_URL}/api/session/{session_key}/chatbot-priority"
-            
-            response = await client.get(url)
+            params = {}
+            if account_id and str(account_id).strip():
+                params["account_id"] = str(account_id)
+            response = await client.get(url, params=params)
             
             if response.status_code == 200:
                 return response.json()

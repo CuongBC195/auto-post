@@ -18,6 +18,7 @@ async def list_ignored_conversations(
     user_id: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
+    account_id: Optional[str] = None,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
@@ -39,6 +40,8 @@ async def list_ignored_conversations(
                 params["thread_id"] = thread_id
             if user_id:
                 params["user_id"] = user_id
+            if account_id:
+                params["account_id"] = account_id
 
             resp = await client.get(url, params=params)
             if resp.status_code == 200:
@@ -75,15 +78,19 @@ async def upsert_ignored_conversation(
         thread_id = payload.get("thread_id")
         name = payload.get("name")
         body_user_id = payload.get("user_id")
+        account_id = payload.get("account_id")
 
         if not thread_id:
             raise HTTPException(status_code=400, detail="thread_id là bắt buộc")
+        if not account_id:
+            raise HTTPException(status_code=400, detail="account_id là bắt buộc")
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             url = f"{ZALO_API_BASE_URL}/api/ignored-conversations"
             req_body = {
                 "session_key": session_key,
                 "thread_id": thread_id,
+                "account_id": str(account_id),
             }
             if name is not None:
                 req_body["name"] = name
