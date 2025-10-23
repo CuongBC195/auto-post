@@ -359,10 +359,25 @@ class ChatbotService:
         
         logger.info(f"Chuyển đổi scopes {scopes} thành access code")
         
-        # Xác định nhóm quyền theo từ khóa (không dùng bitwise OR vì access là mã tổ hợp 1/2/12/123)
-        has_repair = any(s and any(k in s.lower() for k in ["sửa chữa", "dịch vụ sửa chữa", "repair", "service"]) for s in scopes)
-        has_sales = any(s and any(k in s.lower() for k in ["bán điện thoại", "sản phẩm", "product", "phone"]) for s in scopes)
-        has_accessory = any(s and any(k in s.lower() for k in ["bán linh kiện", "linh kiện", "phụ kiện", "accessory", "component"]) for s in scopes)
+        # Chuẩn hóa chuỗi và nhận diện theo ID quan hệ hoặc tên dịch vụ
+        scope_strs = [str(s).strip().lower() for s in scopes]
+        REPAIR_ID = "154519e0-9043-44f4-b67b-fb3d6f901658"
+        PRODUCT_ID = "9b1ad1bc-629c-46a9-9503-bd8c985b2407"
+        ACCESSORY_ID = "b807488e-b95e-4e17-bae6-ed7ffd03d8f3"
+
+        # Theo ID (quan hệ 3 bảng)
+        has_repair_id = any(REPAIR_ID in s for s in scope_strs)
+        has_sales_id = any(PRODUCT_ID in s for s in scope_strs)
+        has_accessory_id = any(ACCESSORY_ID in s for s in scope_strs)
+
+        # Theo từ khóa tên (fallback)
+        has_repair_kw = any(s and any(k in s for k in ["sửa chữa", "dịch vụ sửa chữa", "repair", "service"]) for s in scope_strs)
+        has_sales_kw = any(s and any(k in s for k in ["bán điện thoại", "sản phẩm", "product", "phone"]) for s in scope_strs)
+        has_accessory_kw = any(s and any(k in s for k in ["bán linh kiện", "linh kiện", "phụ kiện", "accessory", "component"]) for s in scope_strs)
+
+        has_repair = has_repair_id or has_repair_kw
+        has_sales = has_sales_id or has_sales_kw
+        has_accessory = has_accessory_id or has_accessory_kw
 
         # Ưu tiên cao nhất: nếu có linh kiện => Combo Nâng cao 3 (123)
         if has_accessory:
