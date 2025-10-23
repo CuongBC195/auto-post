@@ -216,13 +216,14 @@ async def _generate_reply(
     if chatbot == "mobile":
         scopes = await _get_scopes_from_subscription(db, user_id)
         try:
+            access = ChatbotService._convert_scopes_to_access(scopes)
             res = await ChatbotService.chat_with_bot(
                 thread_id=thread_id,
                 query=message_text,
                 customer_id=customer_id,
                 llm_provider="google_genai",
                 api_key=api_key,
-                scopes=scopes,
+                access=access,
             )
             # ChatbotService returns dict from ChatbotMobileStore: {"response": "..."}
             return res.get("response") if isinstance(res, dict) else None

@@ -288,12 +288,12 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi stream chat với bot: {e}")
 
     @staticmethod
-    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> Dict[str, Any]:
+    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> Dict[str, Any]:
         """
         Gửi yêu cầu chat đến chatbot backend.
         """
-        # Chuyển đổi scopes thành access code
-        access = ChatbotService._convert_scopes_to_access(scopes)
+        # Chuyển đổi scopes thành access code nếu chưa được cung cấp sẵn
+        access = access if access is not None else ChatbotService._convert_scopes_to_access(scopes)
         logger.info(f"Chat request - Thread: {thread_id}, Customer: {customer_id}, LLM: {llm_provider}, Access: {access}")
         
         url = f"{CHATBOT_API_BASE_URL}/chat/{thread_id}"
