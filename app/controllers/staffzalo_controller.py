@@ -17,6 +17,7 @@ async def list_staff(
     includeInactive: bool = False,
     limit: int = 50,
     offset: int = 0,
+    account_id: str | None = None,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
 ):
@@ -31,7 +32,10 @@ async def list_staff(
                 "includeInactive": str(includeInactive).lower(),
                 "limit": max(1, min(200, limit)),
                 "offset": max(0, offset),
+                "session_key": session_key,
             }
+            if account_id:
+                params["account_id"] = account_id
             url = f"{ZALO_API_BASE_URL}/api/staff"
             resp = await client.get(url, params=params)
             if resp.status_code != 200:
@@ -91,6 +95,9 @@ async def create_staff(
         else:
             if session_key not in keys:
                 payload["associated_session_keys"] = list({*keys, session_key})
+        # Pass owner_account_id if provided by client
+        if payload.get("owner_account_id") is not None:
+            payload["owner_account_id"] = str(payload["owner_account_id"]) or None
         async with httpx.AsyncClient(timeout=15.0) as client:
             url = f"{ZALO_API_BASE_URL}/api/staff"
             resp = await client.post(url, json=payload)
@@ -115,6 +122,9 @@ async def update_staff(
             keys = payload["associated_session_keys"]
             if session_key not in keys:
                 payload["associated_session_keys"] = list({*keys, session_key})
+        # Forward owner_account_id if explicitly provided
+        if payload.get("owner_account_id") is not None:
+            payload["owner_account_id"] = str(payload["owner_account_id"]) or None
         async with httpx.AsyncClient(timeout=15.0) as client:
             url = f"{ZALO_API_BASE_URL}/api/staff/{id}"
             resp = await client.patch(url, json=payload)
