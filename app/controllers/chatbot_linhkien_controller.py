@@ -9,6 +9,7 @@ from app.database.database import get_db
 from app.models.user import User
 from app.middlewares.api_key_middleware import get_user_for_chatbot, api_key_header
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
+from app.repositories.user_bot_control_repository import UserBotControlRepository
 
 async def get_authorized_user_for_components(
     auth: tuple[User, list[str]] = Depends(get_user_for_chatbot),
@@ -81,16 +82,26 @@ async def chat_with_linhkien_bot(
     session_id: str = Form(default="default"),
     image_url: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
+    platform: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_authorized_user_for_components)
+    current_user: User = Depends(get_authorized_user_for_components),
+    request: Request = None,
 ):
     """
     Proxy endpoint để chat với chatbot linh kiện.
     Sử dụng customer_id từ user hiện tại và forward request đến ChatbotCustom.
     """
     
+    # Gating by platform when using X-API-Key
+    try:
+        x_key = await api_key_header(request) if request else None
+    except Exception:
+        x_key = None
+    if x_key and platform:
+        enabled = await UserBotControlRepository.is_enabled(db, current_user.id, platform)
+        if not enabled:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Nền tảng này đang tắt.")
 
-    
     # Validate và normalize model_choice
     valid_models = ["gemini", "lmstudio", "openai"]
     original_model = model_choice

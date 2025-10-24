@@ -590,6 +590,7 @@ async def _call_mobile_chatbot(self_base_url: str, api_key: str, thread_id: str,
         "query": text,
         "llm_provider": "google_genai",
         "thread_id": thread_id,
+        "platform": "zalo_oa",
     }
     if image_url:
         payload["image_url"] = image_url
@@ -618,6 +619,7 @@ async def _call_custom_chatbot(self_base_url: str, api_key: str, thread_id: str,
         "message": text,
         "model_choice": "gemini",
         "session_id": thread_id,
+        "platform": "zalo_oa",
     }
     if image_url:
         form["image_url"] = image_url

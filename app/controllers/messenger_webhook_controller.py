@@ -116,6 +116,7 @@ from app.models.user import User
 from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
+from app.repositories.user_bot_control_repository import UserBotControlRepository
 from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
 from app.middlewares.subscription_middleware import check_active_subscription
 
@@ -214,6 +215,14 @@ async def _generate_reply(
     psid: str,
     message_text: str,
 ) -> Optional[str]:
+    # Platform gating: if Messenger platform is disabled for this user, skip auto-reply
+    try:
+        enabled = await UserBotControlRepository.is_enabled(db, user_id, "messenger")
+        if not enabled:
+            return None
+    except Exception:
+        # On error checking control, be safe and allow processing
+        pass
     chatbot = await _choose_chatbot(db, user_id, page_id)
 
     # Fetch user API key (prefer Gemini)

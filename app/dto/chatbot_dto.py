@@ -9,3 +9,4 @@ class ChatRequest(BaseModel):
     thread_id: Optional[str] = None
     image_url: Optional[str] = None
     image_base64: Optional[str] = None
+    platform: Optional[str] = None

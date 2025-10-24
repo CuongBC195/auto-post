@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
@@ -12,6 +12,7 @@ from app.models.user import User
 from app.dto.chatbot_dto import ChatRequest
 from app.dto.response import ResponseModel
 from app.services.chatbot_service import ChatbotService
+from app.repositories.user_bot_control_repository import UserBotControlRepository
 
 logger = logging.getLogger(__name__)
 CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
@@ -21,11 +22,25 @@ router = APIRouter(tags=["Chatbot"])
 async def chat_endpoint(
     request: ChatRequest,
     db: AsyncSession = Depends(get_db),
-    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot) # Nhận tuple (user, scopes)
+    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot),
+    http_request: Request = None,
 ):
     try:
-        # Unpack auth result
         current_user, scopes = auth_result
+        platform = getattr(request, 'platform', None)
+        try:
+            x_key = http_request.headers.get("x-api-key") if http_request else None
+        except Exception:
+            x_key = None
+        if x_key:
+            if not platform:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Thiếu tham số platform")
+            enabled = await UserBotControlRepository.is_enabled(db, current_user.id, platform)
+            if not enabled:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Nền tảng này đang tắt."
+                )
         
         # Logic lấy API key của LLM provider (Gemini/OpenAI) vẫn như cũ
         api_key = request.api_key

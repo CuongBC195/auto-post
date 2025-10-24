@@ -44,6 +44,7 @@ class User(Base):
     # Chatbot Relationships
     chatbot_subscriptions = relationship("UserChatbotSubscription", back_populates="user", cascade="all, delete-orphan")
     api_key = relationship("UserApiKey", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    bot_controls = relationship("UserBotControl", back_populates="user", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<User(email='{self.email}')>"
