@@ -30,5 +30,5 @@ celery_app.conf.beat_schedule = {
 }
 
 if __name__ == '__main__':
-    # Khởi động Celery beat scheduler với log level thấp để giảm log
-    os.system('celery -A celery_beat.celery_app beat --loglevel=warning')
+    # Khởi động Celery beat scheduler với log level info; filter trong app.celery_app sẽ chỉ hiển thị các task được chọn
+    os.system('celery -A celery_beat.celery_app beat --loglevel=info')
