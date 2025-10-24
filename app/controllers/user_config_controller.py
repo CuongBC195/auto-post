@@ -12,6 +12,53 @@ from app.models.user_bot_control import UserBotControl
 
 router = APIRouter()
 
+# ----------------------- Per-platform Bot Control -----------------------
+async def _get_platform_controls_map(db: AsyncSession, user_id: str) -> Dict[str, bool]:
+    platforms = ["zalo", "zalo_oa", "messenger"]
+    out: Dict[str, bool] = {}
+    for p in platforms:
+        try:
+            out[p] = await UserBotControlRepository.is_enabled(db, user_id, p)
+        except Exception:
+            # default to True if cannot determine
+            out[p] = True
+    return out
+
+@router.get("/chatbot-control/platforms")
+async def get_platform_controls(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    user_id = str(current_user.id)
+    return await _get_platform_controls_map(db, user_id)
+
+@router.put("/chatbot-control/platforms")
+async def set_platform_control(
+    payload: Dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    platform = (payload or {}).get("platform")
+    enabled = (payload or {}).get("enabled")
+    if platform not in ("zalo", "zalo_oa", "messenger"):
+        raise HTTPException(status_code=400, detail="platform phải là 'zalo' | 'zalo_oa' | 'messenger'")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled phải là boolean")
+
+    stmt = select(UserBotControl).where(
+        UserBotControl.user_id == current_user.id,
+        UserBotControl.platform == platform,
+    )
+    res = await db.execute(stmt)
+    rec: UserBotControl | None = res.scalars().first()
+    if not rec:
+        rec = UserBotControl(user_id=current_user.id, platform=platform, enabled=bool(enabled))
+        db.add(rec)
+    else:
+        rec.enabled = bool(enabled)
+    await db.commit()
+    return await _get_platform_controls_map(db, str(current_user.id))
+
 # URL của ChatbotMobileStore API
 CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
 CHATBOT_CUSTOM_API_BASE_URL = os.getenv("CHATBOT_CUSTOM_API_BASE_URL", "http://localhost:8002")
