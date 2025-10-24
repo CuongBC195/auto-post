@@ -1,10 +1,14 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
 import httpx
 import os
 from typing import Dict, Any
+from app.repositories.user_bot_control_repository import UserBotControlRepository
+from app.models.user_bot_control import UserBotControl
 
 router = APIRouter()
 
