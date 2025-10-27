@@ -99,6 +99,7 @@ async def chat_endpoint(
                 scopes=scopes,
                 image_url=getattr(request, 'image_url', None),
                 image_base64=getattr(request, 'image_base64', None),
+                history=getattr(request, 'history', None),
             )
             return ResponseModel.success(data=response, message="Chatbot response")
     except HTTPException:
@@ -109,6 +110,23 @@ async def chat_endpoint(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
         )
+
+@router.get("/chat-history/{thread_id}")
+async def get_chat_history_endpoint(
+    thread_id: str,
+    limit: int = 20,
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
+):
+    try:
+        current_user, _ = auth_result
+        customer_id = str(current_user.id)
+        data = await ChatbotService.get_chat_history(customer_id=customer_id, thread_id=thread_id, limit=limit)
+        return ResponseModel.success(data=data, message="Chat history")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 @router.post("/clear-history-chat")
 async def clear_history_chat(

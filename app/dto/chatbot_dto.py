@@ -1,5 +1,10 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
+
+class ChatMessageInput(BaseModel):
+    role: str
+    message: str
+
 
 class ChatRequest(BaseModel):
     query: str
@@ -10,3 +15,4 @@ class ChatRequest(BaseModel):
     image_url: Optional[str] = None
     image_base64: Optional[str] = None
     platform: Optional[str] = None
+    history: Optional[List[ChatMessageInput]] = None

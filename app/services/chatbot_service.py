@@ -288,7 +288,7 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi stream chat với bot: {e}")
 
     @staticmethod
-    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> Dict[str, Any]:
+    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None, history: Optional[list] = None) -> Dict[str, Any]:
         """
         Gửi yêu cầu chat đến chatbot backend.
         """
@@ -308,6 +308,23 @@ class ChatbotService:
             payload["image_url"] = image_url
         if image_base64:
             payload["image_base64"] = image_base64
+        if history is not None:
+            try:
+                safe_history = []
+                for h in (history or []):
+                    role = None
+                    message = None
+                    if isinstance(h, dict):
+                        role = h.get('role')
+                        message = h.get('message')
+                    else:
+                        role = getattr(h, 'role', None)
+                        message = getattr(h, 'message', None)
+                    if role and message is not None:
+                        safe_history.append({ 'role': str(role), 'message': str(message) })
+                payload["history"] = safe_history
+            except Exception:
+                pass
         
         logger.info(f"Payload gửi đến chatbot: {payload}")
 
@@ -328,6 +345,48 @@ class ChatbotService:
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="Lỗi hệ thống không xác định khi xử lý yêu cầu chat."
                 )
+
+    @staticmethod
+    async def get_chat_history(customer_id: str, thread_id: str, limit: int = 20) -> list[dict]:
+        try:
+            url = f"{CHATBOT_API_BASE_URL}/chat-history/{customer_id}/{thread_id}"
+            async with httpx.AsyncClient() as client:
+                try:
+                    resp = await client.get(url)
+                    if resp.status_code == 404:
+                        return []
+                    resp.raise_for_status()
+                except httpx.HTTPStatusError as e:
+                    logger.warning(f"get_chat_history failed HTTP {e.response.status_code}: {e.response.text}")
+                    return []
+                except Exception as e:
+                    logger.warning(f"get_chat_history request error: {e}")
+                    return []
+
+                data = []
+                try:
+                    data = resp.json()
+                except Exception:
+                    return []
+
+                if not isinstance(data, list):
+                    return []
+
+                newest = data[:limit] if limit and limit > 0 else data
+                ordered = list(reversed(newest))
+                out = []
+                for item in ordered:
+                    try:
+                        role = str(item.get('role')) if isinstance(item, dict) else str(getattr(item, 'role', ''))
+                        message = item.get('message') if isinstance(item, dict) else getattr(item, 'message', '')
+                        if role and message is not None:
+                            out.append({ 'role': role, 'message': str(message) })
+                    except Exception:
+                        continue
+                return out
+        except Exception as e:
+            logger.warning(f"get_chat_history unexpected error: {e}")
+            return []
 
     @staticmethod
     def _convert_scopes_to_access(scopes: list[str] = None) -> int:
