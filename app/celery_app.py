@@ -10,7 +10,7 @@ celery_app = Celery(
     'dangbaitudong',
     broker=settings.CELERY_BROKER_URL,  # Sử dụng Redis làm message broker
     backend=settings.CELERY_RESULT_BACKEND,  # Sử dụng Redis làm result backend
-    include=['app.tasks.content_publisher_tasks', 'app.tasks.sync_tasks', 'app.tasks.soft_delete_tasks']  # Import các module chứa task
+    include=['app.tasks.content_publisher_tasks', 'app.tasks.sync_tasks', 'app.tasks.soft_delete_tasks', 'app.tasks.messenger_tasks', 'app.tasks.chatbot_tasks', 'app.tasks.zalo_oa_tasks']  # Import các module chứa task
 )
 
 # Cấu hình tùy chọn cho Celery

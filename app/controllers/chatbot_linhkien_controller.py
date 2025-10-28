@@ -62,6 +62,7 @@ async def get_authorized_user_for_components(
 from app.configs.settings import settings
 from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
+from app.tasks.chatbot_tasks import chatbot_custom_chat
 
 # Cấu hình logging
 logging.basicConfig(level=logging.INFO)
@@ -152,6 +153,22 @@ async def chat_with_linhkien_bot(
         logger.info(f"Chat request - User: {current_user.email} (ID: {customer_id}), Original Model: {original_model}, Normalized Model: {model_choice}, Session: {session_id}")
         if image:
             logger.info(f"Image file: {image.filename}, size: {image.size} bytes, type: {image.content_type}")
+        # Optional async enqueue mode via query param ?async=1
+        try:
+            async_flag = request.query_params.get("async") if request else None
+        except Exception:
+            async_flag = None
+        is_async = str(async_flag).lower() in ("1", "true", "yes") if async_flag is not None else False
+        if is_async:
+            res = chatbot_custom_chat.delay(
+                customer_id=customer_id,
+                message=message,
+                model_choice=model_choice,
+                api_key=api_key,
+                session_id=session_id,
+                image_url=image_url,
+            )
+            return {"task_id": res.id, "status": "queued"}
         
         # Gọi API ChatbotCustom
         async with httpx.AsyncClient(timeout=30.0) as client:

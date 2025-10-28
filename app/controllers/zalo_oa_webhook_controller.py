@@ -23,6 +23,7 @@ from app.models.oa_token import OaToken
 from app.models.oa_blocked_user import OaBlockedUser
 from app.repositories.user_api_key_repository import UserApiKeyRepository
 from app.services.zalo_oa_service import ZaloOAService
+from app.tasks.zalo_oa_tasks import generate_and_send_zalo_oa_reply
 
 router = APIRouter()
 
@@ -295,25 +296,20 @@ async def zalo_oa_webhook(
                 base_url = f"{request.url.scheme}://{host}"
             except Exception:
                 base_url = ""
-
-            reply: Optional[str] = None
-
-            if use_mobile:
-                reply = await _call_mobile_chatbot(base_url, api_key, partner_id, text.strip())
-            else:
-                # Check custom status
-                try:
-                    async with httpx.AsyncClient(timeout=5.0) as client:
-                        custom_url = f"{settings.CHATBOT_CUSTOM_API_BASE_URL}/bot-status/{owner_user_id}"
-                        r2 = await client.get(custom_url)
-                        custom_status = r2.json() if r2.status_code == 200 else None
-                        if not _is_stopped_status(custom_status):
-                            reply = await _call_custom_chatbot(base_url, api_key, partner_id, text.strip())
-                except Exception:
-                    pass
-
-            if reply:
-                await _send_zalo_reply(db, account, owner_user_id, oa_id, partner_id, reply)
+            # Enqueue Celery task to generate and send reply asynchronously
+            try:
+                generate_and_send_zalo_oa_reply.delay(
+                    owner_user_id,
+                    oa_id,
+                    partner_id,
+                    text.strip(),
+                    False,
+                    None,
+                    base_url,
+                    dedupe_id,
+                )
+            except Exception:
+                pass
 
         # Inbound user message (image)
         elif evt_name == "user_send_image":
@@ -360,24 +356,21 @@ async def zalo_oa_webhook(
             except Exception:
                 base_url = ""
 
-            reply: Optional[str] = None
             msg_text = (text.strip() if isinstance(text, str) else "") or ""
-
-            if use_mobile:
-                reply = await _call_mobile_chatbot(base_url, api_key, partner_id, msg_text, image_url=img_url)
-            else:
-                try:
-                    async with httpx.AsyncClient(timeout=5.0) as client:
-                        custom_url = f"{settings.CHATBOT_CUSTOM_API_BASE_URL}/bot-status/{owner_user_id}"
-                        r2 = await client.get(custom_url)
-                        custom_status = r2.json() if r2.status_code == 200 else None
-                        if not _is_stopped_status(custom_status):
-                            reply = await _call_custom_chatbot(base_url, api_key, partner_id, msg_text, image_url=img_url)
-                except Exception:
-                    pass
-
-            if reply:
-                await _send_zalo_reply(db, account, owner_user_id, oa_id, partner_id, reply)
+            # Enqueue Celery task to generate and send reply asynchronously (image mode)
+            try:
+                generate_and_send_zalo_oa_reply.delay(
+                    owner_user_id,
+                    oa_id,
+                    partner_id,
+                    msg_text,
+                    True,
+                    img_url,
+                    base_url,
+                    dedupe_id,
+                )
+            except Exception:
+                pass
 
     except Exception as e:
         logger.exception(f"Failed to handle Zalo webhook event: {e}")

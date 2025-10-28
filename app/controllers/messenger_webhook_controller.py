@@ -119,6 +119,7 @@ from app.repositories.user_chatbot_subscription_repository import UserChatbotSub
 from app.repositories.user_bot_control_repository import UserBotControlRepository
 from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
 from app.middlewares.subscription_middleware import check_active_subscription
+from app.tasks.messenger_tasks import generate_and_send_messenger_reply
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -508,12 +509,18 @@ async def receive_webhook(
                     continue
 
                 # Generate reply via chatbot
-                reply = await _generate_reply(db, user_obj.id, page_for_conv, sender_id, text)
-
-                if reply:
-                    # Send reply back to PSID
-                    await _send_message_to_psid(page_token, sender_id, reply)
-                    # Don't insert outbound here; rely on echo event to record official send
+                try:
+                    generate_and_send_messenger_reply.delay(
+                        str(user_obj.id),
+                        str(page_for_conv),
+                        str(sender_id),
+                        str(text),
+                        mid,
+                    )
+                except Exception:
+                    pass
+                # Send reply back to PSID
+                # Don't insert outbound here; rely on echo event to record official send
 
             except Exception as e:
                 # Best-effort: do not block webhook on single event failure

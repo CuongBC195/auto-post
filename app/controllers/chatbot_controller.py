@@ -13,6 +13,7 @@ from app.dto.chatbot_dto import ChatRequest
 from app.dto.response import ResponseModel
 from app.services.chatbot_service import ChatbotService
 from app.repositories.user_bot_control_repository import UserBotControlRepository
+from app.tasks.chatbot_tasks import chatbot_chat
 
 logger = logging.getLogger(__name__)
 CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
@@ -75,6 +76,27 @@ async def chat_endpoint(
         
         logger.info(f"Chatbot request - User: {current_user.id}, Scopes: {scopes}")
         
+        # Async enqueue mode via query param ?async=1 (only for non-stream)
+        try:
+            async_flag = http_request.query_params.get("async") if http_request else None
+        except Exception:
+            async_flag = None
+        is_async = str(async_flag).lower() in ("1", "true", "yes") if async_flag is not None else False
+
+        if is_async and not request.stream:
+            res = chatbot_chat.delay(
+                thread_id=thread_id,
+                query=request.query,
+                customer_id=customer_id,
+                llm_provider=request.llm_provider,
+                api_key=api_key,
+                scopes=scopes,
+                image_url=getattr(request, 'image_url', None),
+                image_base64=getattr(request, 'image_base64', None),
+                history=getattr(request, 'history', None),
+            )
+            return ResponseModel.success(data={"task_id": res.id, "status": "queued"}, message="Chat enqueued", status_code=202)
+
         if request.stream:
             return StreamingResponse(
                 ChatbotService.stream_chat_with_bot(
