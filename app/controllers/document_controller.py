@@ -12,6 +12,7 @@ import base64
 import json
 import asyncio
 from typing import Dict, Any, Optional
+from app.utils.crypto import token_encryption
 
 router = APIRouter()
 
@@ -124,6 +125,62 @@ async def call_chatbot_api(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi gọi ChatbotMobileStore API: {str(e)}")
 
+
+async def _trigger_graphrag_reindex(
+    user_id: str,
+    current_user: User,
+    *,
+    provider: Optional[str] = None,
+    method: Optional[str] = "fast",
+    persist_to_db: Optional[bool] = True,
+    overwrite: Optional[bool] = True,
+    chat_model: Optional[str] = None,
+    embedding_model: Optional[str] = None,
+    ) -> Dict[str, Any]:
+    openai_key = token_encryption.decrypt(current_user.openai_api_key) if getattr(current_user, "openai_api_key", None) else None
+    gemini_key = token_encryption.decrypt(current_user.gemini_api_key) if getattr(current_user, "gemini_api_key", None) else None
+
+    prov = (provider or "").strip().lower() or None
+    if prov not in ("openai", "gemini", None):
+        raise HTTPException(status_code=400, detail="Provider không hợp lệ. Hỗ trợ: openai | gemini")
+
+    if prov is None:
+        if openai_key:
+            prov = "openai"
+        elif gemini_key:
+            prov = "gemini"
+        else:
+            raise HTTPException(status_code=400, detail="Không tìm thấy API key. Vui lòng cấu hình OpenAI hoặc Gemini API key cho tài khoản.")
+
+    api_key = openai_key if prov == "openai" else gemini_key
+    if not api_key:
+        raise HTTPException(status_code=400, detail=f"Không có API key cho provider '{prov}'.")
+
+    payload: Dict[str, Any] = {
+        "api_key": api_key,
+        "method": method or "fast",
+        "persist_to_db": True if persist_to_db is None else persist_to_db,
+        "overwrite": True if overwrite is None else overwrite,
+        "provider": prov,
+    }
+    if prov == "gemini":
+        if chat_model:
+            payload["chat_model"] = chat_model
+        if embedding_model:
+            payload["embedding_model"] = embedding_model
+
+    try:
+        async with httpx.AsyncClient() as client:
+            url = f"{CHATBOT_API_BASE_URL}/graphrag/reindex/{user_id}"
+            resp = await client.post(url, json=payload, timeout=None)
+            if resp.status_code != 200:
+                raise HTTPException(status_code=resp.status_code, detail=f"Lỗi từ ChatbotMobileStore: {resp.text}")
+            return resp.json()
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotMobileStore: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi gọi GraphRAG reindex: {str(e)}")
+
 @router.post("/documents/upload-text")
 async def upload_text(
     document_input: Dict[str, Any] = Body(...),
@@ -146,6 +203,10 @@ async def upload_text(
             data=document_input,
             user_id=user_id
         )
+        try:
+            await _trigger_graphrag_reindex(user_id, current_user)
+        except Exception:
+            pass
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -172,6 +233,10 @@ async def upload_file(
             file=file,
             user_id=user_id
         )
+        try:
+            await _trigger_graphrag_reindex(user_id, current_user)
+        except Exception:
+            pass
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -198,7 +263,39 @@ async def upload_url(
             data=document_input,
             user_id=user_id
         )
+        try:
+            await _trigger_graphrag_reindex(user_id, current_user)
+        except Exception:
+            pass
         return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+@router.post("/documents/reindex")
+async def reindex_documents(
+    provider: Optional[str] = Body(None),
+    method: Optional[str] = Body("fast"),
+    persist_to_db: Optional[bool] = Body(True),
+    overwrite: Optional[bool] = Body(True),
+    chat_model: Optional[str] = Body(None),
+    embedding_model: Optional[str] = Body(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        user_id = str(current_user.id)
+        if not user_id:
+            raise HTTPException(status_code=400, detail="Không thể xác định người dùng")
+        return await _trigger_graphrag_reindex(
+            user_id,
+            current_user,
+            provider=provider,
+            method=method,
+            persist_to_db=persist_to_db,
+            overwrite=overwrite,
+            chat_model=chat_model,
+            embedding_model=embedding_model,
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     
