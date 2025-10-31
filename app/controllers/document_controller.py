@@ -131,7 +131,7 @@ async def _trigger_graphrag_reindex(
     current_user: User,
     *,
     provider: Optional[str] = None,
-    method: Optional[str] = "fast",
+    method: Optional[str] = "standard",
     persist_to_db: Optional[bool] = True,
     overwrite: Optional[bool] = True,
     chat_model: Optional[str] = None,
@@ -158,7 +158,7 @@ async def _trigger_graphrag_reindex(
 
     payload: Dict[str, Any] = {
         "api_key": api_key,
-        "method": method or "fast",
+        "method": method or "standard",
         "persist_to_db": True if persist_to_db is None else persist_to_db,
         "overwrite": True if overwrite is None else overwrite,
         "provider": prov,
@@ -274,7 +274,7 @@ async def upload_url(
 @router.post("/documents/reindex")
 async def reindex_documents(
     provider: Optional[str] = Body(None),
-    method: Optional[str] = Body("fast"),
+    method: Optional[str] = Body("standard"),
     persist_to_db: Optional[bool] = Body(True),
     overwrite: Optional[bool] = Body(True),
     chat_model: Optional[str] = Body(None),
