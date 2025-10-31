@@ -67,6 +67,91 @@ async def _async_generate_and_send(
             use_mobile = True
 
         reply: Optional[str] = None
+        history: Optional[list[dict]] = None
+        try:
+            res_acc = await db.execute(select(OaAccount).where(OaAccount.oa_id == str(oa_id)))
+            account: OaAccount | None = res_acc.scalars().first()
+            if account:
+                res_tok = await db.execute(
+                    select(OaToken).where(OaToken.oa_account_id == account.id).order_by(desc(OaToken.created_at))
+                )
+                token: OaToken | None = res_tok.scalars().first()
+                if token and token.access_token:
+                    try:
+                        conv = await ZaloOAService.get_conversation(token.access_token, user_id=str(partner_id), offset=0, count=10)
+                        msgs_raw = []
+                        if isinstance(conv, dict):
+                            data_obj = conv.get("data") if isinstance(conv.get("data"), dict) else conv
+                            if isinstance(data_obj, dict):
+                                for k in ("messages", "message_list", "items"):
+                                    if isinstance(data_obj.get(k), list):
+                                        msgs_raw = data_obj.get(k)
+                                        break
+                        extracted: list[tuple[int | None, str, str]] = []
+                        for it in (msgs_raw or []):
+                            try:
+                                if not isinstance(it, dict):
+                                    continue
+                                msg_obj = it.get("message") if isinstance(it.get("message"), dict) else None
+                                cand = [
+                                    it.get("text"),
+                                    it.get("msg_text"),
+                                    it.get("content"),
+                                    (msg_obj.get("text") if msg_obj else None),
+                                    (msg_obj.get("msg_text") if msg_obj else None),
+                                    (msg_obj.get("message") if msg_obj else None),
+                                    (msg_obj.get("content") if msg_obj else None),
+                                ]
+                                msg_txt = next((c for c in cand if isinstance(c, str) and c.strip()), None)
+                                if not msg_txt:
+                                    continue
+                                senders = [
+                                    it.get("from_id"),
+                                    it.get("sender_id"),
+                                    (it.get("sender", {}) or {}).get("id") if isinstance(it.get("sender"), dict) else None,
+                                    it.get("from"),
+                                    it.get("from_user_id"),
+                                ]
+                                sender_val = next((s for s in senders if isinstance(s, (str, int))), None)
+                                role = "assistant"
+                                if sender_val is not None and str(sender_val) == str(partner_id):
+                                    role = "user"
+                                else:
+                                    recipients = [
+                                        it.get("to_id"),
+                                        it.get("recipient_id"),
+                                        (it.get("recipient", {}) or {}).get("id") if isinstance(it.get("recipient"), dict) else None,
+                                        it.get("to"),
+                                    ]
+                                    rcv = next((r for r in recipients if isinstance(r, (str, int))), None)
+                                    if rcv is not None and str(rcv) == str(partner_id):
+                                        role = "assistant"
+                                    else:
+                                        role = "user"
+                                ts_candidates = [
+                                    it.get("time"),
+                                    it.get("timestamp"),
+                                    (msg_obj.get("timestamp") if msg_obj else None),
+                                ]
+                                ts_val = None
+                                for t in ts_candidates:
+                                    try:
+                                        if t is None:
+                                            continue
+                                        ts_val = int(t)
+                                        break
+                                    except Exception:
+                                        continue
+                                extracted.append((ts_val, role, str(msg_txt)))
+                            except Exception:
+                                continue
+                        if extracted:
+                            extracted.sort(key=lambda x: (x[0] is None, x[0]))
+                            history = [{"role": r, "message": m} for (_, r, m) in extracted]
+                    except Exception:
+                        history = None
+        except Exception:
+            history = None
         # Call internal endpoints with X-API-Key so that platform gating and LLM key handling are centralized
         if use_mobile:
             url = f"{base_url.rstrip('/')}/api/v1/chatbot/chat"
@@ -78,6 +163,8 @@ async def _async_generate_and_send(
             }
             if image_url:
                 payload["image_url"] = image_url
+            if history is not None:
+                payload["history"] = history
             headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
             try:
                 async with httpx.AsyncClient(timeout=20.0) as client:

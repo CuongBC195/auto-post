@@ -1,7 +1,7 @@
 from typing import Optional
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, or_, and_, desc
 
 from app.models.messenger_bot_config import MessengerBotConfig
 from app.models.user import User as UserModel
@@ -10,6 +10,7 @@ from app.repositories.user_bot_control_repository import UserBotControlRepositor
 from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
 from app.configs.settings import settings as cfg
+from app.models.messenger_message import MessengerMessage
 
 
 async def _get_access_from_subscription(db: AsyncSession, user_id) -> int:
@@ -80,6 +81,40 @@ async def generate_reply_for_messenger(
     customer_id = str(user_id)
     thread_id = psid
 
+    # Build recent chat history from stored Messenger messages (last 10), chronological
+    history: Optional[list[dict]] = None
+    try:
+        stmt = (
+            select(MessengerMessage)
+            .where(
+                MessengerMessage.user_id == user_id,
+                MessengerMessage.page_id == page_id,
+                or_(
+                    and_(MessengerMessage.direction == "in", MessengerMessage.sender_id == psid),
+                    and_(MessengerMessage.direction == "out", MessengerMessage.recipient_id == psid),
+                ),
+            )
+            .order_by(desc(MessengerMessage.timestamp_ms))
+            .limit(10)
+        )
+        res = await db.execute(stmt)
+        rows = list(res.scalars().all())
+        rows.reverse()  # chronological (oldest -> newest)
+        hist: list[dict] = []
+        for m in rows:
+            try:
+                txt = m.message_text if getattr(m, "message_text", None) else None
+                if not txt:
+                    continue
+                role = "user" if m.direction == "in" else "assistant"
+                hist.append({"role": role, "message": str(txt)})
+            except Exception:
+                continue
+        if hist:
+            history = hist
+    except Exception:
+        history = None
+
     if chatbot == "mobile":
         try:
             access = await _get_access_from_subscription(db, user_id)
@@ -90,6 +125,7 @@ async def generate_reply_for_messenger(
                 llm_provider="google_genai",
                 api_key=api_key,
                 access=access,
+                history=history,
             )
             return res.get("response") if isinstance(res, dict) else None
         except Exception:
