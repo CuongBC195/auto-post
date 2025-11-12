@@ -252,7 +252,7 @@ class ChatbotService:
                     logger.error(f"Lỗi không xác định khi thêm dịch vụ {brand.service_code} vào chatbot: {e}")
 
     @staticmethod
-    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None):
+    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None):
         """
         Gửi yêu cầu chat đến chatbot backend và stream phản hồi.
         """
@@ -271,6 +271,8 @@ class ChatbotService:
         }
         if image_url:
             payload["image_url"] = image_url
+        if image_urls:
+            payload["image_urls"] = image_urls
         if image_base64:
             payload["image_base64"] = image_base64
 
@@ -288,7 +290,7 @@ class ChatbotService:
                 logger.error(f"Lỗi không xác định khi stream chat với bot: {e}")
 
     @staticmethod
-    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_base64: Optional[str] = None, history: Optional[list] = None) -> Dict[str, Any]:
+    async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None, history: Optional[list] = None) -> Dict[str, Any]:
         """
         Gửi yêu cầu chat đến chatbot backend.
         """
@@ -306,6 +308,8 @@ class ChatbotService:
         }
         if image_url:
             payload["image_url"] = image_url
+        if image_urls:
+            payload["image_urls"] = image_urls
         if image_base64:
             payload["image_base64"] = image_base64
         if history is not None:

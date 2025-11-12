@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from typing import Optional, List, Dict, Any
+import json
 
 import httpx
 
@@ -30,6 +31,7 @@ async def _async_chat(
     access: Optional[int] = None,
     scopes: Optional[List[str]] = None,
     image_url: Optional[str] = None,
+    image_urls: Optional[List[str]] = None,
     image_base64: Optional[str] = None,
     history: Optional[list] = None,
 ) -> Dict[str, Any]:
@@ -42,6 +44,7 @@ async def _async_chat(
         access=access,
         scopes=scopes,
         image_url=image_url,
+        image_urls=image_urls,
         image_base64=image_base64,
         history=history,
     )
@@ -57,8 +60,9 @@ def chatbot_chat(
     llm_provider: str,
     api_key: str,
     access: Optional[int] = None,
-    scopes: Optional[list] = None,
+    scopes: Optional[List[str]] = None,
     image_url: Optional[str] = None,
+    image_urls: Optional[List[str]] = None,
     image_base64: Optional[str] = None,
     history: Optional[list] = None,
 ):
@@ -73,6 +77,7 @@ def chatbot_chat(
             access=access,
             scopes=scopes,
             image_url=image_url,
+            image_urls=image_urls,
             image_base64=image_base64,
             history=history,
         )
@@ -86,6 +91,7 @@ async def _async_custom_chat(
     api_key: str,
     session_id: str,
     image_url: Optional[str] = None,
+    image_urls: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     url = f"{settings.CHATBOT_CUSTOM_API_BASE_URL}/chat/{customer_id}"
     form_data = {
@@ -96,6 +102,11 @@ async def _async_custom_chat(
     }
     if image_url:
         form_data["image_url"] = image_url
+    if image_urls:
+        try:
+            form_data["image_urls"] = json.dumps(list(image_urls))
+        except Exception:
+            pass
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(url, data=form_data)
@@ -112,6 +123,7 @@ def chatbot_custom_chat(
     api_key: str,
     session_id: str,
     image_url: Optional[str] = None,
+    image_urls: Optional[List[str]] = None,
 ):
     loop = _get_loop()
     return loop.run_until_complete(
@@ -122,5 +134,6 @@ def chatbot_custom_chat(
             api_key=api_key,
             session_id=session_id,
             image_url=image_url,
+            image_urls=image_urls,
         )
     )

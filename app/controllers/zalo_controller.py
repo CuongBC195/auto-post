@@ -240,6 +240,7 @@ async def send_zalo_message(
         thread_id = body.get("thread_id")
         message = body.get("message")
         account_id = body.get("account_id")
+        quote = body.get("quote")
         if not thread_id or not str(thread_id).strip():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing thread_id")
         if not message or not str(message).strip():
@@ -256,6 +257,8 @@ async def send_zalo_message(
             payload = {"session_key": session_key, "thread_id": str(thread_id), "message": str(message)}
             if account_id and str(account_id).strip():
                 payload["account_id"] = str(account_id)
+            if quote is not None:
+                payload["quote"] = quote
             response = await client.post(url, json=payload, headers=headers)
 
             if response.status_code == 200:

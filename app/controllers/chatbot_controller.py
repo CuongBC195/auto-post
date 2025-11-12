@@ -92,6 +92,7 @@ async def chat_endpoint(
                 api_key=api_key,
                 scopes=scopes,
                 image_url=getattr(request, 'image_url', None),
+                image_urls=getattr(request, 'image_urls', None),
                 image_base64=getattr(request, 'image_base64', None),
                 history=getattr(request, 'history', None),
             )
@@ -107,6 +108,7 @@ async def chat_endpoint(
                     api_key=api_key,
                     scopes=scopes,
                     image_url=getattr(request, 'image_url', None),
+                    image_urls=getattr(request, 'image_urls', None),
                     image_base64=getattr(request, 'image_base64', None),
                 ),
                 media_type="text/event-stream"
@@ -120,6 +122,7 @@ async def chat_endpoint(
                 api_key=api_key,
                 scopes=scopes,
                 image_url=getattr(request, 'image_url', None),
+                image_urls=getattr(request, 'image_urls', None),
                 image_base64=getattr(request, 'image_base64', None),
                 history=getattr(request, 'history', None),
             )

@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, status, Form, File, UploadFile, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
+from typing import Optional, List
+import json
 import httpx
 import logging
 
@@ -82,6 +83,7 @@ async def chat_with_linhkien_bot(
     model_choice: str = Form(default="gemini"),
     session_id: str = Form(default="default"),
     image_url: Optional[str] = Form(None),
+    image_urls: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
     platform: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
@@ -159,6 +161,16 @@ async def chat_with_linhkien_bot(
         except Exception:
             async_flag = None
         is_async = str(async_flag).lower() in ("1", "true", "yes") if async_flag is not None else False
+        # Parse image_urls JSON string (if provided) into list[str]
+        image_urls_list: Optional[List[str]] = None
+        try:
+            if image_urls:
+                parsed = json.loads(image_urls)
+                if isinstance(parsed, list):
+                    image_urls_list = [str(u) for u in parsed if isinstance(u, (str, bytes))]
+        except Exception:
+            image_urls_list = None
+
         if is_async:
             res = chatbot_custom_chat.delay(
                 customer_id=customer_id,
@@ -167,6 +179,7 @@ async def chat_with_linhkien_bot(
                 api_key=api_key,
                 session_id=session_id,
                 image_url=image_url,
+                image_urls=image_urls_list,
             )
             return {"task_id": res.id, "status": "queued"}
         
@@ -184,6 +197,11 @@ async def chat_with_linhkien_bot(
             }
             if image_url:
                 form_data["image_url"] = image_url
+            if image_urls_list:
+                try:
+                    form_data["image_urls"] = json.dumps(image_urls_list)
+                except Exception:
+                    pass
             
             logger.info(f"Calling ChatbotCustom API - Method: POST, URL: {url}")
             logger.info(f"Form data: {form_data}")

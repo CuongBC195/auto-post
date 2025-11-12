@@ -13,6 +13,7 @@ class ChatRequest(BaseModel):
     stream: Optional[bool] = False
     thread_id: Optional[str] = None
     image_url: Optional[str] = None
+    image_urls: Optional[List[str]] = None
     image_base64: Optional[str] = None
     platform: Optional[str] = None
     history: Optional[List[ChatMessageInput]] = None
