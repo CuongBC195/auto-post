@@ -15,6 +15,7 @@ from app.services.facebook_acc_service import FacebookService
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
+from app.tasks.messenger_tasks import send_facebook_comment_reply
 
 from app.configs.settings import settings
 
@@ -25,7 +26,7 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://autodangbai.doiquanai.vn/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://backend.doiquanai.com/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
@@ -208,6 +209,57 @@ async def list_page_conversations(
                 err = {"error": {"message": r.text}}
             raise HTTPException(r.status_code, detail=err)
         return r.json()
+
+
+@router.post("/comments/reply")
+async def reply_to_facebook_comment(
+    payload: dict = Body(...),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    page_id = (payload or {}).get("page_id")
+    comment_id = (payload or {}).get("comment_id")
+    comment_text = (
+        (payload or {}).get("comment_text")
+        or (payload or {}).get("comment_message")
+        or (payload or {}).get("message")
+        or (payload or {}).get("text")
+    )
+    dedupe_id = (payload or {}).get("dedupe_id") or comment_id
+    post_id = (payload or {}).get("post_id")
+    author_name = (payload or {}).get("author_name")
+
+    if not page_id or not comment_id or not comment_text:
+        raise HTTPException(
+            status_code=400,
+            detail="page_id, comment_id và message là bắt buộc",
+        )
+
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        send_facebook_comment_reply.delay(
+            str(current_user.id),
+            str(page_id),
+            str(comment_id),
+            str(comment_text),
+            str(dedupe_id) if dedupe_id else None,
+            str(author_name) if author_name else None,
+            str(post_id) if post_id else None,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Không thể xếp hàng gửi reply: {e}")
+
+    return {"status": "queued"}
 
 
 @router.get("/conversations/{conversation_id}/messages")

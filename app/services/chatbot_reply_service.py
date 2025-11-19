@@ -130,11 +130,80 @@ async def generate_reply_for_messenger(
             return res.get("response") if isinstance(res, dict) else None
         except Exception:
             return None
+
+
+async def generate_reply_for_facebook_comment(
+    db: AsyncSession,
+    user_id,
+    page_id: str,
+    comment_id: str,
+    comment_text: str,
+    post_text: Optional[str] = None,
+    post_image_urls: Optional[list[str]] = None,
+) -> Optional[str]:
+    try:
+        enabled = await UserBotControlRepository.is_enabled(db, user_id, "messenger")
+        if not enabled:
+            return None
+    except Exception:
+        pass
+
+    chatbot = await _choose_chatbot(db, user_id, page_id)
+
+    user: UserModel = await db.get(UserModel, user_id)
+    api_key_enc = user.gemini_api_key if user and user.gemini_api_key else user.openai_api_key if user else None
+    if not api_key_enc:
+        return None
+    try:
+        api_key = token_encryption.decrypt(api_key_enc)
+    except Exception:
+        return None
+
+    customer_id = str(user_id)
+    thread_id = f"fb_comment:{page_id}:{comment_id}"
+
+    # Build lightweight history from post content so chatbot hiểu bối cảnh bài đăng
+    history: Optional[list[dict]] = None
+    if post_text:
+        try:
+            history = [{"role": "user", "message": f"Nội dung bài đăng: {post_text}"}]
+        except Exception:
+            history = None
+
+    if chatbot == "mobile":
+        try:
+            access = await _get_access_from_subscription(db, user_id)
+            res = await ChatbotService.chat_with_bot(
+                thread_id=thread_id,
+                query=comment_text,
+                customer_id=customer_id,
+                llm_provider="google_genai",
+                api_key=api_key,
+                access=access,
+                image_urls=post_image_urls if post_image_urls else None,
+                history=history,
+            )
+            return res.get("response") if isinstance(res, dict) else None
+        except Exception:
+            return None
     else:
         try:
+            # Với chatbot custom, gom bối cảnh bài đăng vào cùng một message
+            parts: list[str] = []
+            if post_text:
+                parts.append(f"Nội dung bài đăng: {post_text}")
+            if post_image_urls:
+                try:
+                    urls_joined = "\n".join(post_image_urls)
+                    parts.append(f"Ảnh bài đăng (URL):\n{urls_joined}")
+                except Exception:
+                    pass
+            parts.append(f"Bình luận của khách: {comment_text}")
+            merged_message = "\n\n".join(parts)
+
             url = f"{cfg.CHATBOT_CUSTOM_API_BASE_URL}/chat/{customer_id}"
             form_data = {
-                "message": message_text,
+                "message": merged_message,
                 "model_choice": "gemini",
                 "api_key": api_key,
                 "session_id": thread_id,
@@ -147,3 +216,4 @@ async def generate_reply_for_messenger(
                 return data.get("reply") if isinstance(data, dict) else None
         except Exception:
             return None
+        

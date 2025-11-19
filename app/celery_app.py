@@ -50,6 +50,9 @@ class SelectedTasksFilter(logging.Filter):
             msg = record.getMessage()
         except Exception:
             msg = str(getattr(record, 'msg', ''))
+        # Always allow explicit FB comment debug logs
+        if "[FB_COMMENT]" in msg:
+            return True
         if any(name in msg for name in ALLOWED_BEAT_ENTRIES):
             return True
         task_name = getattr(record, 'task_name', None)
