@@ -231,9 +231,10 @@ async def send_zalo_message(
     """
     Gửi tin nhắn văn bản tới một thread Zalo thông qua service zaloapi.
 
-    Body JSON: { "thread_id": string, "message": string }
+    Body JSON: { "thread_id": string, "message": string, "quote"?: object, "account_id"?: string }
     - Xác thực: Bearer JWT (user), và X-API-Key (đính kèm nếu có) để service node có thể kiểm tra quyền.
-    - Chuyển tiếp tới zaloapi: POST /api/groups/send-message với payload { session_key, thread_id, message }.
+    - Chuyển tiếp tới zaloapi: POST /api/groups/send-message với payload { session_key, thread_id, message, quote? }.
+    - quote: Đối tượng tin nhắn cần trích dẫn (đầy đủ các trường của tin nhắn gốc).
     """
     try:
         body = await request.json()
