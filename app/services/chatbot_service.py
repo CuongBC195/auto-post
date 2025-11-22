@@ -99,7 +99,7 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-product-row/{customer_id}"
+            url = f"{CHATBOT_API_BASE_URL}/insert-product-embed-row/{customer_id}"
             product_data = await get_product_data(db, user_device)
 
             async with httpx.AsyncClient() as client:
@@ -126,7 +126,7 @@ class ChatbotService:
 
             customer_id = str(current_user.id)
             product_id = user_device.product_code
-            url = f"{CHATBOT_API_BASE_URL}/product/{customer_id}/{product_id}"
+            url = f"{CHATBOT_API_BASE_URL}/product-embed/{customer_id}/{product_id}"
             product_data = await get_product_data(db, user_device)
 
             async with httpx.AsyncClient() as client:
@@ -210,20 +210,28 @@ class ChatbotService:
 
         async with async_session() as db:
             customer_id = str(current_user.id)
-            
+            url = f"{CHATBOT_API_BASE_URL}/products-embed/bulk/{customer_id}"
+
+            payload = []
             for user_device in user_devices:
                 try:
-                    url = f"{CHATBOT_API_BASE_URL}/insert-product-row/{customer_id}"
                     product_data = await get_product_data(db, user_device)
-
-                    async with httpx.AsyncClient() as client:
-                        response = await client.post(url, json=product_data)
-                        response.raise_for_status()
-                        logger.info(f"Thêm sản phẩm {user_device.product_code} vào chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi thêm sản phẩm {user_device.product_code} vào chatbot: {e.response.text}")
+                    payload.append(product_data)
                 except Exception as e:
-                    logger.error(f"Lỗi không xác định khi thêm sản phẩm {user_device.product_code} vào chatbot: {e}")
+                    logger.error(f"Lỗi khi chuẩn bị dữ liệu sản phẩm {getattr(user_device, 'product_code', None)} để đồng bộ bulk: {e}")
+
+            if not payload:
+                return
+
+            async with httpx.AsyncClient() as client:
+                try:
+                    response = await client.post(url, json=payload)
+                    response.raise_for_status()
+                    logger.info(f"Đồng bộ bulk {len(payload)} sản phẩm (kèm embedding) vào chatbot thành công cho user {customer_id}.")
+                except httpx.HTTPStatusError as e:
+                    logger.error(f"Lỗi khi đồng bộ bulk sản phẩm vào chatbot: {e.response.text}")
+                except Exception as e:
+                    logger.error(f"Lỗi không xác định khi đồng bộ bulk sản phẩm vào chatbot: {e}")
 
     @staticmethod
     async def add_all_services(brands: list, current_user: User):
@@ -236,20 +244,28 @@ class ChatbotService:
 
         async with async_session() as db:
             customer_id = str(current_user.id)
-            
+            url = f"{CHATBOT_API_BASE_URL}/services-embed/bulk/{customer_id}"
+
+            payload = []
             for brand in brands:
                 try:
-                    url = f"{CHATBOT_API_BASE_URL}/insert-service-row/{customer_id}"
                     service_data = await get_service_data(brand)
-
-                    async with httpx.AsyncClient() as client:
-                        response = await client.post(url, json=service_data)
-                        response.raise_for_status()
-                        logger.info(f"Thêm dịch vụ {brand.service_code} vào chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi thêm dịch vụ {brand.service_code} vào chatbot: {e.response.text}")
+                    payload.append(service_data)
                 except Exception as e:
-                    logger.error(f"Lỗi không xác định khi thêm dịch vụ {brand.service_code} vào chatbot: {e}")
+                    logger.error(f"Lỗi khi chuẩn bị dữ liệu dịch vụ {getattr(brand, 'service_code', None)} để đồng bộ bulk: {e}")
+
+            if not payload:
+                return
+
+            async with httpx.AsyncClient() as client:
+                try:
+                    response = await client.post(url, json=payload)
+                    response.raise_for_status()
+                    logger.info(f"Đồng bộ bulk {len(payload)} dịch vụ (kèm embedding) vào chatbot thành công cho user {customer_id}.")
+                except httpx.HTTPStatusError as e:
+                    logger.error(f"Lỗi khi đồng bộ bulk dịch vụ vào chatbot: {e.response.text}")
+                except Exception as e:
+                    logger.error(f"Lỗi không xác định khi đồng bộ bulk dịch vụ vào chatbot: {e}")
 
     @staticmethod
     async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None):
@@ -470,7 +486,7 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-service-row/{customer_id}"
+            url = f"{CHATBOT_API_BASE_URL}/insert-service-embed-row/{customer_id}"
             service_data = await get_service_data(brand)
 
             async with httpx.AsyncClient() as client:
@@ -493,7 +509,7 @@ class ChatbotService:
 
             customer_id = str(current_user.id)
             service_id = brand.service_code
-            url = f"{CHATBOT_API_BASE_URL}/service/{customer_id}/{service_id}"
+            url = f"{CHATBOT_API_BASE_URL}/service-embed/{customer_id}/{service_id}"
             service_data = await get_service_data(brand)
 
             async with httpx.AsyncClient() as client:
@@ -536,7 +552,7 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-accessory-row/{customer_id}"
+            url = f"{CHATBOT_API_BASE_URL}/insert-accessory-embed-row/{customer_id}"
             
             # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho chatbot
             accessory_data = {
@@ -579,7 +595,7 @@ class ChatbotService:
 
             customer_id = str(current_user.id)
             accessory_id = product_component.product_code
-            url = f"{CHATBOT_API_BASE_URL}/accessory/{customer_id}/{accessory_id}"
+            url = f"{CHATBOT_API_BASE_URL}/accessory-embed/{customer_id}/{accessory_id}"
             
             # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho chatbot
             accessory_data = {
@@ -615,7 +631,7 @@ class ChatbotService:
         """
         customer_id = str(current_user.id)
         accessory_id = product_code
-        url = f"{CHATBOT_API_BASE_URL}/accessory/{customer_id}/{accessory_id}"
+        url = f"{CHATBOT_API_BASE_URL}/accessory-embed/{customer_id}/{accessory_id}"
 
         async with httpx.AsyncClient() as client:
             try:
@@ -739,7 +755,7 @@ class ChatbotService:
             logger.info(f"Bắt đầu đồng bộ Excel import với ChatbotMobileStore cho user: {user.email}")
             
             customer_id = str(user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-accessory/{customer_id}"
+            url = f"{CHATBOT_API_BASE_URL}/upload-accessory-embed/{customer_id}"
             logger.info(f"Gọi API ChatbotMobileStore Excel import: {url}")
             
             async with httpx.AsyncClient(timeout=60.0) as client:
@@ -773,7 +789,7 @@ class ChatbotService:
             logger.info(f"Bắt đầu đồng bộ sản phẩm từ Excel với ChatbotMobileStore cho user: {user.email}")
             
             customer_id = str(user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-product/{customer_id}"
+            url = f"{CHATBOT_API_BASE_URL}/upload-product-embed/{customer_id}"
             logger.info(f"Gọi API ChatbotMobileStore để đồng bộ sản phẩm từ Excel: {url}")
             
             async with httpx.AsyncClient(timeout=300.0) as client:
@@ -806,7 +822,7 @@ class ChatbotService:
             logger.info(f"Bắt đầu đồng bộ dịch vụ từ Excel với ChatbotMobileStore cho user: {user.email}")
             
             customer_id = str(user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-service/{customer_id}"
+            url = f"{CHATBOT_API_BASE_URL}/upload-service-embed/{customer_id}"
             logger.info(f"Gọi API ChatbotMobileStore để đồng bộ dịch vụ từ Excel: {url}")
             
             async with httpx.AsyncClient(timeout=300.0) as client:

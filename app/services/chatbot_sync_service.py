@@ -35,7 +35,7 @@ class ChatbotSyncService:
                 component_data = cls._format_component_data(component)
                 
                 async with httpx.AsyncClient(timeout=10.0) as client:
-                    url = f"{cls.CHATBOT_CUSTOM_API_BASE_URL}/insert-product-row/{user.id}"
+                    url = f"{cls.CHATBOT_CUSTOM_API_BASE_URL}/insert-accessory-embed-row/{user.id}"
                     logger.info(f"Gọi API ChatbotCustom: {url}")
                     
                     response = await client.post(

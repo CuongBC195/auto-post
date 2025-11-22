@@ -106,7 +106,7 @@ class UserSyncFromUrlService:
             if not user:
                 return
             customer_id = str(user.id)
-            url = f"{settings.CHATBOT_API_BASE_URL}/insert-product-row/{customer_id}"
+            url = f"{settings.CHATBOT_API_BASE_URL}/insert-accessory-embed-row/{customer_id}"
             product_data = await get_product_data(db, entity)
             async with httpx.AsyncClient() as client:
                 try:
