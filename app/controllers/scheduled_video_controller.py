@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from app.database.database import get_db
 from app.middlewares.subscription_middleware import check_active_subscription
+from app.logging.decorators import with_log_context
 from app.services.scheduled_post_service import ScheduledPostService
 from app.schemas.schedule_schema import PlatformPostResponse
 from app.utils.crypto import token_encryption
@@ -16,6 +17,12 @@ from app.repositories.platform_post_repository import PlatformPostRepository
 router = APIRouter()
 
 @router.post("/generate-review")
+@with_log_context(
+    event_action="scheduled_video.generate_review_content",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def generate_review_content(
     prompt: str = Body(..., embed=True),
     platform_type: List[str] = Body(..., embed=True),
@@ -53,6 +60,12 @@ async def generate_review_content(
 
 
 @router.post("/schedule-post")
+@with_log_context(
+    event_action="scheduled_video.schedule_post",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def schedule_post(
     prompt: str = Form(...),
     preview_content: str = Form(...),
@@ -116,6 +129,12 @@ async def schedule_post(
 
 
 @router.get("/platform-posts", response_model=List[PlatformPostResponse])
+@with_log_context(
+    event_action="scheduled_video.platform_posts.list",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def get_platform_posts_by_user(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription()),
@@ -137,6 +156,12 @@ async def get_platform_posts_by_user(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lấy danh sách platform_post: {e}")
 
 @router.get("/platform-posts/published", response_model=List[PlatformPostResponse])
+@with_log_context(
+    event_action="scheduled_video.platform_posts.list_published",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def get_published_platform_posts_by_user(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription()),
@@ -159,6 +184,12 @@ async def get_published_platform_posts_by_user(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lấy danh sách platform_post đã đăng: {e}")
 
 @router.get("/platform-posts/unpublished", response_model=List[PlatformPostResponse])
+@with_log_context(
+    event_action="scheduled_video.platform_posts.list_unpublished",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def get_unpublished_platform_posts_by_user(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription()),
@@ -182,6 +213,12 @@ async def get_unpublished_platform_posts_by_user(
 
 
 @router.put("/platform-posts/{post_id}", response_model=dict)
+@with_log_context(
+    event_action="scheduled_video.platform_post.update",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def update_scheduled_post(
     post_id: uuid.UUID,
     preview_content: Optional[str] = Form(None),
@@ -209,6 +246,12 @@ async def update_scheduled_post(
 
 
 @router.patch("/platform-posts/{post_id}/retry", response_model=dict)
+@with_log_context(
+    event_action="scheduled_video.platform_post.retry",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def retry_failed_post(
     post_id: uuid.UUID,
     current_user=Depends(check_active_subscription()),
@@ -248,6 +291,12 @@ async def retry_failed_post(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ: {str(e)}")
 
 @router.post("/platform-posts/{post_id}/publish", response_model=dict)
+@with_log_context(
+    event_action="scheduled_video.platform_post.publish",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def publish_post(
     post_id: uuid.UUID,
     current_user=Depends(check_active_subscription()),
@@ -280,6 +329,12 @@ async def publish_post(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi máy chủ nội bộ: {str(e)}")
 
 @router.delete("/platform-posts/{post_id}", response_model=dict)
+@with_log_context(
+    event_action="scheduled_video.platform_post.delete",
+    event_category="scheduled_video",
+    source_layer="controller",
+    source_controller="scheduled_video_controller",
+)
 async def delete_scheduled_post(
     post_id: uuid.UUID,
     current_user=Depends(check_active_subscription()),

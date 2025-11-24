@@ -64,6 +64,7 @@ from app.configs.settings import settings
 from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
 from app.tasks.chatbot_tasks import chatbot_custom_chat
+from app.logging.decorators import with_log_context
 
 # Cấu hình logging
 logging.basicConfig(level=logging.INFO)
@@ -78,6 +79,12 @@ logger.info(f"ChatbotLinhKien controller initialized with base URL: {CHATBOT_CUS
 router = APIRouter()
 
 @router.post("/chat")
+@with_log_context(
+    event_action="chatbot_linhkien.chat",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def chat_with_linhkien_bot(
     message: str = Form(...),
     model_choice: str = Form(default="gemini"),
@@ -255,6 +262,12 @@ async def chat_with_linhkien_bot(
         )
 
 @router.post("/control/{session_id}")
+@with_log_context(
+    event_action="chatbot_linhkien.control",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def control_linhkien_bot(
     session_id: str,
     command: str = Form(...),  # "start" hoặc "stop"
@@ -325,6 +338,12 @@ async def control_linhkien_bot(
         )
 
 @router.post("/human-handover/{session_id}")
+@with_log_context(
+    event_action="chatbot_linhkien.human_handover",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def human_handover_linhkien(
     session_id: str,
     current_user: User = Depends(get_authorized_user_for_components)
@@ -380,6 +399,12 @@ async def human_handover_linhkien(
         )
 
 @router.get("/health")
+@with_log_context(
+    event_action="chatbot_linhkien.health",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def check_linhkien_bot_health():
     """
     Kiểm tra tình trạng kết nối với ChatbotCustom service.
@@ -432,6 +457,12 @@ async def check_linhkien_bot_health():
         return health_status
 
 @router.post("/sync-data")
+@with_log_context(
+    event_action="chatbot_linhkien.sync_data",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def sync_user_data_to_linhkien_bot(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_authorized_user_for_components)
@@ -472,6 +503,12 @@ async def sync_user_data_to_linhkien_bot(
         )
 
 @router.get("/system-prompt")
+@with_log_context(
+    event_action="chatbot_linhkien.system_prompt.get",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def get_system_prompt(
     current_user: User = Depends(get_authorized_user_for_components)
 ):
@@ -494,6 +531,12 @@ class SystemPromptUpdate(BaseModel):
     prompt_content: str
 
 @router.put("/system-prompt")
+@with_log_context(
+    event_action="chatbot_linhkien.system_prompt.update",
+    event_category="chatbot_linhkien",
+    source_layer="controller",
+    source_controller="chatbot_linhkien_controller",
+)
 async def update_system_prompt(
     prompt_update: SystemPromptUpdate = Body(...),
     current_user: User = Depends(get_authorized_user_for_components)

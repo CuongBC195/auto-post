@@ -24,6 +24,7 @@ from app.models.oa_blocked_user import OaBlockedUser
 from app.repositories.user_api_key_repository import UserApiKeyRepository
 from app.services.zalo_oa_service import ZaloOAService
 from app.tasks.zalo_oa_tasks import generate_and_send_zalo_oa_reply
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -119,6 +120,12 @@ def verify_signature(body_bytes: bytes, signature: Optional[str], headers: Optio
 
 
 @router.post("/webhook")
+@with_log_context(
+    event_action="zalo_oa.webhook.receive",
+    event_category="zalo_oa_webhook",
+    source_layer="controller",
+    source_controller="zalo_oa_webhook_controller",
+)
 async def zalo_oa_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),

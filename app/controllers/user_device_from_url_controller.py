@@ -8,11 +8,18 @@ from app.models.user import User
 from app.dto.response import ResponseModel
 from app.dto.user_device_dto import UserDeviceDetailRead
 from app.repositories.user_device_from_url_repository import UserDeviceFromUrlRepository
+from app.logging.decorators import with_log_context
 
 router = APIRouter(prefix="/user-devices-from-url", tags=["User Devices From URL"])
 
 
 @router.get("/my-devices", response_model=ResponseModel[List[UserDeviceDetailRead]])
+@with_log_context(
+    event_action="user_device_from_url.my_devices.list",
+    event_category="user_device_from_url",
+    source_layer="controller",
+    source_controller="user_device_from_url_controller",
+)
 async def get_my_devices_from_url(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),

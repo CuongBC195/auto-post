@@ -19,10 +19,17 @@ from app.services.chatbot_sync_service import ChatbotSyncService
 from app.services.api_data_service import ApiDataService
 from app.database.database import async_session
 from app.repositories.user_sync_url_repository import UserSyncUrlRepository
+from app.logging.decorators import with_log_context
 router = APIRouter()
 
 # Static routes should come before parameterized routes to avoid 422 path-matching against UUID
 @router.get("/deleted-today", response_model=list[ProductComponentRead])
+@with_log_context(
+    event_action="product_component.deleted_today.list",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def get_deleted_product_components_today(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -34,6 +41,12 @@ async def get_deleted_product_components_today(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.post("/restore-all-today", response_model=dict)
+@with_log_context(
+    event_action="product_component.deleted_today.restore_all",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def restore_all_deleted_product_components_today(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
@@ -52,6 +65,12 @@ async def restore_all_deleted_product_components_today(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.post("/", response_model=ProductComponentRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="product_component.create",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def create_product_component(
     data: ProductComponentCreate,
     background_tasks: BackgroundTasks,
@@ -75,6 +94,12 @@ async def create_product_component(
     return created_component
 
 @router.get("/export", response_class=StreamingResponse)
+@with_log_context(
+    event_action="product_component.export",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def export_product_components(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -94,6 +119,12 @@ async def export_product_components(
     )
 
 @router.get("/export-sample", response_class=StreamingResponse)
+@with_log_context(
+    event_action="product_component.export_sample",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def export_sample_excel(
     current_user: User = Depends(get_current_user)
 ):
@@ -109,6 +140,12 @@ async def export_sample_excel(
     )
 
 @router.post("/import")
+@with_log_context(
+    event_action="product_component.import",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def import_product_components(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
@@ -131,6 +168,12 @@ async def import_product_components(
     return import_result
 
 @router.get("/filter-options", response_model=dict)
+@with_log_context(
+    event_action="product_component.filter_options",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def get_filter_options(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -139,6 +182,12 @@ async def get_filter_options(
     return await ProductComponentService.get_filter_options(db=db, user_id=current_user.id)
 
 @router.delete("/bulk", status_code=status.HTTP_200_OK)
+@with_log_context(
+    event_action="product_component.bulk_delete",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def bulk_delete_product_components(
     background_tasks: BackgroundTasks,
     product_component_ids: list[uuid.UUID] = Query(...),
@@ -184,6 +233,12 @@ async def bulk_delete_product_components(
     }
 
 @router.delete("/all", status_code=status.HTTP_200_OK)
+@with_log_context(
+    event_action="product_component.delete_all",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def delete_all_product_components(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
@@ -216,6 +271,12 @@ async def delete_all_product_components(
     }
 
 @router.get("/{product_component_id}", response_model=ProductComponentRead)
+@with_log_context(
+    event_action="product_component.get",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def get_product_component(
     product_component_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -233,6 +294,12 @@ async def get_product_component(
     return product_component
 
 @router.put("/{product_component_id}", response_model=ProductComponentRead)
+@with_log_context(
+    event_action="product_component.update",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def update_product_component(
     product_component_id: uuid.UUID,
     data: ProductComponentUpdate,
@@ -261,6 +328,12 @@ async def update_product_component(
     return updated_component
 
 @router.get("/", response_model=dict)
+@with_log_context(
+    event_action="product_component.list",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def get_all_product_components(
     request: Request,
     skip: int = 0,
@@ -306,6 +379,12 @@ async def get_all_product_components(
     )
 
 @router.delete("/{product_component_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="product_component.delete",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def delete_product_component(
     product_component_id: uuid.UUID,
     background_tasks: BackgroundTasks,
@@ -342,6 +421,12 @@ async def delete_product_component(
     return {"message": "Thành phần sản phẩm đã được xóa mềm thành công"}
 
 @router.post("/{product_component_id}/restore", status_code=status.HTTP_200_OK)
+@with_log_context(
+    event_action="product_component.restore",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def restore_product_component(
     product_component_id: uuid.UUID,
     background_tasks: BackgroundTasks,
@@ -438,6 +523,12 @@ async def background_export_and_sync_chatbots(user: User):
 
 
 @router.post("/sync-from-api", status_code=status.HTTP_200_OK)
+@with_log_context(
+    event_action="product_component.sync_from_api",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def sync_from_api_and_export(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
@@ -481,6 +572,12 @@ async def sync_from_api_and_export(
 
 
 @router.post("/sync-now", status_code=status.HTTP_200_OK)
+@with_log_context(
+    event_action="product_component.sync_today_from_api",
+    event_category="product_component",
+    source_layer="controller",
+    source_controller="product_component_controller",
+)
 async def sync_now_from_api_and_export(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),

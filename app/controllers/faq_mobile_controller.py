@@ -12,6 +12,7 @@ from app.middlewares.api_key_middleware import get_user_for_chatbot
 from app.models.user import User
 from app.dto.response import ResponseModel
 from app.configs.settings import settings
+from app.logging.decorators import with_log_context
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,12 @@ class FaqRow(BaseModel):
     customer_id: str
 
 @router.get("/mobile-faqs")
+@with_log_context(
+    event_action="faq_mobile.list",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def get_all_faqs(
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
@@ -111,6 +118,12 @@ async def get_all_faqs(
 #         )
 
 @router.post("/mobile-faq")
+@with_log_context(
+    event_action="faq_mobile.create_or_update",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def add_faq(
     faq_data: str = Form(...),
     files: List[UploadFile] = File(None),
@@ -171,6 +184,12 @@ async def add_faq(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lưu thông tin cặp FAQ: {str(e)}")
 
 @router.put("/mobile-faq/{faq_id}")
+@with_log_context(
+    event_action="faq_mobile.update",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def update_faq(
     faq_id: str,
     faq_data: str = Form(...),
@@ -235,6 +254,12 @@ async def update_faq(
         raise HTTPException(status_code=500, detail=f"Lỗi khi cập nhật cặp FAQ: {str(e)}")
 
 @router.delete("/mobile-faq/{faq_id}")
+@with_log_context(
+    event_action="faq_mobile.delete",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def delete_faq(
     faq_id: str,
     db: AsyncSession = Depends(get_db),
@@ -274,6 +299,12 @@ async def delete_faq(
         )
 
 @router.delete("/mobile-faqs")
+@with_log_context(
+    event_action="faq_mobile.delete_all",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def delete_all_faqs(
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
@@ -312,6 +343,12 @@ async def delete_all_faqs(
         )
 
 @router.post("/mobile-faq/import")
+@with_log_context(
+    event_action="faq_mobile.import",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def import_faq_from_file(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
@@ -355,6 +392,12 @@ async def import_faq_from_file(
         )
 
 @router.get("/mobile-faq/export")
+@with_log_context(
+    event_action="faq_mobile.export",
+    event_category="faq_mobile",
+    source_layer="controller",
+    source_controller="faq_mobile_controller",
+)
 async def export_faq_to_excel(
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)

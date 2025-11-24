@@ -7,10 +7,17 @@ from app.database.database import get_db
 from app.dto.user_dto import UserRead, UserUpdate
 from app.services.user_service import UserService
 from app.middlewares.auth_middleware import get_current_active_superuser
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 @router.get("/users", response_model=List[UserRead])
+@with_log_context(
+    event_action="admin.users.list",
+    event_category="admin",
+    source_layer="controller",
+    source_controller="admin_controller",
+)
 async def get_all_users(
     skip: int = 0,
     limit: int = 100,
@@ -23,6 +30,12 @@ async def get_all_users(
     return await UserService.get_all_users(db, skip, limit)
 
 @router.get("/users/{user_id}", response_model=UserRead)
+@with_log_context(
+    event_action="admin.user.get",
+    event_category="admin",
+    source_layer="controller",
+    source_controller="admin_controller",
+)
 async def get_user_by_id(
     user_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -37,6 +50,12 @@ async def get_user_by_id(
     return user
 
 @router.put("/users/{user_id}", response_model=UserRead)
+@with_log_context(
+    event_action="admin.user.update",
+    event_category="admin",
+    source_layer="controller",
+    source_controller="admin_controller",
+)
 async def update_user_by_id(
     user_id: uuid.UUID,
     data: UserUpdate,
@@ -49,6 +68,12 @@ async def update_user_by_id(
     return await UserService.update_user(db, user_id, data)
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="admin.user.delete",
+    event_category="admin",
+    source_layer="controller",
+    source_controller="admin_controller",
+)
 async def delete_user_by_id(
     user_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

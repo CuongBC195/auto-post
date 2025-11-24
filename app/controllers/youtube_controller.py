@@ -12,12 +12,19 @@ from app.exceptions.api_exceptions import BadRequestException, UnauthorizedExcep
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
 from app.dto.response import SuccessResponse, ErrorResponse
+from app.logging.decorators import with_log_context
 
 
 router = APIRouter()
 
 
 @router.post("/connect", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.connect",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def create_youtube_auth_url(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
@@ -40,6 +47,12 @@ async def create_youtube_auth_url(
 
 
 @router.get("/oauth/callback", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.oauth.callback",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def handle_youtube_oauth_callback(
     state: str, code: str,
     db: AsyncSession = Depends(get_db)
@@ -70,6 +83,12 @@ async def handle_youtube_oauth_callback(
 
 
 @router.post("/upload", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.upload_video",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def upload_video_to_youtube(
     account_id: uuid.UUID = Form(...),
     title: str = Form(...),
@@ -159,6 +178,12 @@ async def upload_video_to_youtube(
 
 
 @router.get("/accounts", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.accounts.list",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def get_youtube_accounts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(check_active_subscription(required_max_videos_per_day=1))
@@ -201,6 +226,12 @@ async def get_youtube_accounts(
 
 
 @router.get("/accounts/{account_id}", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.accounts.get",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def get_youtube_account_detail(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -255,6 +286,12 @@ async def get_youtube_account_detail(
 
 
 @router.delete("/accounts/{account_id}", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.accounts.delete",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def delete_youtube_account(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -285,6 +322,12 @@ async def delete_youtube_account(
 
 
 @router.post("/refresh-token/{account_id}", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.token.refresh",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def refresh_youtube_token(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -327,6 +370,12 @@ async def refresh_youtube_token(
 
 
 @router.get("/channel-info/{account_id}", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.channel.info",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def get_youtube_channel_info(
     account_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -371,6 +420,12 @@ def cleanup_temp_file(file_path: str):
 
 # Health check endpoint
 @router.get("/health", response_model=SuccessResponse)
+@with_log_context(
+    event_action="youtube.health",
+    event_category="youtube",
+    source_layer="controller",
+    source_controller="youtube_controller",
+)
 async def youtube_service_health():
     """
     Kiểm tra trạng thái service YouTube.

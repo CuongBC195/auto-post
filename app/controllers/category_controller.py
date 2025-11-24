@@ -7,10 +7,17 @@ from app.dto.category_dto import CategoryCreate, CategoryRead, CategoryUpdate
 from app.services.category_service import CategoryService
 from app.middlewares.auth_middleware import get_current_user, get_current_active_superuser
 from app.models.user import User
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 @router.post("/", response_model=CategoryRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="category.create",
+    event_category="category",
+    source_layer="controller",
+    source_controller="category_controller",
+)
 async def create_category(
     data: CategoryCreate,
     db: AsyncSession = Depends(get_db),
@@ -21,6 +28,12 @@ async def create_category(
     return await CategoryService.create_category(db=db, data=data)
 
 @router.get("/{category_id}", response_model=CategoryRead)
+@with_log_context(
+    event_action="category.get",
+    event_category="category",
+    source_layer="controller",
+    source_controller="category_controller",
+)
 async def get_category(
     category_id: str,
     db: AsyncSession = Depends(get_db),
@@ -31,6 +44,12 @@ async def get_category(
     return await CategoryService.get_category(db=db, category_id=category_id)
 
 @router.put("/{category_id}", response_model=CategoryRead)
+@with_log_context(
+    event_action="category.update",
+    event_category="category",
+    source_layer="controller",
+    source_controller="category_controller",
+)
 async def update_category(
     category_id: str,
     data: CategoryUpdate,
@@ -42,6 +61,12 @@ async def update_category(
     return await CategoryService.update_category(db=db, category_id=category_id, data=data)
 
 @router.get("/", response_model=List[CategoryRead])
+@with_log_context(
+    event_action="category.list",
+    event_category="category",
+    source_layer="controller",
+    source_controller="category_controller",
+)
 async def get_all_categories(
     skip: int = 0,
     limit: int = 100,
@@ -53,6 +78,12 @@ async def get_all_categories(
     return await CategoryService.get_all_categories(db=db, skip=skip, limit=limit)
 
 @router.delete("/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="category.delete",
+    event_category="category",
+    source_layer="controller",
+    source_controller="category_controller",
+)
 async def delete_category(
     category_id: str,
     db: AsyncSession = Depends(get_db),

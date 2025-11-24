@@ -6,6 +6,8 @@ import httpx
 import os
 from typing import Dict, Any
 
+from app.logging.decorators import with_log_context
+
 router = APIRouter()
 
 # URL của ChatbotMobileStore API
@@ -48,6 +50,12 @@ async def call_chatbot_api(
         raise HTTPException(status_code=500, detail=f"Lỗi khi gọi ChatbotMobileStore API: {str(e)}")
 
 @router.get("/orders/product-order")
+@with_log_context(
+    event_action="order.product.list",
+    event_category="order",
+    source_layer="controller",
+    source_controller="order_controller",
+)
 async def get_product_order(
     current_user: User = Depends(get_current_user)
 ):
@@ -65,6 +73,12 @@ async def get_product_order(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/orders/service-order")
+@with_log_context(
+    event_action="order.service.list",
+    event_category="order",
+    source_layer="controller",
+    source_controller="order_controller",
+)
 async def get_service_order(
     current_user: User = Depends(get_current_user)
 ):
@@ -82,6 +96,12 @@ async def get_service_order(
         raise HTTPException(status_code=500, detail=str(e))
     
 @router.get("/orders/accessory-order")
+@with_log_context(
+    event_action="order.accessory.list",
+    event_category="order",
+    source_layer="controller",
+    source_controller="order_controller",
+)
 async def get_accessory_order(
     current_user: User = Depends(get_current_user)
 ):
@@ -99,6 +119,12 @@ async def get_accessory_order(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/orders/status")
+@with_log_context(
+    event_action="order.status.update",
+    event_category="order",
+    source_layer="controller",
+    source_controller="order_controller",
+)
 async def update_order_status(
     order_id: str,
     thread_id: str,

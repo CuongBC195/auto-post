@@ -13,12 +13,19 @@ from app.dto.response import ResponseModel
 from app.dto.excel_dto import ImportResult
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
+from app.logging.decorators import with_log_context
 
 # Tạo router
 router = APIRouter(prefix="/user-devices", tags=["User Devices"])
 
 
 @router.post("/import", response_model=ResponseModel[ImportResult])
+@with_log_context(
+    event_action="user_device.import",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def import_user_devices(
     file: UploadFile = File(...),
     background_tasks: BackgroundTasks = BackgroundTasks(),
@@ -47,6 +54,12 @@ async def import_user_devices(
 
 
 @router.get("/export", response_class=StreamingResponse)
+@with_log_context(
+    event_action="user_device.export_my_devices",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def export_my_devices(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -74,6 +87,12 @@ async def export_my_devices(
         )
 
 @router.get("/export-template", response_class=StreamingResponse)
+@with_log_context(
+    event_action="user_device.export_template",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def export_user_devices_template(
     current_user: User = Depends(get_current_user)
 ):
@@ -100,6 +119,12 @@ async def export_user_devices_template(
 
 
 @router.get("/template", response_class=StreamingResponse)
+@with_log_context(
+    event_action="user_device.import_template",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def get_import_template(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -125,6 +150,12 @@ async def get_import_template(
 
 
 @router.post("", response_model=ResponseModel[UserDeviceRead])
+@with_log_context(
+    event_action="user_device.create",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def create_user_device(
     data: dict,
     background_tasks: BackgroundTasks,
@@ -166,6 +197,12 @@ async def create_user_device(
 
 
 @router.get("/my-devices", response_model=ResponseModel[List[UserDeviceDetailRead]])
+@with_log_context(
+    event_action="user_device.my_devices.list",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def get_my_devices(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -229,6 +266,12 @@ async def get_my_devices(
 
 
 @router.get("/deleted-today", response_model=ResponseModel[List[UserDeviceDetailRead]])
+@with_log_context(
+    event_action="user_device.deleted_today.list",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def get_deleted_devices_today(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -250,6 +293,12 @@ async def get_deleted_devices_today(
 
 
 @router.get("/{device_id}", response_model=ResponseModel[UserDeviceDetailRead])
+@with_log_context(
+    event_action="user_device.get",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def get_user_device(
     device_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -280,6 +329,12 @@ async def get_user_device(
 
 
 @router.get("/user/{user_id}", response_model=ResponseModel[List[UserDeviceDetailRead]])
+@with_log_context(
+    event_action="user_device.user_devices.list",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def get_user_devices_by_user_id(
     user_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -310,6 +365,12 @@ async def get_user_devices_by_user_id(
 
 
 @router.get("", response_model=ResponseModel[List[UserDeviceDetailRead]])
+@with_log_context(
+    event_action="user_device.list",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def get_all_user_devices(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=100),
@@ -341,6 +402,12 @@ async def get_all_user_devices(
 
 
 @router.put("/{device_id}", response_model=ResponseModel[UserDeviceRead])
+@with_log_context(
+    event_action="user_device.update",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def update_user_device(
     device_id: uuid.UUID,
     data: UserDeviceUpdate,
@@ -375,6 +442,12 @@ async def update_user_device(
 
 
 @router.delete("/bulk", response_model=ResponseModel[int])
+@with_log_context(
+    event_action="user_device.bulk_delete",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def delete_many_user_devices(
     request_data: BulkDeleteRequest,
     background_tasks: BackgroundTasks = BackgroundTasks(),
@@ -398,6 +471,12 @@ async def delete_many_user_devices(
 
 
 @router.delete("/all", response_model=ResponseModel[int])
+@with_log_context(
+    event_action="user_device.delete_all",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def delete_all_user_devices(
     background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
@@ -420,6 +499,12 @@ async def delete_all_user_devices(
 
 
 @router.delete("/{device_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="user_device.delete",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def delete_user_device(
     device_id: uuid.UUID,
     background_tasks: BackgroundTasks,
@@ -452,6 +537,12 @@ async def delete_user_device(
         )
 
 @router.post("/{device_id}/restore", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="user_device.restore",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def restore_user_device(
     device_id: uuid.UUID,
     background_tasks: BackgroundTasks,
@@ -475,6 +566,12 @@ async def restore_user_device(
 
 
 @router.post("/restore-all-today", response_model=ResponseModel[Dict[str, Any]])
+@with_log_context(
+    event_action="user_device.deleted_today.restore_all",
+    event_category="user_device",
+    source_layer="controller",
+    source_controller="user_device_controller",
+)
 async def restore_all_deleted_today(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),

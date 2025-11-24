@@ -11,6 +11,7 @@ from app.dto.device_color_dto import DeviceColorCreate, DeviceColorRead, DeviceC
 from app.dto.color_dto import ColorRead
 from app.dto.response import ResponseModel
 from app.exceptions.not_found_exception import NotFoundException
+from app.logging.decorators import with_log_context
 
 
 router = APIRouter(
@@ -20,6 +21,12 @@ router = APIRouter(
 
 
 @router.post("", response_model=ResponseModel[DeviceColorRead])
+@with_log_context(
+    event_action="device_color.create",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def create_device_color(
     data: DeviceColorCreate,
     db: AsyncSession = Depends(get_db),
@@ -48,6 +55,12 @@ async def create_device_color(
 
 
 @router.get("", response_model=ResponseModel[List[DeviceColorWithColorRead]])
+@with_log_context(
+    event_action="device_color.list",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def get_all_device_colors(
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
@@ -77,6 +90,12 @@ async def get_all_device_colors(
 
 
 @router.get("/{device_color_id}", response_model=ResponseModel[DeviceColorRead])
+@with_log_context(
+    event_action="device_color.get",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def get_device_color(
     device_color_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -105,6 +124,12 @@ async def get_device_color(
 
 
 @router.get("/device/{device_info_id}", response_model=ResponseModel[List[DeviceColorRead]])
+@with_log_context(
+    event_action="device_color.by_device.list",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def get_device_colors_by_device_info_id(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -133,6 +158,12 @@ async def get_device_colors_by_device_info_id(
 
 
 @router.get("/device/{device_info_id}/with-color", response_model=ResponseModel[List[DeviceColorWithColorRead]])
+@with_log_context(
+    event_action="device_color.by_device.with_color.list",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def get_device_colors_with_color_by_device_info_id(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -161,6 +192,12 @@ async def get_device_colors_with_color_by_device_info_id(
 
 
 @router.get("/device/{device_info_id}/colors", response_model=ResponseModel[List[ColorRead]])
+@with_log_context(
+    event_action="device_color.colors_by_device.list",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def get_colors_by_device_info_id(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -189,6 +226,12 @@ async def get_colors_by_device_info_id(
 
 
 @router.delete("/{device_color_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_color.delete",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def delete_device_color(
     device_color_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -224,6 +267,12 @@ async def delete_device_color(
 
 
 @router.delete("/device/{device_info_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_color.by_device.delete_all",
+    event_category="device_color",
+    source_layer="controller",
+    source_controller="device_color_controller",
+)
 async def delete_device_colors_by_device_info_id(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

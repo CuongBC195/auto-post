@@ -9,10 +9,17 @@ from app.services.service_service import ServiceService
 from app.dto.response import ResponseModel
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
+from app.logging.decorators import with_log_context
 
 router = APIRouter(prefix="/services", tags=["Services"])
 
 @router.get("/deleted-today", response_model=ResponseModel[List[DeletedServiceWithBrands]])
+@with_log_context(
+    event_action="service.deleted_today.list",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def get_deleted_services_today(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -33,6 +40,12 @@ async def get_deleted_services_today(
         )
 
 @router.post("/restore-all-today", response_model=ResponseModel[dict])
+@with_log_context(
+    event_action="service.deleted_today.restore_all",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def restore_all_deleted_services_today(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -53,6 +66,12 @@ async def restore_all_deleted_services_today(
         )
 
 @router.post("", response_model=ResponseModel[ServiceRead])
+@with_log_context(
+    event_action="service.create",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def create_service(
     data: ServiceCreate,
     db: AsyncSession = Depends(get_db),
@@ -65,6 +84,12 @@ async def create_service(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.get("/{service_id}", response_model=ResponseModel[ServiceRead])
+@with_log_context(
+    event_action="service.get",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def get_service(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -77,6 +102,12 @@ async def get_service(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 @router.get("", response_model=ResponseModel[List[ServiceRead]])
+@with_log_context(
+    event_action="service.list",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def get_all_services(
     skip: int = Query(0, ge=0),
     limit: int = Query(1000, ge=1, le=1000),
@@ -101,6 +132,12 @@ async def get_all_services(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.put("/{service_id}", response_model=ResponseModel[ServiceRead])
+@with_log_context(
+    event_action="service.update",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def update_service(
     service_id: uuid.UUID,
     data: ServiceUpdate,
@@ -114,6 +151,12 @@ async def update_service(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.delete("/bulk", response_model=ResponseModel[dict])
+@with_log_context(
+    event_action="service.bulk_delete",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def bulk_delete_services(
     service_ids: List[uuid.UUID],
     db: AsyncSession = Depends(get_db),
@@ -135,6 +178,12 @@ async def bulk_delete_services(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.delete("/{service_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="service.delete",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def delete_service(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -149,6 +198,12 @@ async def delete_service(
 # (Đã khai báo ở trên: /deleted-today và /restore-all-today)
 
 @router.post("/{service_id}/restore", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="service.restore",
+    event_category="service",
+    source_layer="controller",
+    source_controller="service_controller",
+)
 async def restore_service(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

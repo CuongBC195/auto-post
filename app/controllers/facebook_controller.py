@@ -16,6 +16,7 @@ from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
 from app.tasks.messenger_tasks import send_facebook_comment_reply
+from app.logging.decorators import with_log_context
 
 from app.configs.settings import settings
 
@@ -40,6 +41,12 @@ FACEBOOK_SCOPE = ",".join([
 # 1. Khởi tạo liên kết Facebook
 # ==============================
 @router.get("/auth/facebook/init")
+@with_log_context(
+    event_action="facebook.auth.init",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def initiate_facebook_auth(current_user=Depends(check_active_subscription(required_max_social_accounts=1))):
     """
     Trả về URL để frontend redirect đến Facebook OAuth. Nhúng user_id vào state (base64).
@@ -63,6 +70,12 @@ async def initiate_facebook_auth(current_user=Depends(check_active_subscription(
 # 2. Xử lý Facebook callback
 # ==========================
 @router.get("/auth/facebook/callback")
+@with_log_context(
+    event_action="facebook.auth.callback",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def facebook_callback(
     code: str = Query(...),
     state: str = Query(...),
@@ -121,6 +134,12 @@ async def facebook_callback(
 # 3. Quản lý tài khoản mạng xã hội
 # ============================
 @router.get("/accounts", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_all",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -130,6 +149,12 @@ async def get_social_accounts(
 
 
 @router.get("/accounts/facebook", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_facebook",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_facebook_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -140,6 +165,12 @@ async def get_facebook_accounts(
 
 
 @router.get("/accounts/instagram", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_instagram",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_instagram_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -149,6 +180,12 @@ async def get_instagram_accounts(
     return [FacebookResponse(**acc) for acc in instagram_accounts]
 
 @router.get("/accounts/youtube", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_youtube",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_instagram_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -159,6 +196,12 @@ async def get_instagram_accounts(
 
 
 @router.get("/conversations")
+@with_log_context(
+    event_action="facebook.conversations.list",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def list_page_conversations(
     page_id: str = Query(..., description="Facebook Page ID được liên kết (dùng PAT của Page này)"),
     platform: str = Query("messenger", pattern="^(messenger|instagram)$"),
@@ -212,6 +255,12 @@ async def list_page_conversations(
 
 
 @router.post("/comments/reply")
+@with_log_context(
+    event_action="facebook.comments.reply",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def reply_to_facebook_comment(
     payload: dict = Body(...),
     db: AsyncSession = Depends(get_db),
@@ -263,6 +312,12 @@ async def reply_to_facebook_comment(
 
 
 @router.get("/conversations/{conversation_id}/messages")
+@with_log_context(
+    event_action="facebook.conversations.messages.list",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_conversation_messages(
     conversation_id: str,
     page_id: str = Query(..., description="Facebook Page ID để lấy PAT"),
@@ -304,6 +359,12 @@ async def get_conversation_messages(
 
 
 @router.get("/{account_id}", response_model=FacebookResponse)
+@with_log_context(
+    event_action="facebook.accounts.get",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -326,6 +387,12 @@ async def get_social_account(
 
 
 @router.delete("/{account_id}")
+@with_log_context(
+    event_action="facebook.accounts.delete",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def delete_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),

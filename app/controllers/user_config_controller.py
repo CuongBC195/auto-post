@@ -9,6 +9,7 @@ import os
 from typing import Dict, Any
 from app.repositories.user_bot_control_repository import UserBotControlRepository
 from app.models.user_bot_control import UserBotControl
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -25,6 +26,12 @@ async def _get_platform_controls_map(db: AsyncSession, user_id: str) -> Dict[str
     return out
 
 @router.get("/chatbot-control/platforms")
+@with_log_context(
+    event_action="user_config.chatbot_control_platforms.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_platform_controls(
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
@@ -33,6 +40,12 @@ async def get_platform_controls(
     return await _get_platform_controls_map(db, user_id)
 
 @router.put("/chatbot-control/platforms")
+@with_log_context(
+    event_action="user_config.chatbot_control_platforms.set",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def set_platform_control(
     payload: Dict[str, Any],
     db: AsyncSession = Depends(get_db),
@@ -149,6 +162,12 @@ async def call_chatbot_api(
 
 # ----------------------- Chatbot Power Control (Proxy) -----------------------
 @router.get("/chatbot-control/mobile/status")
+@with_log_context(
+    event_action="user_config.chatbot_mobile.status.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_mobile_bot_status(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -164,6 +183,12 @@ async def get_mobile_bot_status(
 
 
 @router.post("/chatbot-control/mobile/stop")
+@with_log_context(
+    event_action="user_config.chatbot_mobile.stop",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def stop_mobile_bot(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -179,6 +204,12 @@ async def stop_mobile_bot(
 
 
 @router.post("/chatbot-control/mobile/start")
+@with_log_context(
+    event_action="user_config.chatbot_mobile.start",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def start_mobile_bot(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -194,6 +225,12 @@ async def start_mobile_bot(
 
 
 @router.get("/chatbot-control/custom/status")
+@with_log_context(
+    event_action="user_config.chatbot_custom.status.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_custom_bot_status(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -209,6 +246,12 @@ async def get_custom_bot_status(
 
 
 @router.post("/chatbot-control/custom")
+@with_log_context(
+    event_action="user_config.chatbot_custom.control",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def control_custom_bot(
     payload: Dict[str, Any],
     db: Session = Depends(get_db),
@@ -231,6 +274,12 @@ async def control_custom_bot(
         raise HTTPException(status_code=500, detail=f"Không thể kết nối đến ChatbotCustom: {str(e)}")
 
 @router.put("/user-config/persona")
+@with_log_context(
+    event_action="user_config.persona.update",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def set_persona_config(
     config: Dict[str, Any],
     db: Session = Depends(get_db),
@@ -258,6 +307,12 @@ async def set_persona_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/user-config/persona")
+@with_log_context(
+    event_action="user_config.persona.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_persona_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -282,6 +337,12 @@ async def get_persona_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/user-config/persona")
+@with_log_context(
+    event_action="user_config.persona.delete",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def delete_persona_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -306,6 +367,12 @@ async def delete_persona_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/user-config/prompt")
+@with_log_context(
+    event_action="user_config.prompt.update",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def set_prompt_config(
     config: Dict[str, Any],
     db: Session = Depends(get_db),
@@ -332,6 +399,12 @@ async def set_prompt_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/user-config/prompt")
+@with_log_context(
+    event_action="user_config.prompt.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_prompt_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -356,6 +429,12 @@ async def get_prompt_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/user-config/prompt")
+@with_log_context(
+    event_action="user_config.prompt.delete",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def delete_prompt_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -380,6 +459,12 @@ async def delete_prompt_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/user-config/service-feature")
+@with_log_context(
+    event_action="user_config.service_feature.update",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def set_service_feature_config(
     config: Dict[str, Any],
     db: Session = Depends(get_db),
@@ -406,6 +491,12 @@ async def set_service_feature_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/user-config/service-feature")
+@with_log_context(
+    event_action="user_config.service_feature.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_service_feature_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -430,6 +521,12 @@ async def get_service_feature_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/user-config/accessory-feature")
+@with_log_context(
+    event_action="user_config.accessory_feature.update",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def set_accessory_feature_config(
     config: Dict[str, Any],
     db: Session = Depends(get_db),
@@ -456,6 +553,12 @@ async def set_accessory_feature_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/user-config/accessory-feature")
+@with_log_context(
+    event_action="user_config.accessory_feature.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_accessory_feature_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -480,6 +583,12 @@ async def get_accessory_feature_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/user-config/all")
+@with_log_context(
+    event_action="user_config.all.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_all_config(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -512,6 +621,12 @@ async def get_all_config(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/chatbot-js-agent/create")
+@with_log_context(
+    event_action="user_config.chatbot_js_agent.create",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def create_chatbot_js_agent(
     chatbot_callout: str,
     chatbot_message_default: str,
@@ -546,6 +661,12 @@ async def create_chatbot_js_agent(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/chatbot-js-agent/get")
+@with_log_context(
+    event_action="user_config.chatbot_js_agent.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_chatbot_js_agent(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -569,6 +690,12 @@ async def get_chatbot_js_agent(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/chatbot-js-agent/update")
+@with_log_context(
+    event_action="user_config.chatbot_js_agent.update",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def update_chatbot_js_agent(
     chatbot_callout: str,
     chatbot_message_default: str,
@@ -602,6 +729,12 @@ async def update_chatbot_js_agent(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/chatbot-js-agent/upload-icon")
+@with_log_context(
+    event_action="user_config.chatbot_js_agent.upload_icon",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def upload_chatbot_js_agent_icon(
     icon: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -627,6 +760,12 @@ async def upload_chatbot_js_agent_icon(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/chatbot-js-custom/create")
+@with_log_context(
+    event_action="user_config.chatbot_js_custom.create",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def create_chatbot_js_custom(
     chatbot_callout: str,
     chatbot_message_default: str,
@@ -660,6 +799,12 @@ async def create_chatbot_js_custom(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/chatbot-js-custom/get")
+@with_log_context(
+    event_action="user_config.chatbot_js_custom.get",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def get_chatbot_js_custom(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -683,6 +828,12 @@ async def get_chatbot_js_custom(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/chatbot-js-custom/upload-icon")
+@with_log_context(
+    event_action="user_config.chatbot_js_custom.upload_icon",
+    event_category="user_config",
+    source_layer="controller",
+    source_controller="user_config_controller",
+)
 async def upload_chatbot_js_custom_icon(
     icon: UploadFile = File(...),
     db: Session = Depends(get_db),

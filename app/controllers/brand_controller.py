@@ -12,10 +12,17 @@ from app.services.excel_service import ExcelService
 from app.dto.response import ResponseModel
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
+from app.logging.decorators import with_log_context
 
 router = APIRouter(prefix="/brands", tags=["Brands"])
 
 @router.post("/import", summary="Import brands from Excel for all services")
+@with_log_context(
+    event_action="brand.import",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def import_brands_from_excel(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
@@ -33,6 +40,12 @@ async def import_brands_from_excel(
     return ResponseModel.success(message="Import thành công", data=result)
 
 @router.get("/export", summary="Export brands to Excel")
+@with_log_context(
+    event_action="brand.export",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def export_brands_to_excel(
     service_ids: List[uuid.UUID] = Query(None),
     db: AsyncSession = Depends(get_db),
@@ -65,6 +78,12 @@ async def export_brands_to_excel(
     )
 
 @router.get("/export-template", summary="Export brands template Excel")
+@with_log_context(
+    event_action="brand.export_template",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def export_brands_template(
     current_user: User = Depends(get_current_user)
 ):
@@ -81,6 +100,12 @@ async def export_brands_template(
     )
 
 @router.post("", response_model=ResponseModel[BrandRead])
+@with_log_context(
+    event_action="brand.create",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def create_brand(
     data: BrandCreate,
     background_tasks: BackgroundTasks,
@@ -94,6 +119,12 @@ async def create_brand(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.get("/{brand_id}", response_model=ResponseModel[BrandRead])
+@with_log_context(
+    event_action="brand.get",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def get_brand(
     brand_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -106,6 +137,12 @@ async def get_brand(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 @router.get("", response_model=ResponseModel[List[BrandRead]])
+@with_log_context(
+    event_action="brand.list",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def get_all_brands(
     skip: int = Query(0, ge=0),
     limit: int = Query(1000, ge=1, le=1000),
@@ -129,6 +166,12 @@ async def get_all_brands(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.get("/unique-names/{service_id}", response_model=List[dict])
+@with_log_context(
+    event_action="brand.unique_names_by_service.list",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def get_unique_brand_names_for_service(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -144,6 +187,12 @@ async def get_unique_brand_names_for_service(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.put("/{brand_id}", response_model=ResponseModel[BrandRead])
+@with_log_context(
+    event_action="brand.update",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def update_brand(
     brand_id: uuid.UUID,
     data: BrandUpdate,
@@ -158,6 +207,12 @@ async def update_brand(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.delete("/{brand_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="brand.delete",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def delete_brand(
     brand_id: uuid.UUID,
     background_tasks: BackgroundTasks,
@@ -171,6 +226,12 @@ async def delete_brand(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.get("/deleted-today", response_model=ResponseModel[List[BrandRead]])
+@with_log_context(
+    event_action="brand.deleted_today.list",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def get_deleted_brands_today(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -191,6 +252,12 @@ async def get_deleted_brands_today(
         )
 
 @router.post("/restore-all-today", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="brand.deleted_today.restore_all",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def restore_all_deleted_brands_today(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
@@ -212,6 +279,12 @@ async def restore_all_deleted_brands_today(
         )
 
 @router.post("/{brand_id}/restore", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="brand.restore",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
 async def restore_brand(
     brand_id: uuid.UUID,
     background_tasks: BackgroundTasks,

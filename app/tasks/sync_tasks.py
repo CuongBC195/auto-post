@@ -34,7 +34,16 @@ def scheduled_sync_from_api_and_export():
     try:
         return loop.run_until_complete(_scheduled_sync_from_api_and_export())
     except Exception as e:
-        logger.error(f"Error in scheduled_sync_from_api_and_export: {e}", exc_info=True)
+        logger.error(
+            f"Error in scheduled_sync_from_api_and_export: {e}",
+            exc_info=True,
+            extra={
+                "event.action": "task.sync.api_data_and_export",
+                "event.category": "task",
+                "source.layer": "task",
+                "source.function": "scheduled_sync_from_api_and_export",
+            },
+        )
         traceback.print_exc()
         return {"status": "error", "message": str(e)}
 
@@ -42,7 +51,15 @@ async def _scheduled_sync_from_api_and_export():
     """
     Hàm async thực hiện logic đồng bộ cho tất cả người dùng.
     """
-    logger.info("Starting scheduled sync for all users.")
+    logger.info(
+        "Starting scheduled sync for all users.",
+        extra={
+            "event.action": "task.sync.api_data_and_export.run",
+            "event.category": "task",
+            "source.layer": "task",
+            "source.function": "_scheduled_sync_from_api_and_export",
+        },
+    )
     successful_users = []
     failed_users = []
 
@@ -58,7 +75,17 @@ async def _scheduled_sync_from_api_and_export():
 
         for user in users:
             try:
-                logger.info(f"Processing sync for user {user.email} (ID: {user.id})")
+                logger.info(
+                    f"Processing sync for user {user.email} (ID: {user.id})",
+                    extra={
+                        "event.action": "task.sync.api_data_and_export.user",
+                        "event.category": "task",
+                        "source.layer": "task",
+                        "source.function": "_scheduled_sync_from_api_and_export",
+                        "user.id": str(user.id),
+                        "user.email": user.email,
+                    },
+                )
 
                 # 1. Đồng bộ dữ liệu từ API, không trigger sync lẻ
                 # BackgroundTasks không hoạt động trong Celery task, truyền None hoặc đối tượng giả
@@ -92,7 +119,18 @@ async def _scheduled_sync_from_api_and_export():
                 successful_users.append(user.email)
 
             except Exception as e:
-                logger.error(f"Failed to sync for user {user.email}: {e}", exc_info=True)
+                logger.error(
+                    f"Failed to sync for user {user.email}: {e}",
+                    exc_info=True,
+                    extra={
+                        "event.action": "task.sync.api_data_and_export.user_error",
+                        "event.category": "task",
+                        "source.layer": "task",
+                        "source.function": "_scheduled_sync_from_api_and_export",
+                        "user.id": str(user.id),
+                        "user.email": user.email,
+                    },
+                )
                 failed_users.append({"email": user.email, "error": str(e)})
                 # Không re-raise để task tiếp tục với user khác
     
@@ -102,7 +140,17 @@ async def _scheduled_sync_from_api_and_export():
         "failed_users": failed_users,
         "summary": f"Sync completed. Success: {len(successful_users)}, Failed: {len(failed_users)}."
     }
-    logger.info(result["summary"])
+    logger.info(
+        result["summary"],
+        extra={
+            "event.action": "task.sync.api_data_and_export.summary",
+            "event.category": "task",
+            "source.layer": "task",
+            "source.function": "_scheduled_sync_from_api_and_export",
+            "sync.success_count": len(successful_users),
+            "sync.failed_count": len(failed_users),
+        },
+    )
     return result
 
 
@@ -117,7 +165,16 @@ def sync_user_urls_daily():
     try:
         return loop.run_until_complete(_sync_user_urls_daily())
     except Exception as e:
-        logger.error(f"Error in sync_user_urls_daily: {e}", exc_info=True)
+        logger.error(
+            f"Error in sync_user_urls_daily: {e}",
+            exc_info=True,
+            extra={
+                "event.action": "task.sync.user_urls_daily",
+                "event.category": "task",
+                "source.layer": "task",
+                "source.function": "sync_user_urls_daily",
+            },
+        )
         traceback.print_exc()
         return {"status": "error", "message": str(e)}
 
@@ -126,7 +183,15 @@ async def _sync_user_urls_daily():
     """
     Hàm async thực hiện đồng bộ cho tất cả user có cấu hình URL đang active.
     """
-    logger.info("Starting daily URL sync for all users with active user_sync_urls")
+    logger.info(
+        "Starting daily URL sync for all users with active user_sync_urls",
+        extra={
+            "event.action": "task.sync.user_urls_daily.run",
+            "event.category": "task",
+            "source.layer": "task",
+            "source.function": "_sync_user_urls_daily",
+        },
+    )
     successful_users = []
     failed_users = []
 
@@ -138,16 +203,46 @@ async def _sync_user_urls_daily():
             .where(User.is_active == True, UserSyncUrl.is_active == True, UserSyncUrl.url.isnot(None))
         )
         users = (await db.execute(stmt)).scalars().all()
-        logger.info(f"Found {len(users)} users with active sync URLs")
+        logger.info(
+            f"Found {len(users)} users with active sync URLs",
+            extra={
+                "event.action": "task.sync.user_urls_daily.prepare",
+                "event.category": "task",
+                "source.layer": "task",
+                "source.function": "_sync_user_urls_daily",
+                "sync.user_count": len(users),
+            },
+        )
 
         for user in users:
             try:
-                logger.info(f"Syncing from URL for user {user.email} ({user.id})")
+                logger.info(
+                    f"Syncing from URL for user {user.email} ({user.id})",
+                    extra={
+                        "event.action": "task.sync.user_urls_daily.user",
+                        "event.category": "task",
+                        "source.layer": "task",
+                        "source.function": "_sync_user_urls_daily",
+                        "user.id": str(user.id),
+                        "user.email": user.email,
+                    },
+                )
                 # updated_today=True -> sử dụng url_today nếu có, hoặc thêm tham số updated_today=true
                 await UserSyncFromUrlService.sync_from_url(db, user, updated_today=True, background_tasks=None)
                 successful_users.append(user.email)
             except Exception as e:
-                logger.error(f"Failed URL sync for user {user.email}: {e}", exc_info=True)
+                logger.error(
+                    f"Failed URL sync for user {user.email}: {e}",
+                    exc_info=True,
+                    extra={
+                        "event.action": "task.sync.user_urls_daily.user_error",
+                        "event.category": "task",
+                        "source.layer": "task",
+                        "source.function": "_sync_user_urls_daily",
+                        "user.id": str(user.id),
+                        "user.email": user.email,
+                    },
+                )
                 failed_users.append({"email": user.email, "error": str(e)})
 
     result = {

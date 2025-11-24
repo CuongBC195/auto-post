@@ -14,12 +14,19 @@ from app.dto.response import ResponseModel
 from app.services.chatbot_service import ChatbotService
 from app.repositories.user_bot_control_repository import UserBotControlRepository
 from app.tasks.chatbot_tasks import chatbot_chat
+from app.logging.decorators import with_log_context
 
 logger = logging.getLogger(__name__)
 CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
 router = APIRouter(tags=["Chatbot"])
 
 @router.post("/chat")
+@with_log_context(
+    event_action="chatbot.chat",
+    event_category="chatbot",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def chat_endpoint(
     request: ChatRequest,
     db: AsyncSession = Depends(get_db),
@@ -137,6 +144,12 @@ async def chat_endpoint(
         )
 
 @router.get("/chat-history/{thread_id}")
+@with_log_context(
+    event_action="chatbot.chat_history.get",
+    event_category="chatbot",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def get_chat_history_endpoint(
     thread_id: str,
     limit: int = 20,
@@ -154,6 +167,12 @@ async def get_chat_history_endpoint(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 @router.post("/clear-history-chat")
+@with_log_context(
+    event_action="chatbot.chat_history.clear",
+    event_category="chatbot",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def clear_history_chat(
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User, list[str]] = Depends(get_user_for_chatbot)
@@ -187,25 +206,61 @@ async def _call_chatbot_api(endpoint: str, method: str = "GET", data: dict | Non
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 @router.get("/admin/instructions")
+@with_log_context(
+    event_action="chatbot.admin.instructions.list",
+    event_category="chatbot_admin",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def admin_get_instructions(current_user: User = Depends(get_current_active_superuser)):
     return await _call_chatbot_api("/instructions", "GET")
 
 @router.get("/admin/instructions/{key}")
+@with_log_context(
+    event_action="chatbot.admin.instructions.get",
+    event_category="chatbot_admin",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def admin_get_instruction_by_key(key: str, current_user: User = Depends(get_current_active_superuser)):
     return await _call_chatbot_api(f"/instructions/{key}", "GET")
 
 @router.post("/admin/instructions")
+@with_log_context(
+    event_action="chatbot.admin.instructions.create",
+    event_category="chatbot_admin",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def admin_create_instruction(item: dict, current_user: User = Depends(get_current_active_superuser)):
     return await _call_chatbot_api("/instructions", "POST", data=item)
 
 @router.put("/admin/instructions")
+@with_log_context(
+    event_action="chatbot.admin.instructions.update_all",
+    event_category="chatbot_admin",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def admin_update_instructions(update_data: dict, current_user: User = Depends(get_current_active_superuser)):
     return await _call_chatbot_api("/instructions", "PUT", data=update_data)
 
 @router.put("/admin/instructions/{key}")
+@with_log_context(
+    event_action="chatbot.admin.instructions.upsert",
+    event_category="chatbot_admin",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def admin_upsert_instruction(key: str, item: dict, current_user: User = Depends(get_current_active_superuser)):
     return await _call_chatbot_api(f"/instructions/{key}", "PUT", data=item)
 
 @router.delete("/admin/instructions/{key}")
+@with_log_context(
+    event_action="chatbot.admin.instructions.delete",
+    event_category="chatbot_admin",
+    source_layer="controller",
+    source_controller="chatbot_controller",
+)
 async def admin_delete_instruction(key: str, current_user: User = Depends(get_current_active_superuser)):
     return await _call_chatbot_api(f"/instructions/{key}", "DELETE")

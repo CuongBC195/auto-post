@@ -9,10 +9,17 @@ from app.services.device_brand_service import DeviceBrandService
 from app.dto.response import ResponseModel
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
+from app.logging.decorators import with_log_context
 
 router = APIRouter(prefix="/device-brands", tags=["Device Brands"])
 
 @router.post("", response_model=ResponseModel[DeviceBrandRead])
+@with_log_context(
+    event_action="device_brand.create",
+    event_category="device_brand",
+    source_layer="controller",
+    source_controller="device_brand_controller",
+)
 async def create_device_brand(
     data: DeviceBrandCreate,
     db: AsyncSession = Depends(get_db),
@@ -31,6 +38,12 @@ async def create_device_brand(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.get("/distinct", response_model=ResponseModel[List[DeviceBrandRead]])
+@with_log_context(
+    event_action="device_brand.distinct.list",
+    event_category="device_brand",
+    source_layer="controller",
+    source_controller="device_brand_controller",
+)
 async def get_distinct_device_brands(
     search: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
@@ -48,6 +61,12 @@ async def get_distinct_device_brands(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.get("/{device_brand_id}", response_model=ResponseModel[DeviceBrandRead])
+@with_log_context(
+    event_action="device_brand.get",
+    event_category="device_brand",
+    source_layer="controller",
+    source_controller="device_brand_controller",
+)
 async def get_device_brand(
     device_brand_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -60,6 +79,12 @@ async def get_device_brand(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 @router.get("", response_model=ResponseModel[List[DeviceBrandRead]])
+@with_log_context(
+    event_action="device_brand.list",
+    event_category="device_brand",
+    source_layer="controller",
+    source_controller="device_brand_controller",
+)
 async def get_all_device_brands(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=100),
@@ -80,6 +105,12 @@ async def get_all_device_brands(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.put("/{device_brand_id}", response_model=ResponseModel[DeviceBrandRead])
+@with_log_context(
+    event_action="device_brand.update",
+    event_category="device_brand",
+    source_layer="controller",
+    source_controller="device_brand_controller",
+)
 async def update_device_brand(
     device_brand_id: uuid.UUID,
     data: DeviceBrandUpdate,
@@ -93,6 +124,12 @@ async def update_device_brand(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 @router.delete("/{device_brand_id}")
+@with_log_context(
+    event_action="device_brand.delete",
+    event_category="device_brand",
+    source_layer="controller",
+    source_controller="device_brand_controller",
+)
 async def delete_device_brand(
     device_brand_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

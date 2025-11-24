@@ -17,12 +17,19 @@ from app.dto.device_storage_dto import DeviceStorageResponse
 from app.middlewares.auth_middleware import get_current_user, get_current_user_optional
 from app.models.user import User
 from app.exceptions.not_found_exception import NotFoundException
+from app.logging.decorators import with_log_context
 
 # Tạo router
 router = APIRouter(prefix="/device-infos", tags=["Device Info"])
 
 
 @router.post("", response_model=ResponseModel[DeviceInfoRead])
+@with_log_context(
+    event_action="device_info.create",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def create_device_info(
     data: DeviceInfoCreate,
     db: AsyncSession = Depends(get_db),
@@ -45,6 +52,12 @@ async def create_device_info(
 
 
 @router.get("/brands", response_model=ResponseModel[List[str]])
+@with_log_context(
+    event_action="device_info.brands.list",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def get_distinct_brands(
     db: AsyncSession = Depends(get_db)
 ):
@@ -64,6 +77,12 @@ async def get_distinct_brands(
         )
 
 @router.post("/import", summary="Import thông tin thiết bị từ Excel", response_model=ResponseModel[ImportResult])
+@with_log_context(
+    event_action="device_info.import",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def import_device_infos_from_excel(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
@@ -90,6 +109,12 @@ async def import_device_infos_from_excel(
 
 
 @router.get("/export-template", summary="Export file Excel mẫu cho thông tin thiết bị")
+@with_log_context(
+    event_action="device_info.export_template",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def export_device_info_template():
     """
     Tải về một file Excel mẫu với các cột cần thiết để import thông tin thiết bị.
@@ -106,6 +131,12 @@ async def export_device_info_template():
 
 
 @router.get("/export", summary="Export thông tin thiết bị ra Excel")
+@with_log_context(
+    event_action="device_info.export",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def export_device_infos_to_excel(
     search: Optional[str] = Query(None, description="Tìm kiếm theo tên model"),
     brand: Optional[str] = Query(None, description="Lọc theo tên thương hiệu"),
@@ -127,6 +158,12 @@ async def export_device_infos_to_excel(
 
 
 @router.get("/{device_info_id}", response_model=ResponseModel[DeviceInfoRead])
+@with_log_context(
+    event_action="device_info.get",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def get_device_info(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -149,6 +186,12 @@ async def get_device_info(
 
 
 @router.get("", response_model=ResponseModel[List[DeviceInfoRead]])
+@with_log_context(
+    event_action="device_info.list",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def get_all_device_infos(
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
@@ -182,6 +225,12 @@ async def get_all_device_infos(
 
 
 @router.delete("/delete-all", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_info.delete_all",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def delete_all_device_infos(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -203,6 +252,12 @@ async def delete_all_device_infos(
 
 
 @router.put("/{device_info_id}", response_model=ResponseModel[DeviceInfoRead])
+@with_log_context(
+    event_action="device_info.update",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def update_device_info(
     device_info_id: uuid.UUID,
     data: DeviceInfoUpdate,
@@ -226,6 +281,12 @@ async def update_device_info(
 
 
 @router.delete("/{device_info_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_info.delete",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def delete_device_info(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -255,6 +316,12 @@ async def delete_device_info(
 
 
 @router.post("/{device_info_id}/colors/{color_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_info.colors.add",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def add_color_to_device(
     device_info_id: uuid.UUID,
     color_id: uuid.UUID,
@@ -283,6 +350,12 @@ async def add_color_to_device(
 
 
 @router.delete("/{device_info_id}/colors/{color_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_info.colors.remove",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def remove_color_from_device(
     device_info_id: uuid.UUID,
     color_id: uuid.UUID,
@@ -318,6 +391,12 @@ async def remove_color_from_device(
 
 
 @router.get("/{device_info_id}/colors", response_model=ResponseModel[List[ColorRead]])
+@with_log_context(
+    event_action="device_info.colors.list",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def get_device_colors(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -349,6 +428,12 @@ class DeleteDeviceInfosRequest(BaseModel):
     ids: List[uuid.UUID]
 
 @router.post("/delete-multiple", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="device_info.bulk_delete",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def delete_multiple_device_infos(
     request: DeleteDeviceInfosRequest,
     db: AsyncSession = Depends(get_db),
@@ -372,6 +457,12 @@ async def delete_multiple_device_infos(
         )
 
 @router.get("/{device_info_id}/storages", response_model=ResponseModel[List[DeviceStorageResponse]])
+@with_log_context(
+    event_action="device_info.storages.list",
+    event_category="device_info",
+    source_layer="controller",
+    source_controller="device_info_controller",
+)
 async def get_device_storages(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

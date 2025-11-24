@@ -9,12 +9,19 @@ from app.dto.device_storage_dto import DeviceStorageCreate, DeviceStorageUpdate,
 from app.services.device_info_service import DeviceInfoService
 from app.middlewares.auth_middleware import get_current_user, get_current_active_superuser
 from app.dto.response import ResponseModel
+from app.logging.decorators import with_log_context
 
 
 router = APIRouter(prefix="/device-storages")
 
 # Đặt endpoint /all lên trên để tránh bị bắt nhầm
 @router.get("/all", response_model=ResponseModel[list[DeviceStorageWithDeviceResponse]])
+@with_log_context(
+    event_action="device_storage.all.list",
+    event_category="device_storage",
+    source_layer="controller",
+    source_controller="device_storage_controller",
+)
 async def get_all_device_storages(
     db: AsyncSession = Depends(get_db),
     search: Optional[str] = Query(None),
@@ -45,6 +52,12 @@ async def get_all_device_storages(
 
 
 @router.get("/{device_storage_id}", response_model=ResponseModel[DeviceStorageResponse])
+@with_log_context(
+    event_action="device_storage.get",
+    event_category="device_storage",
+    source_layer="controller",
+    source_controller="device_storage_controller",
+)
 async def get_device_storage_by_id(
     device_storage_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -67,6 +80,12 @@ async def get_device_storage_by_id(
 
 
 @router.post("", response_model=DeviceStorageResponse, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="device_storage.create",
+    event_category="device_storage",
+    source_layer="controller",
+    source_controller="device_storage_controller",
+)
 async def create_device_storage(
     data: DeviceStorageCreate,
     db: AsyncSession = Depends(get_db),
@@ -87,6 +106,12 @@ async def create_device_storage(
 
 
 @router.delete("/{device_storage_id}", status_code=status.HTTP_200_OK)
+@with_log_context(
+    event_action="device_storage.delete",
+    event_category="device_storage",
+    source_layer="controller",
+    source_controller="device_storage_controller",
+)
 async def delete_device_storage(
     device_storage_id: uuid.UUID,
     device_info_id: uuid.UUID,
@@ -116,6 +141,12 @@ async def delete_device_storage(
 
 
 @router.get("/by-device/{device_info_id}", response_model=List[DeviceStorageResponse])
+@with_log_context(
+    event_action="device_storage.by_device.list",
+    event_category="device_storage",
+    source_layer="controller",
+    source_controller="device_storage_controller",
+)
 async def get_device_storages(
     device_info_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -136,6 +167,12 @@ async def get_device_storages(
 
 # Thêm endpoint mới để tương thích với frontend
 @router.get("/{device_storage_id}", response_model=ResponseModel[DeviceStorageResponse])
+@with_log_context(
+    event_action="device_storage.get_response",
+    event_category="device_storage",
+    source_layer="controller",
+    source_controller="device_storage_controller",
+)
 async def get_device_storage(
     device_storage_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

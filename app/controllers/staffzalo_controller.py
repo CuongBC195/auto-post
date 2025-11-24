@@ -7,12 +7,19 @@ from app.database.database import get_db
 from app.middlewares.api_key_middleware import validate_api_key
 from app.models.user import User
 from app.configs.settings import settings
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 ZALO_API_BASE_URL = settings.ZALO_API_BASE_URL
 
 @router.get("/staffzalo")
+@with_log_context(
+    event_action="zalo_staff.list",
+    event_category="zalo_staff",
+    source_layer="controller",
+    source_controller="staffzalo_controller",
+)
 async def list_staff(
     includeInactive: bool = False,
     limit: int = 50,
@@ -60,6 +67,12 @@ async def list_staff(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Không thể kết nối zaloapi: {e}")
 
 @router.get("/staffzalo/{id}")
+@with_log_context(
+    event_action="zalo_staff.get",
+    event_category="zalo_staff",
+    source_layer="controller",
+    source_controller="staffzalo_controller",
+)
 async def get_staff(
     id: str,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
@@ -76,6 +89,12 @@ async def get_staff(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Không thể kết nối zaloapi: {e}")
 
 @router.post("/staffzalo")
+@with_log_context(
+    event_action="zalo_staff.create",
+    event_category="zalo_staff",
+    source_layer="controller",
+    source_controller="staffzalo_controller",
+)
 async def create_staff(
     payload: Dict[str, Any],
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
@@ -108,6 +127,12 @@ async def create_staff(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Không thể kết nối zaloapi: {e}")
 
 @router.patch("/staffzalo/{id}")
+@with_log_context(
+    event_action="zalo_staff.update",
+    event_category="zalo_staff",
+    source_layer="controller",
+    source_controller="staffzalo_controller",
+)
 async def update_staff(
     id: str,
     payload: Dict[str, Any],
@@ -135,6 +160,12 @@ async def update_staff(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Không thể kết nối zaloapi: {e}")
 
 @router.delete("/staffzalo/{id}")
+@with_log_context(
+    event_action="zalo_staff.delete",
+    event_category="zalo_staff",
+    source_layer="controller",
+    source_controller="staffzalo_controller",
+)
 async def delete_staff(
     id: str,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),

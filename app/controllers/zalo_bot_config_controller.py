@@ -7,12 +7,19 @@ from app.database.database import get_db
 from app.middlewares.api_key_middleware import validate_api_key
 from app.models.user import User
 from app.configs.settings import settings
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 ZALO_API_BASE_URL = settings.ZALO_API_BASE_URL
 
 @router.get("/bot-configs")
+@with_log_context(
+    event_action="zalo_bot_config.list",
+    event_category="zalo_bot_config",
+    source_layer="controller",
+    source_controller="zalo_bot_config_controller",
+)
 async def list_bot_configs(
     limit: int = 50,
     offset: int = 0,
@@ -51,6 +58,12 @@ async def list_bot_configs(
         )
 
 @router.get("/bot-configs/me")
+@with_log_context(
+    event_action="zalo_bot_config.me.get",
+    event_category="zalo_bot_config",
+    source_layer="controller",
+    source_controller="zalo_bot_config_controller",
+)
 async def get_my_bot_config(
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
     db: AsyncSession = Depends(get_db),
@@ -91,6 +104,12 @@ async def get_my_bot_config(
         )
 
 @router.put("/bot-configs/me")
+@with_log_context(
+    event_action="zalo_bot_config.me.upsert",
+    event_category="zalo_bot_config",
+    source_layer="controller",
+    source_controller="zalo_bot_config_controller",
+)
 async def upsert_my_bot_config(
     payload: dict,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),

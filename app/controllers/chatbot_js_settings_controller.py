@@ -5,6 +5,7 @@ from app.models.user import User
 import httpx
 import os
 from typing import Dict, Any, Optional
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -54,6 +55,12 @@ async def call_chatbot_api(
         raise HTTPException(status_code=500, detail=f"Lỗi khi gọi ChatbotCustom API: {str(e)}")
 
 @router.get("/chatbot-js-agent/settings")
+@with_log_context(
+    event_action="chatbot_js.settings.get",
+    event_category="chatbot_js",
+    source_layer="controller",
+    source_controller="chatbot_js_settings_controller",
+)
 async def get_js_chatbot_agent(
     current_user: User = Depends(get_current_user)
 ):
@@ -71,6 +78,12 @@ async def get_js_chatbot_agent(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/chatbot-js-agent/settings")
+@with_log_context(
+    event_action="chatbot_js.settings.update",
+    event_category="chatbot_js",
+    source_layer="controller",
+    source_controller="chatbot_js_settings_controller",
+)
 async def update_js_chatbot_agent(
     request: ChatbotJsSettingsRequest,
     current_user: User = Depends(get_current_user)

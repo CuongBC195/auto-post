@@ -11,12 +11,19 @@ from app.dto.chatbot_service_dto import ChatbotServiceCreate, ChatbotServiceRead
 from app.dto.chatbot_plan_dto import ChatbotPlanCreate, ChatbotPlanUpdate, ChatbotPlanRead
 from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionCreate, UserChatbotSubscriptionRead, UserChatbotSubscriptionApproval, UserChatbotSubscriptionUpdate
 from app.dto.user_api_key_dto import UserApiKeyRead
+from app.logging.decorators import with_log_context
 
 router = APIRouter(prefix="/chatbot-subscriptions", tags=["Chatbot Subscriptions"])
 
 # --- Public Route ---
 
 @router.get("/plans", response_model=List[ChatbotPlanRead])
+@with_log_context(
+    event_action="chatbot_subscriptions.plans.list",
+    event_category="chatbot_subscription",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def list_available_chatbot_plans(
     skip: int = 0,
     limit: int = 100,
@@ -26,6 +33,12 @@ async def list_available_chatbot_plans(
     return await ChatbotSubscriptionService.list_available_plans(db, skip, limit)
 
 @router.post("/subscribe", response_model=UserChatbotSubscriptionRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="chatbot_subscriptions.subscribe",
+    event_category="chatbot_subscription",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def subscribe_to_chatbot_plan(
     data: UserChatbotSubscriptionCreate,
     db: AsyncSession = Depends(get_db),
@@ -35,6 +48,12 @@ async def subscribe_to_chatbot_plan(
     return await ChatbotSubscriptionService.subscribe_to_plan(db, current_user, data)
 
 @router.get("/me", response_model=UserChatbotSubscriptionRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.me.get",
+    event_category="chatbot_subscription",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def get_my_chatbot_subscription(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -49,6 +68,12 @@ async def get_my_chatbot_subscription(
     return subscription
 
 @router.get("/my-api-key", response_model=UserApiKeyRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.my_api_key.get",
+    event_category="chatbot_subscription",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def get_my_api_key(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -63,6 +88,12 @@ async def get_my_api_key(
     return api_key
 
 @router.post("/my-api-key/regenerate", response_model=UserApiKeyRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.my_api_key.regenerate",
+    event_category="chatbot_subscription",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def regenerate_my_api_key(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -74,6 +105,12 @@ async def regenerate_my_api_key(
 # --- Admin Routes ---
 
 @router.post("/admin/services", response_model=ChatbotServiceRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.services.create",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def create_chatbot_service(
     data: ChatbotServiceCreate,
     db: AsyncSession = Depends(get_db),
@@ -83,6 +120,12 @@ async def create_chatbot_service(
     return await ChatbotSubscriptionService.create_service(db, data)
 
 @router.get("/admin/services", response_model=List[ChatbotServiceRead])
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.services.list",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def list_chatbot_services(
     skip: int = 0,
     limit: int = 100,
@@ -93,6 +136,12 @@ async def list_chatbot_services(
     return await ChatbotSubscriptionService.list_services(db, skip, limit)
 
 @router.put("/admin/services/{service_id}", response_model=ChatbotServiceRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.services.update",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def update_chatbot_service(
     service_id: uuid.UUID,
     data: ChatbotServiceCreate,
@@ -103,6 +152,12 @@ async def update_chatbot_service(
     return await ChatbotSubscriptionService.update_service(db, service_id, data)
 
 @router.delete("/admin/services/{service_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.services.delete",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def delete_chatbot_service(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -113,6 +168,12 @@ async def delete_chatbot_service(
     return {"message": "Service deleted successfully"}
 
 @router.post("/admin/plans", response_model=ChatbotPlanRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.plans.create",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def create_chatbot_plan(
     data: ChatbotPlanCreate,
     db: AsyncSession = Depends(get_db),
@@ -122,6 +183,12 @@ async def create_chatbot_plan(
     return await ChatbotSubscriptionService.create_plan(db, data)
 
 @router.get("/admin/plans", response_model=List[ChatbotPlanRead])
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.plans.list",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def list_chatbot_plans(
     skip: int = 0,
     limit: int = 100,
@@ -132,6 +199,12 @@ async def list_chatbot_plans(
     return await ChatbotSubscriptionService.list_plans(db, skip, limit)
 
 @router.put("/admin/plans/{plan_id}", response_model=ChatbotPlanRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.plans.update",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def update_chatbot_plan(
     plan_id: uuid.UUID,
     data: ChatbotPlanUpdate,
@@ -142,6 +215,12 @@ async def update_chatbot_plan(
     return await ChatbotSubscriptionService.update_plan(db, plan_id, data)
 
 @router.delete("/admin/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.plans.delete",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def delete_chatbot_plan(
     plan_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -152,6 +231,12 @@ async def delete_chatbot_plan(
     return {"message": "Plan deleted successfully"}
 
 @router.get("/admin/subscriptions", response_model=List[UserChatbotSubscriptionRead])
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.list",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def list_user_subscriptions(
     skip: int = 0,
     limit: int = 100,
@@ -162,6 +247,12 @@ async def list_user_subscriptions(
     return await ChatbotSubscriptionService.list_user_subscriptions(db, skip, limit)
 
 @router.get("/admin/subscriptions/pending", response_model=List[UserChatbotSubscriptionRead])
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.pending.list",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def list_pending_subscriptions(
     skip: int = 0,
     limit: int = 100,
@@ -172,6 +263,12 @@ async def list_pending_subscriptions(
     return await ChatbotSubscriptionService.list_pending_subscriptions(db, skip, limit)
 
 @router.post("/admin/subscriptions/{subscription_id}/approve", response_model=UserChatbotSubscriptionRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.approve",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def approve_subscription(
     subscription_id: uuid.UUID,
     approval_data: UserChatbotSubscriptionApproval,
@@ -182,6 +279,12 @@ async def approve_subscription(
     return await ChatbotSubscriptionService.approve_subscription(db, subscription_id, approval_data.notes)
 
 @router.post("/admin/subscriptions/{subscription_id}/reject", response_model=UserChatbotSubscriptionRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.reject",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def reject_subscription(
     subscription_id: uuid.UUID,
     approval_data: UserChatbotSubscriptionApproval,
@@ -192,6 +295,12 @@ async def reject_subscription(
     return await ChatbotSubscriptionService.reject_subscription(db, subscription_id, approval_data.notes)
 
 @router.post("/admin/subscriptions", response_model=UserChatbotSubscriptionRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.create",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def create_user_subscription(
     data: UserChatbotSubscriptionCreate,
     db: AsyncSession = Depends(get_db),
@@ -201,6 +310,12 @@ async def create_user_subscription(
     return await ChatbotSubscriptionService.create_user_subscription(db, data)
 
 @router.put("/admin/subscriptions/{subscription_id}", response_model=UserChatbotSubscriptionRead)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.update",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def update_user_subscription(
     subscription_id: uuid.UUID,
     data: UserChatbotSubscriptionUpdate,
@@ -211,6 +326,12 @@ async def update_user_subscription(
     return await ChatbotSubscriptionService.update_user_subscription(db, subscription_id, data)
 
 @router.delete("/admin/subscriptions/{subscription_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.subscriptions.delete",
+    event_category="chatbot_subscription_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def delete_user_subscription(
     subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -223,6 +344,12 @@ async def delete_user_subscription(
 # --- Permissions Routes ---
 
 @router.get("/admin/permissions", response_model=List[dict])
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.permissions.list",
+    event_category="chatbot_permission_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def list_chatbot_permissions(
     skip: int = 0,
     limit: int = 100,
@@ -234,6 +361,12 @@ async def list_chatbot_permissions(
     return []
 
 @router.post("/admin/permissions", response_model=dict)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.permissions.create",
+    event_category="chatbot_permission_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def create_chatbot_permission(
     data: dict,
     db: AsyncSession = Depends(get_db),
@@ -244,6 +377,12 @@ async def create_chatbot_permission(
     return {"message": "Permission created successfully"}
 
 @router.put("/admin/permissions/{permission_id}", response_model=dict)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.permissions.update",
+    event_category="chatbot_permission_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def update_chatbot_permission(
     permission_id: uuid.UUID,
     data: dict,
@@ -255,6 +394,12 @@ async def update_chatbot_permission(
     return {"message": "Permission updated successfully"}
 
 @router.delete("/admin/permissions/{permission_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="chatbot_subscriptions.admin.permissions.delete",
+    event_category="chatbot_permission_admin",
+    source_layer="controller",
+    source_controller="chatbot_subscription_controller",
+)
 async def delete_chatbot_permission(
     permission_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

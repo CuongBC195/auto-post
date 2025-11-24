@@ -3,12 +3,19 @@ import uuid
 from app.database.database import get_db
 from app.services.instagram_acc_service import InstagramService
 from app.middlewares.subscription_middleware import check_active_subscription
+from app.logging.decorators import with_log_context
 from sqlalchemy.ext.asyncio import AsyncSession
 import traceback
 
 router = APIRouter()
 
 @router.post("/publish", status_code=200)
+@with_log_context(
+    event_action="instagram.publish_platform_post",
+    event_category="instagram",
+    source_layer="controller",
+    source_controller="instagram_controller",
+)
 async def publish_platform_post_instagram(
     platform_post_id: uuid.UUID = Body(..., embed=True, description="ID của bản ghi platform_posts muốn đăng lên Instagram"),
     db: AsyncSession = Depends(get_db),

@@ -16,11 +16,18 @@ from app.models.user import User
 from app.models.subscription import Subscription
 from app.repositories.subscription_repository import SubscriptionRepository
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository # Import repo chatbot
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 
 @router.get("/plans", response_model=List[SubscriptionPlanRead])
+@with_log_context(
+    event_action="subscription.plans.list",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_all_subscription_plans(
     skip: int = 0,
     limit: int = 100,
@@ -38,6 +45,12 @@ async def get_all_subscription_plans(
 
 
 @router.post("/plans", response_model=SubscriptionPlanRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="subscription.plans.create",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def create_subscription_plan(
     data: SubscriptionPlanCreate,
     db: AsyncSession = Depends(get_db),
@@ -55,6 +68,12 @@ async def create_subscription_plan(
 
 
 @router.get("/plans/{plan_id}", response_model=SubscriptionPlanRead)
+@with_log_context(
+    event_action="subscription.plans.get",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_subscription_plan(
     plan_id: uuid.UUID,
     db: AsyncSession = Depends(get_db)
@@ -71,6 +90,12 @@ async def get_subscription_plan(
 
 
 @router.put("/plans/{plan_id}", response_model=SubscriptionPlanRead)
+@with_log_context(
+    event_action="subscription.plans.update",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def update_subscription_plan(
     plan_id: uuid.UUID,
     data: SubscriptionPlanUpdate,
@@ -88,6 +113,12 @@ async def update_subscription_plan(
 
 
 @router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="subscription.plans.delete",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def delete_subscription_plan(
     plan_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -106,6 +137,12 @@ async def delete_subscription_plan(
 
 
 @router.post("/", response_model=SubscriptionRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="subscription.create",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def create_subscription(
     data: SubscriptionCreateSimple,
     db: AsyncSession = Depends(get_db),
@@ -190,6 +227,12 @@ async def create_subscription(
 
 
 @router.get("/", response_model=List[SubscriptionRead])
+@with_log_context(
+    event_action="subscription.list",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_subscriptions(
     skip: int = 0,
     limit: int = 100,
@@ -209,6 +252,12 @@ async def get_subscriptions(
 
 
 @router.get("/me", response_model=MySubscriptionsRead)
+@with_log_context(
+    event_action="subscription.me.get",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_my_subscription(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -230,6 +279,12 @@ async def get_my_subscription(
 
 
 @router.get("/{subscription_id}", response_model=SubscriptionPlanRead)
+@with_log_context(
+    event_action="subscription.plan_details.get",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_subscription_plan_details(
     subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -247,6 +302,12 @@ async def get_subscription_plan_details(
 
 
 @router.put("/{user_subscription_id}", response_model=SubscriptionRead)
+@with_log_context(
+    event_action="subscription.update",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def update_subscription(
     user_subscription_id: uuid.UUID,
     data: SubscriptionUpdate,
@@ -267,6 +328,12 @@ async def update_subscription(
 
 
 @router.post("/approve/{user_subscription_id}", response_model=SubscriptionRead)
+@with_log_context(
+    event_action="subscription.approve",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def approve_user_subscription(
     user_subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -283,6 +350,12 @@ async def approve_user_subscription(
     return await UserSubscriptionService.approve_subscription(db, user_subscription_id)
 
 @router.delete("/{user_subscription_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="subscription.delete",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def delete_subscription(
     user_subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

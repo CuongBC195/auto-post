@@ -10,10 +10,17 @@ from app.repositories.user_sync_url_repository import UserSyncUrlRepository
 from fastapi import BackgroundTasks, Query
 from app.dto.response import ResponseModel
 from app.services.user_sync_from_url_service import UserSyncFromUrlService
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 @router.get("/sync-url", response_model=Optional[UserSyncUrlRead])
+@with_log_context(
+    event_action="user_sync_url.get",
+    event_category="user_sync_url",
+    source_layer="controller",
+    source_controller="user_sync_url_controller",
+)
 async def get_sync_url(
     type_url: Optional[str] = Query(None, description="Loại dữ liệu: device | component | service"),
     db: AsyncSession = Depends(get_db),
@@ -25,6 +32,12 @@ async def get_sync_url(
     return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active, type_url=record.type_url, url_today=record.url_today)
 
 @router.post("/sync-url", response_model=UserSyncUrlRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="user_sync_url.upsert",
+    event_category="user_sync_url",
+    source_layer="controller",
+    source_controller="user_sync_url_controller",
+)
 async def upsert_sync_url(
     payload: UserSyncUrlCreate,
     db: AsyncSession = Depends(get_db),
@@ -36,6 +49,12 @@ async def upsert_sync_url(
     return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active, type_url=record.type_url, url_today=record.url_today)
 
 @router.put("/sync-url", response_model=UserSyncUrlRead)
+@with_log_context(
+    event_action="user_sync_url.update",
+    event_category="user_sync_url",
+    source_layer="controller",
+    source_controller="user_sync_url_controller",
+)
 async def update_sync_url(
     payload: UserSyncUrlUpdate,
     db: AsyncSession = Depends(get_db),
@@ -54,6 +73,12 @@ async def update_sync_url(
     return UserSyncUrlRead(user_id=record.user_id, url=record.url, is_active=record.is_active, type_url=record.type_url, url_today=record.url_today)
 
 @router.delete("/sync-url", response_model=dict)
+@with_log_context(
+    event_action="user_sync_url.deactivate",
+    event_category="user_sync_url",
+    source_layer="controller",
+    source_controller="user_sync_url_controller",
+)
 async def deactivate_sync_url(
     type_url: Optional[str] = Query(None, description="Loại dữ liệu cần vô hiệu hoá: device | component | service. Nếu bỏ trống sẽ vô hiệu hoá tất cả."),
     db: AsyncSession = Depends(get_db),
@@ -66,6 +91,12 @@ async def deactivate_sync_url(
 
 
 @router.post("/sync-url/sync-devices", response_model=ResponseModel[dict])
+@with_log_context(
+    event_action="user_sync_url.sync_devices",
+    event_category="user_sync_url",
+    source_layer="controller",
+    source_controller="user_sync_url_controller",
+)
 async def sync_devices_from_url(
     background_tasks: BackgroundTasks,
     updated_today: bool = Query(False, description="Nếu true, chỉ đồng bộ các sản phẩm cập nhật hôm nay"),

@@ -11,6 +11,7 @@ from app.middlewares.auth_middleware import get_current_user
 from app.middlewares.api_key_middleware import validate_api_key, api_key_header
 from app.models.user import User
 from app.configs.settings import settings
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -18,6 +19,12 @@ router = APIRouter()
 ZALO_API_BASE_URL = settings.ZALO_API_BASE_URL  # Base URL cho zaloapi service
 
 @router.get("/login-qr")
+@with_log_context(
+    event_action="zalo.login_qr_stream",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def login_qr_stream(
     request: Request,
     current_user: User = Depends(get_current_user),
@@ -91,6 +98,12 @@ async def login_qr_stream(
     )
 
 @router.get("/status")
+@with_log_context(
+    event_action="zalo.status.get",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def get_zalo_status(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
@@ -126,6 +139,12 @@ async def get_zalo_status(
         )
 
 @router.get("/sessions")
+@with_log_context(
+    event_action="zalo.sessions.list",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def list_zalo_sessions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
@@ -158,6 +177,12 @@ async def list_zalo_sessions(
         )
 
 @router.post("/send-image-file")
+@with_log_context(
+    event_action="zalo.send_image_file",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def send_zalo_image_file(
     request: Request,
     thread_id: str = Form(...),
@@ -223,6 +248,12 @@ async def send_zalo_image_file(
         )
 
 @router.post("/send-message")
+@with_log_context(
+    event_action="zalo.send_message",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def send_zalo_message(
     request: Request,
     current_user: User = Depends(get_current_user),
@@ -285,6 +316,12 @@ async def send_zalo_message(
         )
 
 @router.post("/send-image")
+@with_log_context(
+    event_action="zalo.send_image",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def send_zalo_image(
     request: Request,
     current_user: User = Depends(get_current_user),
@@ -349,6 +386,12 @@ async def send_zalo_image(
             detail=f"Lỗi khi gửi ảnh: {str(e)}",
         )
 @router.get("/conversations")
+@with_log_context(
+    event_action="zalo.conversations.list_v1",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def get_zalo_conversations(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -388,6 +431,12 @@ async def get_zalo_conversations(
         )
 
 @router.get("/messages")
+@with_log_context(
+    event_action="zalo.messages.list_v1",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def get_zalo_messages(
     thread_id: str = None,
     peer_id: str = None,
@@ -451,6 +500,12 @@ async def get_zalo_messages(
         )
 
 @router.delete("/logout")
+@with_log_context(
+    event_action="zalo.logout",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def logout_zalo(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -490,6 +545,12 @@ async def logout_zalo(
         )
 
 @router.get("/conversations")
+@with_log_context(
+    event_action="zalo.conversations.list_v2",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def get_conversations(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -527,6 +588,12 @@ async def get_conversations(
         )
 
 @router.get("/messages")
+@with_log_context(
+    event_action="zalo.messages.list_v2",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def get_messages(
     thread_id: str = None,
     peer_id: str = None,
@@ -580,6 +647,12 @@ async def get_messages(
         )
 
 @router.put("/chatbot-priority")
+@with_log_context(
+    event_action="zalo.chatbot_priority.set",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def set_chatbot_priority(
     request: Request,
     current_user: User = Depends(get_current_user),
@@ -634,6 +707,12 @@ async def set_chatbot_priority(
         )
 
 @router.get("/chatbot-priority")
+@with_log_context(
+    event_action="zalo.chatbot_priority.get",
+    event_category="zalo",
+    source_layer="controller",
+    source_controller="zalo_controller",
+)
 async def get_chatbot_priority(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

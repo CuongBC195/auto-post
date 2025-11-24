@@ -34,6 +34,7 @@ from app.models.oauth_state import OauthState
 from app.models.oa_conversation import OaConversation
 from app.models.oa_message import OaMessage
 from app.models.oa_webhook_event import OaWebhookEvent
+from app.models.verification_code import VerificationCode
 # ProductComponentProperty model removed due to schema change
 
 __all__ = [
@@ -74,4 +75,5 @@ __all__ = [
     "OaConversation",
     "OaMessage",
     "OaWebhookEvent",
+    "VerificationCode",
 ]

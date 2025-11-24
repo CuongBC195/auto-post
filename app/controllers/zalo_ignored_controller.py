@@ -7,12 +7,19 @@ from app.database.database import get_db
 from app.middlewares.api_key_middleware import validate_api_key
 from app.models.user import User
 from app.configs.settings import settings
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 ZALO_API_BASE_URL = settings.ZALO_API_BASE_URL
 
 @router.get("/ignored-conversations")
+@with_log_context(
+    event_action="zalo_ignored.conversations.list",
+    event_category="zalo_ignored",
+    source_layer="controller",
+    source_controller="zalo_ignored_controller",
+)
 async def list_ignored_conversations(
     thread_id: Optional[str] = None,
     user_id: Optional[str] = None,
@@ -63,6 +70,12 @@ async def list_ignored_conversations(
         )
 
 @router.post("/ignored-conversations")
+@with_log_context(
+    event_action="zalo_ignored.conversations.upsert",
+    event_category="zalo_ignored",
+    source_layer="controller",
+    source_controller="zalo_ignored_controller",
+)
 async def upsert_ignored_conversation(
     payload: dict,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
@@ -119,6 +132,12 @@ async def upsert_ignored_conversation(
         )
 
 @router.get("/ignored-conversations/{id}")
+@with_log_context(
+    event_action="zalo_ignored.conversations.get",
+    event_category="zalo_ignored",
+    source_layer="controller",
+    source_controller="zalo_ignored_controller",
+)
 async def get_ignored_conversation(
     id: str,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),
@@ -139,6 +158,12 @@ async def get_ignored_conversation(
         raise HTTPException(status_code=503, detail="Không thể kết nối zaloapi service")
 
 @router.patch("/ignored-conversations/{id}")
+@with_log_context(
+    event_action="zalo_ignored.conversations.update",
+    event_category="zalo_ignored",
+    source_layer="controller",
+    source_controller="zalo_ignored_controller",
+)
 async def update_ignored_conversation(
     id: str,
     payload: dict,
@@ -159,6 +184,12 @@ async def update_ignored_conversation(
         raise HTTPException(status_code=503, detail="Không thể kết nối zaloapi service")
 
 @router.delete("/ignored-conversations/{id}")
+@with_log_context(
+    event_action="zalo_ignored.conversations.delete",
+    event_category="zalo_ignored",
+    source_layer="controller",
+    source_controller="zalo_ignored_controller",
+)
 async def delete_ignored_conversation(
     id: str,
     auth_details: tuple[User, list[str]] = Depends(validate_api_key),

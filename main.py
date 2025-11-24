@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import traceback
 import os
+from asgi_correlation_id import CorrelationIdMiddleware
 
 from app.configs.settings import settings
 from app.database.database import create_tables
@@ -70,16 +71,8 @@ app = FastAPI(
 # Middleware log lỗi chi tiết cho tất cả các request
 @app.middleware("http")
 async def log_exceptions(request: Request, call_next):
-    try:
-        response = await call_next(request)
-        return response
-    except Exception as e:
-        print(" Lỗi xảy ra trong middleware log_exceptions:")
-        traceback.print_exc()
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Lỗi hệ thống: {str(e)}"},
-        )
+    response = await call_next(request)
+    return response
 
 # Cấu hình CORS
 app.add_middleware(
@@ -88,6 +81,11 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+
+app.add_middleware(
+    CorrelationIdMiddleware,
+    header_name="X-Request-ID",
 )
 
 # Middleware xử lý lỗi (nếu bạn có custom handler logic riêng)

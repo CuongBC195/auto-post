@@ -130,6 +130,19 @@ class ApiDataService:
             else:
                 products = api_data.get('data', []) if isinstance(api_data, dict) else []
             
+            # Log bắt đầu sync với context
+            logger.info(
+                "Bắt đầu sync_product_components_from_api",
+                extra={
+                    "event.action": "sync.api_data.product_components",
+                    "event.category": "sync",
+                    "source.layer": "service",
+                    "source.function": "sync_product_components_from_api",
+                    "user.id": str(getattr(current_user, "id", None)) if current_user else None,
+                    "api.url": api_url,
+                },
+            )
+
             for product_data in products:
                 # Clean main product data first
                 clean_product_data = ApiDataService._clean_data(product_data)
@@ -184,21 +197,61 @@ class ApiDataService:
                     
                     total_synced += 1
             
-            return {
+            result = {
                 "total_synced": total_synced,
                 "total_created": total_created,
                 "total_updated": total_updated,
-                "total_skipped": total_skipped
+                "total_skipped": total_skipped,
             }
+
+            logger.info(
+                "Hoàn thành sync_product_components_from_api",
+                extra={
+                    "event.action": "sync.api_data.product_components",
+                    "event.category": "sync",
+                    "source.layer": "service",
+                    "source.function": "sync_product_components_from_api",
+                    "user.id": str(getattr(current_user, "id", None)) if current_user else None,
+                    "api.url": api_url,
+                    "sync.total_synced": total_synced,
+                    "sync.total_created": total_created,
+                    "sync.total_updated": total_updated,
+                    "sync.total_skipped": total_skipped,
+                },
+            )
+
+            return result
             
         except httpx.HTTPError as e:
-            logger.error(f"Lỗi gọi API: {e}")
+            logger.error(
+                "Lỗi gọi API trong sync_product_components_from_api",
+                exc_info=True,
+                extra={
+                    "event.action": "sync.api_data.product_components",
+                    "event.category": "sync",
+                    "source.layer": "service",
+                    "source.function": "sync_product_components_from_api",
+                    "user.id": str(getattr(current_user, "id", None)) if current_user else None,
+                    "api.url": api_url,
+                },
+            )
             raise HTTPException(
                 status_code=500,
                 detail=f"Lỗi kết nối đến API: {str(e)}"
             )
         except Exception as e:
-            logger.error(f"Lỗi đồng bộ dữ liệu: {e}")
+            logger.error(
+                "Lỗi đồng bộ dữ liệu trong sync_product_components_from_api",
+                exc_info=True,
+                extra={
+                    "event.action": "sync.api_data.product_components",
+                    "event.category": "sync",
+                    "source.layer": "service",
+                    "source.function": "sync_product_components_from_api",
+                    "user.id": str(getattr(current_user, "id", None)) if current_user else None,
+                    "api.url": api_url,
+                },
+            )
             raise HTTPException(
                 status_code=500,
                 detail=f"Lỗi xử lý dữ liệu: {str(e)}"

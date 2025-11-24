@@ -12,12 +12,19 @@ from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
 from app.repositories.color_repository import ColorRepository
 from app.exceptions.not_found_exception import NotFoundException
+from app.logging.decorators import with_log_context
 
 # Tạo router
 router = APIRouter(prefix="/colors", tags=["Colors"])
 
 
 @router.post("", response_model=ResponseModel[ColorRead])
+@with_log_context(
+    event_action="color.create",
+    event_category="color",
+    source_layer="controller",
+    source_controller="color_controller",
+)
 async def create_color(
     data: ColorCreate,
     db: AsyncSession = Depends(get_db),
@@ -41,6 +48,12 @@ async def create_color(
 
 
 @router.get("/{color_id}", response_model=ResponseModel[ColorRead])
+@with_log_context(
+    event_action="color.get",
+    event_category="color",
+    source_layer="controller",
+    source_controller="color_controller",
+)
 async def get_color(
     color_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -64,6 +77,12 @@ async def get_color(
 
 
 @router.get("/{color_id}/devices", response_model=ResponseModel[List[DeviceInfoRead]])
+@with_log_context(
+    event_action="color.devices.list",
+    event_category="color",
+    source_layer="controller",
+    source_controller="color_controller",
+)
 async def get_devices_by_color_id(
     color_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -92,6 +111,12 @@ async def get_devices_by_color_id(
 
 
 @router.get("", response_model=ResponseModel[List[ColorRead]])
+@with_log_context(
+    event_action="color.list",
+    event_category="color",
+    source_layer="controller",
+    source_controller="color_controller",
+)
 async def get_all_colors(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=100),
@@ -123,6 +148,12 @@ async def get_all_colors(
 
 
 @router.put("/{color_id}", response_model=ResponseModel[ColorRead])
+@with_log_context(
+    event_action="color.update",
+    event_category="color",
+    source_layer="controller",
+    source_controller="color_controller",
+)
 async def update_color(
     color_id: uuid.UUID,
     data: ColorUpdate,
@@ -147,6 +178,12 @@ async def update_color(
 
 
 @router.delete("/{color_id}", response_model=ResponseModel[bool])
+@with_log_context(
+    event_action="color.delete",
+    event_category="color",
+    source_layer="controller",
+    source_controller="color_controller",
+)
 async def delete_color(
     color_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

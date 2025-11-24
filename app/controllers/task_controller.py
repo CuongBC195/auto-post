@@ -3,10 +3,17 @@ from app.celery_app import celery_app
 from app.middlewares.auth_middleware import get_current_user
 from app.models.user import User
 from typing import Dict, Any, Optional
+from app.logging.decorators import with_log_context
 
 task_router = APIRouter()
 
 @task_router.get("/status/{task_id}", response_model=Dict[str, Any])
+@with_log_context(
+    event_action="task.status.get",
+    event_category="task",
+    source_layer="controller",
+    source_controller="task_controller",
+)
 async def get_task_status(task_id: str, current_user: User = Depends(get_current_user)):
     """
     Lấy trạng thái của một Celery task theo ID
@@ -31,6 +38,12 @@ async def get_task_status(task_id: str, current_user: User = Depends(get_current
         )
 
 @task_router.post("/retry/{task_id}", response_model=Dict[str, Any])
+@with_log_context(
+    event_action="task.retry",
+    event_category="task",
+    source_layer="controller",
+    source_controller="task_controller",
+)
 async def retry_task(task_id: str, current_user: User = Depends(get_current_user)):
     """
     Thử lại một task đã thất bại

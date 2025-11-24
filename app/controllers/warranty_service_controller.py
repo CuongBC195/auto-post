@@ -8,11 +8,18 @@ from app.models.user import User
 from app.schemas import warranty_service as warranty_service_schema
 from app.repositories.warranty_service_repository import WarrantyServiceRepository
 from app.middlewares.auth_middleware import get_current_user
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 
 @router.post("/", response_model=warranty_service_schema.WarrantyService, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="warranty_service.create",
+    event_category="warranty_service",
+    source_layer="controller",
+    source_controller="warranty_service_controller",
+)
 async def create_warranty_service(
     warranty_service: warranty_service_schema.WarrantyServiceCreate,
     db: AsyncSession = Depends(get_db),
@@ -26,6 +33,12 @@ async def create_warranty_service(
 
 
 @router.get("/", response_model=List[warranty_service_schema.WarrantyService])
+@with_log_context(
+    event_action="warranty_service.list",
+    event_category="warranty_service",
+    source_layer="controller",
+    source_controller="warranty_service_controller",
+)
 async def read_warranty_services(
     skip: int = 0,
     limit: int = 100,
@@ -40,6 +53,12 @@ async def read_warranty_services(
 
 
 @router.get("/{warranty_service_id}", response_model=warranty_service_schema.WarrantyService)
+@with_log_context(
+    event_action="warranty_service.get",
+    event_category="warranty_service",
+    source_layer="controller",
+    source_controller="warranty_service_controller",
+)
 async def read_warranty_service(
     warranty_service_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -56,6 +75,12 @@ async def read_warranty_service(
 
 
 @router.put("/{warranty_service_id}", response_model=warranty_service_schema.WarrantyService)
+@with_log_context(
+    event_action="warranty_service.update",
+    event_category="warranty_service",
+    source_layer="controller",
+    source_controller="warranty_service_controller",
+)
 async def update_warranty_service(
     warranty_service_id: UUID,
     warranty_service_update: warranty_service_schema.WarrantyServiceUpdate,
@@ -74,6 +99,12 @@ async def update_warranty_service(
 
 
 @router.delete("/{warranty_service_id}", response_model=warranty_service_schema.WarrantyService)
+@with_log_context(
+    event_action="warranty_service.delete",
+    event_category="warranty_service",
+    source_layer="controller",
+    source_controller="warranty_service_controller",
+)
 async def delete_warranty_service(
     warranty_service_id: UUID,
     db: AsyncSession = Depends(get_db),

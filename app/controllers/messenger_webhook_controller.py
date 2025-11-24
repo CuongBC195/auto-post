@@ -120,6 +120,7 @@ from app.repositories.user_bot_control_repository import UserBotControlRepositor
 from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.tasks.messenger_tasks import generate_and_send_messenger_reply, send_facebook_comment_reply
+from app.logging.decorators import with_log_context
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -292,6 +293,12 @@ async def _send_message_to_psid(page_access_token: str, psid: str, text: str) ->
 
 
 @router.get("/webhook")
+@with_log_context(
+    event_action="messenger.webhook.verify",
+    event_category="messenger_webhook",
+    source_layer="controller",
+    source_controller="messenger_webhook_controller",
+)
 async def verify_webhook(
     request: Request,
 ):
@@ -611,6 +618,12 @@ async def _process_messaging_events(db: AsyncSession, page_id: str | None, entry
 
 
 @router.post("/webhook")
+@with_log_context(
+    event_action="messenger.webhook.receive",
+    event_category="messenger_webhook",
+    source_layer="controller",
+    source_controller="messenger_webhook_controller",
+)
 async def receive_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -642,6 +655,12 @@ async def receive_webhook(
 
 # ---------------- Bot config (toggle) endpoints ----------------
 @router.get("/bot-config/{page_id}")
+@with_log_context(
+    event_action="messenger.bot_config.get",
+    event_category="messenger_webhook",
+    source_layer="controller",
+    source_controller="messenger_webhook_controller",
+)
 async def get_bot_config(
     page_id: str,
     current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
@@ -665,6 +684,12 @@ async def get_bot_config(
 
 
 @router.put("/bot-config/{page_id}")
+@with_log_context(
+    event_action="messenger.bot_config.set",
+    event_category="messenger_webhook",
+    source_layer="controller",
+    source_controller="messenger_webhook_controller",
+)
 async def set_bot_config(
     page_id: str,
     payload: dict,
@@ -715,6 +740,12 @@ async def set_bot_config(
 
 
 @router.post("/messages/send")
+@with_log_context(
+    event_action="messenger.messages.send",
+    event_category="messenger_webhook",
+    source_layer="controller",
+    source_controller="messenger_webhook_controller",
+)
 async def send_message_to_psid(
     payload: dict,
     db: AsyncSession = Depends(get_db),
@@ -793,6 +824,12 @@ async def send_message_to_psid(
 
 
 @router.post("/messages/send-image")
+@with_log_context(
+    event_action="messenger.messages.send_image",
+    event_category="messenger_webhook",
+    source_layer="controller",
+    source_controller="messenger_webhook_controller",
+)
 async def send_image_message(
     page_id: str = Form(...),
     psid: str = Form(...),

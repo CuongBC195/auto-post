@@ -6,10 +6,17 @@ from app.models.user import User
 from app.services.file_storage_service import FileStorageService
 from app.dto.response import SuccessResponse
 from typing import Dict, Any
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 @router.post("/upload-file")
+@with_log_context(
+    event_action="file_upload.upload",
+    event_category="file_upload",
+    source_layer="controller",
+    source_controller="file_upload_controller",
+)
 async def upload_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -40,6 +47,12 @@ async def upload_file(
         raise HTTPException(status_code=500, detail=f"Lỗi khi upload file: {str(e)}")
 
 @router.delete("/delete-file")
+@with_log_context(
+    event_action="file_upload.delete",
+    event_category="file_upload",
+    source_layer="controller",
+    source_controller="file_upload_controller",
+)
 async def delete_file(
     storage_path: str,
     db: Session = Depends(get_db),
@@ -76,6 +89,12 @@ async def delete_file(
         raise HTTPException(status_code=500, detail=f"Lỗi khi xóa file: {str(e)}")
 
 @router.get("/file-info")
+@with_log_context(
+    event_action="file_upload.info.get",
+    event_category="file_upload",
+    source_layer="controller",
+    source_controller="file_upload_controller",
+)
 async def get_file_info(
     storage_path: str,
     db: Session = Depends(get_db),

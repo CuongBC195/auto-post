@@ -13,6 +13,7 @@ import json
 import asyncio
 from typing import Dict, Any, Optional
 from app.utils.crypto import token_encryption
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -182,6 +183,12 @@ async def _trigger_graphrag_reindex(
         raise HTTPException(status_code=500, detail=f"Lỗi khi gọi GraphRAG reindex: {str(e)}")
 
 @router.post("/documents/upload-text")
+@with_log_context(
+    event_action="document.upload_text",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def upload_text(
     document_input: Dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -212,6 +219,12 @@ async def upload_text(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/documents/upload-file")
+@with_log_context(
+    event_action="document.upload_file",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def upload_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -242,6 +255,12 @@ async def upload_file(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/documents/upload-url")
+@with_log_context(
+    event_action="document.upload_url",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def upload_url(
     document_input: Dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -272,6 +291,12 @@ async def upload_url(
         raise HTTPException(status_code=500, detail=str(e))
     
 @router.post("/documents/reindex")
+@with_log_context(
+    event_action="document.reindex",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def reindex_documents(
     provider: Optional[str] = Body(None),
     method: Optional[str] = Body("fast"),
@@ -300,6 +325,12 @@ async def reindex_documents(
         raise HTTPException(status_code=500, detail=str(e))
     
 @router.get("/documents/list")
+@with_log_context(
+    event_action="document.list",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def list_documents(
     limit: int = 100, 
     offset: int = 0,
@@ -326,6 +357,12 @@ async def list_documents(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/documents-original/list")
+@with_log_context(
+    event_action="document.original.list",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def list_documents_original(
     source: str,
     db: Session = Depends(get_db),
@@ -351,6 +388,12 @@ async def list_documents_original(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/documents/delete-all")
+@with_log_context(
+    event_action="document.delete_all",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def delete_all_documents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -375,6 +418,12 @@ async def delete_all_documents(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/documents/delete-by-source")
+@with_log_context(
+    event_action="document.delete_by_source",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def delete_documents_by_source(
     source: str,
     db: Session = Depends(get_db),
@@ -400,6 +449,12 @@ async def delete_documents_by_source(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/documents/sources")
+@with_log_context(
+    event_action="document.sources.list",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def list_document_sources(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -426,6 +481,12 @@ async def list_document_sources(
 # Store Info API endpoints for ChatbotCustom integration
 
 @router.post("/documents/store-info")
+@with_log_context(
+    event_action="document.store_info.create_or_update",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def create_or_update_store_info(
     store_info: str = Form(...),
     file: UploadFile = File(None),
@@ -476,6 +537,12 @@ async def create_or_update_store_info(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lưu thông tin cửa hàng: {str(e)}")
 
 @router.get("/documents/store-info")
+@with_log_context(
+    event_action="document.store_info.get",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def get_store_info(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -521,6 +588,12 @@ async def get_store_info(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lấy thông tin cửa hàng: {str(e)}")
 
 @router.delete("/documents/store-info")
+@with_log_context(
+    event_action="document.store_info.delete",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def delete_store_info(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -555,6 +628,12 @@ async def delete_store_info(
 # Store Info API endpoints for ChatbotMobile integration
 
 @router.post("/documents-mobile/store-info")
+@with_log_context(
+    event_action="document_mobile.store_info.create_or_update",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def create_or_update_store_info_mobile(
     store_info: str = Form(...),
     file: UploadFile = File(None),
@@ -605,6 +684,12 @@ async def create_or_update_store_info_mobile(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lưu thông tin cửa hàng: {str(e)}")
 
 @router.get("/documents-mobile/store-info")
+@with_log_context(
+    event_action="document_mobile.store_info.get",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def get_store_info_mobile(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -650,6 +735,12 @@ async def get_store_info_mobile(
         raise HTTPException(status_code=500, detail=f"Lỗi khi lấy thông tin cửa hàng: {str(e)}")
 
 @router.delete("/documents-mobile/store-info")
+@with_log_context(
+    event_action="document_mobile.store_info.delete",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def delete_store_info_mobile(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -682,6 +773,12 @@ async def delete_store_info_mobile(
         raise HTTPException(status_code=500, detail=f"Lỗi khi xóa thông tin cửa hàng: {str(e)}")
 
 @router.post("/documents/upload-website")
+@with_log_context(
+    event_action="document.upload_website",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def upload_website(
     website_url: str = Form(...),
     source: Optional[str] = Form(None),
@@ -738,6 +835,12 @@ async def upload_website(
         raise HTTPException(status_code=500, detail=f"Lỗi hệ thống: {str(e)}")
 
 @router.get("/documents/sitemap-progress/{task_id}")
+@with_log_context(
+    event_action="document.sitemap_progress.get",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def get_sitemap_progress(
     task_id: str,
     db: Session = Depends(get_db),
@@ -800,6 +903,12 @@ async def get_sitemap_progress(
     )
 
 @router.post("/documents/cancel-crawl/{task_id}")
+@with_log_context(
+    event_action="document.cancel_crawl",
+    event_category="document",
+    source_layer="controller",
+    source_controller="document_controller",
+)
 async def cancel_crawl(
     task_id: str,
     db: Session = Depends(get_db),

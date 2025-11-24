@@ -9,6 +9,7 @@ from app.database.database import get_db
 from app.repositories.user_repository import UserRepository
 from app.repositories.user_api_key_repository import UserApiKeyRepository
 from app.middlewares.api_key_middleware import get_user_for_chatbot
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -133,6 +134,12 @@ async def websocket_endpoint(websocket: WebSocket):
 
 # API nhận dữ liệu từ worker/service và broadcast đến client
 @router.post("/ws/push")
+@with_log_context(
+    event_action="websocket.push",
+    event_category="websocket",
+    source_layer="controller",
+    source_controller="websocket_controller",
+)
 async def push_to_websocket(request: Request, auth=Depends(get_user_for_chatbot)):
     # auth = (user, scopes)
     try:

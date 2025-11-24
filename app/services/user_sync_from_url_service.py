@@ -4,6 +4,7 @@ from typing import Dict, Any, List, Optional
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
+import logging
 
 from app.repositories.user_sync_url_repository import UserSyncUrlRepository
 from app.repositories.device_info_repository import DeviceInfoRepository
@@ -22,6 +23,9 @@ from app.configs.settings import settings
 from app.services.chatbot_service import get_product_data, ChatbotService
 from app.services.excel_service import ExcelService
 import html
+
+
+logger = logging.getLogger(__name__)
 
 
 class UserSyncFromUrlService:
@@ -422,13 +426,44 @@ class UserSyncFromUrlService:
         t = (normalized_type or (record.type_url or "device")).strip().lower()
         if t in {"linhkien", "component", "components"}:
             result = await UserSyncFromUrlService.sync_components(db, user, fetch_url)
-            result["type"] = "component"
-            return result
-        if t in {"dichvu", "service", "services"}:
+            result_type = "component"
+            result["type"] = result_type
+        elif t in {"dichvu", "service", "services"}:
             result = await UserSyncFromUrlService.sync_services(db, user, fetch_url)
-            result["type"] = "service"
-            return result
-        # default: device
-        result = await UserSyncFromUrlService.sync_devices(db, user, updated_today=updated_today, background_tasks=background_tasks, fetch_url=fetch_url, sync_url_id=record.id)
-        result["type"] = "device"
+            result_type = "service"
+            result["type"] = result_type
+        else:
+            # default: device
+            result = await UserSyncFromUrlService.sync_devices(
+                db,
+                user,
+                updated_today=updated_today,
+                background_tasks=background_tasks,
+                fetch_url=fetch_url,
+                sync_url_id=record.id,
+            )
+            result_type = "device"
+            result["type"] = result_type
+
+        # Log tổng kết cho lần sync này
+        try:
+            logger.info(
+                "Hoàn thành UserSyncFromUrlService.sync_from_url",
+                extra={
+                    "event.action": "sync.user_sync_url.from_url",
+                    "event.category": "sync",
+                    "source.layer": "service",
+                    "source.function": "sync_from_url",
+                    "user.id": str(getattr(user, "id", None)) if user else None,
+                    "sync.type": result_type,
+                    "sync.created": result.get("created"),
+                    "sync.updated": result.get("updated"),
+                    "sync.skipped": result.get("skipped"),
+                    "sync.errors_count": len(result.get("errors", [])),
+                },
+            )
+        except Exception:
+            # Không để logging phụ làm hỏng luồng sync chính
+            pass
+
         return result

@@ -8,10 +8,17 @@ from app.services.user_service import UserService
 from app.middlewares.auth_middleware import create_access_token, get_current_user
 from app.configs.settings import settings
 from fastapi import Form
+from app.logging.decorators import with_log_context
 router = APIRouter()
 
 
 @router.post("/login")
+@with_log_context(
+    event_action="auth.login",
+    event_category="auth",
+    source_layer="controller",
+    source_controller="auth_controller",
+)
 async def login(
     username:str= Form(...),
     password:str= Form(...),
