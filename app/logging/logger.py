@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,7 +12,8 @@ from asgi_correlation_id import correlation_id
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "dangbaitudong-api")
 LOG_LEVEL = os.getenv("APP_LOG_LEVEL", "INFO")
-LOG_FILE = os.getenv("APP_LOG_FILE", "logs/app.log")
+LOG_DIR = os.getenv("LOG_DIR", "logs")
+LOG_FILE = os.getenv("APP_LOG_FILE", None)  # Override full path if needed
 
 _configured = False
 
@@ -23,16 +25,33 @@ def _configure_logger() -> None:
 
     logger.remove()
 
-    log_path = Path(LOG_FILE)
+    # Determine log file path
+    if LOG_FILE:
+        log_path = Path(LOG_FILE)
+    else:
+        log_path = Path(LOG_DIR) / "app.log"
+    
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Ghi log dạng 1 dòng JSON / 1 record, thời gian & level nhúng trong JSON
+    # Console output (for dev/debugging)
+    logger.add(
+        sys.stdout,
+        level=LOG_LEVEL,
+        format="{message}",
+        backtrace=False,
+        diagnose=False,
+    )
+
+    # File output (for Filebeat collection)
     logger.add(
         log_path,
         level=LOG_LEVEL,
         format="{message}",
         backtrace=False,
         diagnose=False,
+        rotation="50 MB",
+        retention="5 days",
+        compression="gz",
     )
 
     _configured = True
@@ -51,24 +70,43 @@ def generate_error_ref_id() -> str:
     return uuid.uuid4().hex[:8].upper()
 
 
-def log_error(payload: Dict[str, Any]) -> None:
-    """Ghi một bản ghi log lỗi dạng JSON với đầy đủ context.
-
-    payload: dict chứa các field nghiệp vụ, error, request...; hàm sẽ tự bổ sung
-    @timestamp, log.level, service.name, trace.id nếu chưa có.
-    """
+def _log_json(payload: Dict[str, Any], level: str = "INFO") -> None:
+    """Ghi một bản ghi log dạng JSON với đầy đủ context."""
     _configure_logger()
 
     if "@timestamp" not in payload:
         payload["@timestamp"] = datetime.now(timezone.utc).isoformat()
 
-    if "log.level" not in payload:
-        payload["log.level"] = "ERROR"
-
+    payload["log.level"] = level.upper()
     payload.setdefault("service.name", SERVICE_NAME)
 
     trace_id = get_trace_id()
     if trace_id and "trace.id" not in payload:
         payload["trace.id"] = trace_id
 
-    logger.error(json.dumps(payload, ensure_ascii=False))
+    try:
+        log_line = json.dumps(payload, ensure_ascii=False, default=str)
+        log_method = getattr(logger, level.lower(), logger.info)
+        log_method(log_line)
+    except Exception:
+        logger.error("Failed to serialize log payload")
+
+
+def log_error(payload: Dict[str, Any]) -> None:
+    """Ghi một bản ghi log lỗi dạng JSON với đầy đủ context."""
+    _log_json(payload, level="ERROR")
+
+
+def log_info(payload: Dict[str, Any]) -> None:
+    """Ghi một bản ghi log info dạng JSON."""
+    _log_json(payload, level="INFO")
+
+
+def log_warning(payload: Dict[str, Any]) -> None:
+    """Ghi một bản ghi log warning dạng JSON."""
+    _log_json(payload, level="WARNING")
+
+
+def log_debug(payload: Dict[str, Any]) -> None:
+    """Ghi một bản ghi log debug dạng JSON."""
+    _log_json(payload, level="DEBUG")

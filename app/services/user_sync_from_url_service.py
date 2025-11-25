@@ -21,6 +21,7 @@ from app.models.user import User
 from app.database.database import async_session
 from app.configs.settings import settings
 from app.services.chatbot_service import get_product_data, ChatbotService
+from app.services.elasticsearch_service import ElasticsearchService
 from app.services.excel_service import ExcelService
 import html
 
@@ -99,7 +100,7 @@ class UserSyncFromUrlService:
     @staticmethod
     async def _bg_add_product_to_chatbot(entity_id: uuid.UUID, user_id: uuid.UUID):
         """
-        Background task: add product from user_devices_from_url to Chatbot.
+        Background task: add product from user_devices_from_url to Elasticsearch directly.
         """
         from app.repositories.user_repository import UserRepository
         async with async_session() as db:
@@ -110,18 +111,16 @@ class UserSyncFromUrlService:
             if not user:
                 return
             customer_id = str(user.id)
-            url = f"{settings.CHATBOT_API_BASE_URL}/insert-accessory-embed-row/{customer_id}"
             product_data = await get_product_data(db, entity)
-            async with httpx.AsyncClient() as client:
-                try:
-                    await client.post(url, json=product_data)
-                except Exception:
-                    pass
+            try:
+                await ElasticsearchService.upsert_product(customer_id, product_data, api_key=user.gemini_api_key)
+            except Exception:
+                pass
 
     @staticmethod
     async def _bg_update_product_to_chatbot(entity_id: uuid.UUID, user_id: uuid.UUID):
         """
-        Background task: update product from user_devices_from_url in Chatbot.
+        Background task: update product from user_devices_from_url in Elasticsearch directly.
         """
         from app.repositories.user_repository import UserRepository
         async with async_session() as db:
@@ -132,14 +131,11 @@ class UserSyncFromUrlService:
             if not user:
                 return
             customer_id = str(user.id)
-            product_id = entity.product_code
-            url = f"{settings.CHATBOT_API_BASE_URL}/product/{customer_id}/{product_id}"
             product_data = await get_product_data(db, entity)
-            async with httpx.AsyncClient() as client:
-                try:
-                    await client.put(url, json=product_data)
-                except Exception:
-                    pass
+            try:
+                await ElasticsearchService.upsert_product(customer_id, product_data, api_key=user.gemini_api_key)
+            except Exception:
+                pass
 
     @staticmethod
     async def sync_devices(

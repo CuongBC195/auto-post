@@ -201,16 +201,212 @@
     - Khi có exception: tạo `error.ref_id`, ghi log ERROR một lần, sau đó re-raise.
   - Định nghĩa quy ước đặt `event.action`, `event.category` cho từng domain (order, chatbot, zalo, auth, ...).
 
-- **Task 4 – Rollout theo từng controller (ưu tiên)**
-  - **Đợt 1 – Controller liên quan đến đơn hàng & dòng tiền**:
-    - `order_controller`, `order_chatcustom_controller`.
-  - **Đợt 2 – Controller chatbot & tương tác người dùng**:
-    - `chatbot_controller`, `chatbot_subscription_controller`, `websocket_controller`.
-  - **Đợt 3 – Controller Zalo & webhook**:
-    - `zalo_controller`, `zalo_oa_webhook_controller`, `zalo_oa_controller`, `staffzalo_controller`, `zalo_ignored_controller`, `zalo_bot_config_controller`.
-  - **Đợt 4 – Các controller còn lại** (CRUD sản phẩm, cấu hình, admin, ...):
-    - `user_controller`, `subscription_controller`, `admin_controller`, `user_config_controller`, `brand_controller`, `service_controller`, `device_*_controller`, `product_component_controller`, `category_controller`, `property_controller`, `warranty_service_controller`, `faq_mobile_controller`, `document_controller`, `file_upload_controller`, `youtube_controller`, `facebook_controller`, `instagram_controller`, `scheduled_video_controller`, `task_controller`, `user_sync_url_controller`, `chatbot_js_settings_controller`, `user_device_from_url_router`, ...
+ - **Task 4 – Rollout theo từng controller (ưu tiên)**
+ - **Đợt 1 – Controller liên quan đến đơn hàng & dòng tiền**:
+   - `order_controller`, `order_chatcustom_controller`.
+ - **Đợt 2 – Controller chatbot & tương tác người dùng**:
+   - `chatbot_controller`, `chatbot_subscription_controller`, `websocket_controller`.
+ - **Đợt 3 – Controller Zalo & webhook**:
+   - `zalo_controller`, `zalo_oa_webhook_controller`, `zalo_oa_controller`, `staffzalo_controller`, `zalo_ignored_controller`, `zalo_bot_config_controller`.
+ - **Đợt 4 – Các controller còn lại** (CRUD sản phẩm, cấu hình, admin, ...):
+   - `user_controller`, `subscription_controller`, `admin_controller`, `user_config_controller`, `brand_controller`, `service_controller`, `device_*_controller`, `product_component_controller`, `category_controller`, `property_controller`, `warranty_service_controller`, `faq_mobile_controller`, `document_controller`, `file_upload_controller`, `youtube_controller`, `facebook_controller`, `instagram_controller`, `scheduled_video_controller`, `task_controller`, `user_sync_url_controller`, `chatbot_js_settings_controller`, `user_device_from_url_router`, ...
 
 - **Task 5 – Áp dụng cho các service khác**
   - Chuẩn hoá logger và context tương tự cho `ChatbotMobileStore`, `zaloapi`, ...
   - Đảm bảo tất cả service đều hiểu và duy trì `trace.id`, `error.ref_id` để hỗ trợ tra cứu chéo.
+
+## 8. Kế hoạch logging chi tiết cho service `ChatbotMobileStore`
+
+### 8.1. Nguyên tắc chung cho `ChatbotMobileStore`
+
+- **service.name** đề xuất: `"chatbotmobilestore-api"`.
+- Sử dụng **cùng schema log 4 nhóm field** như mục 5 (`trace.id`, `service.*`, `event.*`, `source.*`, `error.*`, ...).
+- Khi request đến từ `dangbaitudong`:
+  - Đọc `trace.id` từ header chuẩn (vd: `X-Request-ID` / `X-Correlation-ID`) nếu có.
+  - Gắn vào context để mọi log trong cùng request (controller → service nội bộ) đều dùng chung `trace.id`.
+- Ở từng controller (route module) của ChatbotMobileStore:
+  - Gắn `source.layer = "controller"`.
+  - `source.controller` = tên file route (vd: `"chat_routes"`, `"document_routes"`, ...).
+  - `source.function` = tên hàm endpoint.
+  - `event.category`, `event.action` chuẩn hoá theo domain (chatbot, document, faq, order, config, ...).
+
+### 8.2. Mapping luồng tích hợp từ `dangbaitudong` sang `ChatbotMobileStore`
+
+> Chỉ liệt kê các luồng có trong các controller/service/task bạn đang dùng:  
+> `chatbot_controller`, `chatbot_js_settings_controller`, `document_controller`, `faq_mobile_controller`, `order_chatcustom_controller`, `order_controller`, `user_config_controller`, `zalo_oa_webhook_controller`, `chatbot_service`, `user_sync_from_url_service`, `zalo_oa_tasks`.
+
+#### 8.2.1. Luồng Chatbot & lịch sử chat
+
+- **Nguồn `dangbaitudong`**
+  - `chatbot_controller.chat_endpoint` → `ChatbotService.chat_with_bot` / `stream_chat_with_bot` → `POST {CHATBOT_API_BASE_URL}/chat/{thread_id}`.
+  - `chatbot_controller.get_chat_history_endpoint` → `ChatbotService.get_chat_history` → `GET /chat-history/{customer_id}/{thread_id}`.
+  - `chatbot_controller.clear_history_chat` → `ChatbotService.clear_history_chat` → `POST /chat-history-clear/{customer_id}`.
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`chat_routes`**:
+    - `POST /chat/{threadId}` → xử lý truy vấn chat chính.
+    - `GET /chat-history/{customer_id}/{thread_id}` → trả lịch sử chat.
+    - `POST /chat-history-clear/{customer_id}` → xoá toàn bộ history của customer.
+- **Yêu cầu log chính tại `chat_routes`**
+  - `event.category = "chatbot"`.
+  - `event.action` gợi ý:
+    - `"chatbot.chat"` cho `POST /chat/{threadId}`.
+    - `"chatbot.chat_history.get"` cho `GET /chat-history/...`.
+    - `"chatbot.chat_history.clear"` cho `POST /chat-history-clear/...`.
+  - Ngữ cảnh nên có: `customer_id`, `threadId`, `access`, `llm_provider`, cờ `has_image` (có ảnh hay không), kích thước `history_override` (nếu có), `http.status_code`.
+
+#### 8.2.2. Luồng FAQ Mobile
+
+- **Nguồn `dangbaitudong`**
+  - `faq_mobile_controller.*` gọi `settings.CHATBOT_API_BASE_URL`:
+    - `GET /faqs/{customer_id}`.
+    - `POST /faq/{customer_id}`.
+    - `PUT /faq/{customer_id}/{faq_id}`.
+    - `DELETE /faq/{customer_id}/{faq_id}`.
+    - `DELETE /faqs/{customer_id}`.
+    - `POST /insert-faq/{customer_id}` (import Excel).
+    - `GET /faq-export/{customer_id}` (export Excel).
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`faq_routes`**: các endpoint tương ứng.
+- **Yêu cầu log chính tại `faq_routes`**
+  - `event.category = "faq_mobile"`.
+  - `event.action` gợi ý: `"faq_mobile.list"`, `"faq_mobile.create"`, `"faq_mobile.update"`, `"faq_mobile.delete"`, `"faq_mobile.delete_all"`, `"faq_mobile.import"`, `"faq_mobile.export"`.
+  - Ngữ cảnh: `customer_id`, `faq_id` (nếu có), `classification`, `question`, `has_image`, số bản ghi import/export.
+
+#### 8.2.3. Luồng Document & GraphRAG
+
+- **Nguồn `dangbaitudong`** (`document_controller`)
+  - Upload & quản lý document:
+    - `upload_text` → `POST /upload-text/{customer_id}`.
+    - `upload_file` → `POST /upload-file/{customer_id}`.
+    - `upload_url` → `POST /upload-url/{customer_id}`.
+    - `list_documents` → `GET /documents/{customer_id}`.
+    - `list_documents_original` → `GET /document-original/{customer_id}?source=...`.
+    - `delete_all_documents` → `DELETE /documents/{customer_id}`.
+    - `delete_documents_by_source` → `DELETE /sources/{customer_id}?source=...`.
+    - `list_document_sources` → `GET /sources/{customer_id}`.
+  - Crawl website + sitemap:
+    - `upload_website` → `POST /start-sitemap-crawl/{customer_id}` rồi client stream `GET /sitemap-progress/{task_id}` và có thể `POST /cancel-crawl/{task_id}`, `GET /crawl-status/{task_id}`.
+  - Reindex GraphRAG:
+    - `reindex_documents` → `POST /graphrag/reindex/{customer_id}`.
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`document_routes`**: tất cả endpoint `/upload-*`, `/documents*`, `/sources*`, `/start-sitemap-crawl`, `/sitemap-progress`, `/cancel-crawl`, `/crawl-status`.
+  - **`graphrag_routes`**: `POST /graphrag/reindex/{customer_id}`.
+- **Yêu cầu log chính**
+  - `event.category = "document"` hoặc `"document_sitemap"`.
+  - Trường quan trọng: `customer_id`, `source_name`, loại document (`text`/`file`/`url`), kích thước nội dung, `crawl.task_id`, `crawl.status`, `graphrag.method`, `graphrag.provider`.
+
+#### 8.2.4. Luồng đơn hàng (Orders)
+
+- **Nguồn `dangbaitudong`** (`order_controller`, `order_chatcustom_controller`)
+  - `order_controller` → ChatbotMobileStore:
+    - `GET /orders/{customer_id}/products`.
+    - `GET /orders/{customer_id}/services`.
+    - `GET /orders/{customer_id}/accessories`.
+    - `PUT /orders/{customer_id}/{thread_id}/{order_id}` (cập nhật `status`).
+  - `order_chatcustom_controller` → ChatbotCustom (không thuộc ChatbotMobileStore, chỉ ghi để phân biệt).
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`order_routes`**: các endpoint `/orders/...` và `PUT /orders/{customer_id}/{thread_id}/{order_id}`.
+- **Yêu cầu log chính tại `order_routes`**
+  - `event.category = "order"`.
+  - `event.action` gợi ý: `"order.product.list"`, `"order.service.list"`, `"order.accessory.list"`, `"order.status.update"`.
+  - Ngữ cảnh: `customer_id`, `thread_id`, `order_id`, `order_type`, `status` mới, số lượng đơn hàng trả về.
+
+#### 8.2.5. Luồng cấu hình & trạng thái chatbot
+
+- **Nguồn `dangbaitudong`** (`user_config_controller`, `chatbot_js_settings_controller`)
+  - Cấu hình persona / prompt / feature:
+    - `user_config_controller.*` gọi `config_routes`:
+      - `/config/persona/{customer_id}` (`PUT`/`GET`/`DELETE`).
+      - `/config/prompt/{customer_id}` (`PUT`/`GET`/`DELETE`).
+      - `/config/service-feature/{customer_id}` (`PUT`/`GET`).
+      - `/config/accessory-feature/{customer_id}` (`PUT`/`GET`).
+  - Trạng thái bật/tắt bot toàn hệ thống:
+    - `user_config_controller.get_mobile_bot_status` → `GET /customer/status/{customer_id}`.
+    - `user_config_controller.stop_mobile_bot` → `POST /customer/stop/{customer_id}`.
+    - `user_config_controller.start_mobile_bot` → `POST /customer/start/{customer_id}`.
+    - `zalo_oa_tasks._async_generate_and_send` cũng gọi `GET /customer/status/{owner_user_id}`.
+  - Cấu hình khung chat (JS agent) dùng ChatbotMobile:
+    - `user_config_controller.create_chatbot_js_agent` → `POST /settings/`.
+    - `user_config_controller.get_chatbot_js_agent` → `GET /settings/{customer_id}`.
+    - `user_config_controller.update_chatbot_js_agent` → `PUT /settings/{customer_id}`.
+    - `user_config_controller.upload_chatbot_js_agent_icon` → `POST /settings/{customer_id}/upload-icon`.
+    - `chatbot_js_settings_controller.get_js_chatbot_agent` → `GET /settings/{customer_id}`.
+    - `chatbot_js_settings_controller.update_js_chatbot_agent` → `PUT /settings/{customer_id}`.
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`config_routes`**: tất cả `/config/*` endpoint.
+  - **`control_routes`**: `/customer/stop/{customer_id}`, `/customer/start/{customer_id}`, `/customer/status/{customer_id}` (và có thể `/is_sale/*`, `/stop/{customer_id}/{thread_id}`, ... nếu sau này dùng).
+  - **`setting_routes`**: `/settings/`, `/settings/{customer_id}`, `/settings/{customer_id}/upload-icon`.
+- **Yêu cầu log chính**
+  - `event.category` gợi ý: `"config"`, `"chatbot_control"`, `"chatbot_js"`.
+  - Ngữ cảnh: `customer_id`, loại config (`persona` / `prompt` / `service_feature` / `accessory_feature` / `product_feature` / `js_settings`), các flag `*_feature_enabled`, trạng thái bot (`active` / `stopped`).
+
+#### 8.2.6. Luồng thông tin cửa hàng (store-info) Mobile
+
+- **Nguồn `dangbaitudong`** (`document_controller` – phần *mobile store info*)
+  - `create_or_update_store_info_mobile` → `PUT /store-info/{customer_id}`.
+  - `get_store_info_mobile` → `GET /store-info/{customer_id}`.
+  - `delete_store_info_mobile` → `DELETE /store-info/{customer_id}`.
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`info_store_routes`**: các endpoint `/store-info/{customer_id}`.
+- **Yêu cầu log chính**
+  - `event.category = "store_info"`.
+  - Ngữ cảnh: `customer_id`, các trường thay đổi (`store_name`, `store_address`, `store_phone`, ...), cờ `has_image`.
+
+#### 8.2.7. Luồng đồng bộ dữ liệu sản phẩm / dịch vụ / phụ kiện (ES / embedding)
+
+- **Nguồn `dangbaitudong`**
+  - `ChatbotService` + `UserSyncFromUrlService` dùng `settings.CHATBOT_API_BASE_URL`:
+    - Sản phẩm (`product_routes`):
+      - Bulk / full sync: `/products-embed/bulk/{customer_id}`, `/upload-product-embed/{customer_id}`, `/insert-product/{customer_id}`, `/products/{customer_id}`, `/products/bulk/{customer_id}`.
+      - Row-level: `/insert-product-embed-row/{customer_id}`, `/product-embed/{customer_id}/{product_id}`, `/product/{customer_id}/{product_id}`.
+    - Dịch vụ (`service_routes`):
+      - Bulk: `/services-embed/bulk/{customer_id}`, `/upload-service-embed/{customer_id}`, `/insert-service/{customer_id}`, `/services/{customer_id}`, `/services/bulk/{customer_id}`.
+      - Row-level: `/insert-service-embed-row/{customer_id}`, `/service-embed/{customer_id}/{service_id}`, `/service/{customer_id}/{service_id}`.
+    - Phụ kiện (`accessory_routes`):
+      - Bulk: `/accessories-embed/bulk/{customer_id}`, `/upload-accessory-embed/{customer_id}`, `/insert-accessory/{customer_id}`, `/accessories/{customer_id}`, `/accessories/bulk/{customer_id}`.
+      - Row-level: `/insert-accessory-embed-row/{customer_id}`, `/accessory-embed/{customer_id}/{accessory_id}`, `/accessory/{customer_id}/{accessory_id}`.
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`product_routes`**, **`service_routes`**, **`accessory_routes`** cho tất cả endpoint nêu trên.
+- **Yêu cầu log chính**
+  - `event.category` gợi ý: `"product_catalog"`, `"service_catalog"`, `"accessory_catalog"`.
+  - Ngữ cảnh: `customer_id`, loại thao tác (`upload_full`, `upload_embed`, `insert`, `update`, `delete`, `bulk_delete`), số bản ghi thành công / lỗi, các mã chính: `ma_san_pham`, `ma_dich_vu`, `accessory_code`.
+
+#### 8.2.8. Luồng instructions & training (nếu được gọi từ `dangbaitudong`)
+
+- **Nguồn `dangbaitudong`**
+  - `chatbot_controller` (admin instructions) đã dùng `_call_chatbot_api` tới:
+    - `GET /instructions`.
+    - `GET /instructions/{key}`.
+    - `POST /instructions`.
+    - `PUT /instructions`.
+    - `PUT /instructions/{key}`.
+    - `DELETE /instructions/{key}`.
+  - Hiện tại chưa thấy controller nào gọi trực tiếp `training_routes`, nhưng khi thêm luồng ingest/training từ `dangbaitudong` thì dùng:
+    - `POST /training/ingest-chat-batch`.
+    - `POST /training/start`.
+- **Đích `ChatbotMobileStore` (controller cần log)**
+  - **`instruction_routes`** cho toàn bộ CRUD trên instructions.
+  - **`training_routes`** cho ingest/training.
+- **Yêu cầu log chính**
+  - `event.category` gợi ý: `"instruction"`, `"training"`.
+  - Ngữ cảnh cho training: `customer_id`, `source`, số bản ghi ingest thành công / trùng / lỗi, provider & model dùng để training.
+
+### 8.3. Quy ước `event.category` / `event.action` cho controller ChatbotMobileStore
+
+- **`chat_routes`**
+  - `event.category = "chatbot"`.
+  - `event.action`: `"chatbot.chat"`, `"chatbot.chat_history.get"`, `"chatbot.chat_history.clear"`.
+- **`document_routes` / `graphrag_routes`**
+  - `event.category = "document"` hoặc `"document_sitemap"`.
+  - `event.action`: `"document.upload_text"`, `"document.upload_file"`, `"document.upload_url"`, `"document.list"`, `"document.delete_all"`, `"document.sources.list"`, `"document.sources.delete"`, `"document.sitemap.crawl"`, `"document.sitemap.progress"`, `"document.sitemap.cancel"`, `"document.graphrag.reindex"`.
+- **`faq_routes`** → `event.category = "faq_mobile"`, action giống mục 8.2.2.
+- **`order_routes`** → `event.category = "order"`, action giống mục 8.2.4.
+- **`config_routes`** → `event.category = "config"`, action: `"config.persona.*"`, `"config.prompt.*"`, `"config.service_feature.*"`, `"config.accessory_feature.*"`, `"config.product_feature.*"`.
+- **`setting_routes`** → `event.category = "chatbot_js"`, action: `"chatbot_js.settings.create"`, `"chatbot_js.settings.get"`, `"chatbot_js.settings.update"`, `"chatbot_js.settings.upload_icon"`.
+- **`control_routes`** → `event.category = "chatbot_control"`, action: `"chatbot.customer.stop"`, `"chatbot.customer.start"`, `"chatbot.customer.status"`, ...
+- **`info_store_routes`** → `event.category = "store_info"`, action: `"store_info.get"`, `"store_info.update"`, `"store_info.delete"`.
+- **`product_routes` / `service_routes` / `accessory_routes`**
+  - `event.category` lần lượt: `"product_catalog"`, `"service_catalog"`, `"accessory_catalog"`.
+  - Action dạng: `"*.upload_full"`, `"*.upload_embed"`, `"*.insert"`, `"*.update"`, `"*.delete"`, `"*.bulk"`, `"*.bulk_delete"`.
+- **`instruction_routes`** → `event.category = "instruction"`, action: `"instruction.list"`, `"instruction.create"`, `"instruction.update"`, `"instruction.delete"`.
+- **`training_routes`** → `event.category = "training"`, action: `"training.ingest_chat_batch"`, `"training.start"`.

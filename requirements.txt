@@ -14,7 +14,7 @@ psycopg2-binary>=2.9.6
 cryptography>=41.0.0
 pytest>=7.3.1
 pytest-asyncio>=0.21.0
-pydantic-settings==2.9.1
+pydantic-settings>=2.10.1
 bcrypt==3.2.0
 loguru==0.7.3
 asgi-correlation-id>=4.2.0
@@ -25,7 +25,9 @@ openai
 supabase
 pydantic[email]
 aiofiles
-google-generativeai
+google-genai>=1.0.0
+langchain-google-genai>=2.0.0
+elasticsearch>=8.0.0
 boto3
 celery>=5.3.0
 redis>=4.5.0

@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     CHATBOT_API_BASE_URL: str = "http://localhost:8010"
     CHATBOT_CUSTOM_API_BASE_URL:str = "http://192.168.1.161:8010"
     
+    # Elasticsearch settings (direct connection, same network as ChatbotMobileStore)
+    ELASTICSEARCH_URL: str = "http://elasticsearch:9200"
+    GEMINI_API_KEY: Optional[str] = None
+    
     # Zalo API settings
     ZALO_API_BASE_URL: str = "http://localhost:3000"
     # Zalo OA (Official Account) settings

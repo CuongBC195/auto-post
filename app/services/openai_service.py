@@ -5,14 +5,12 @@ from openai import AsyncOpenAI
 from app.configs.settings import settings
 import logging
 import re
-from google.generativeai.types import HarmCategory, HarmBlockThreshold
-
 try:
-    import google.generativeai as genai
-    from google.generativeai.types import GenerationConfig
+    from google import genai
+    from google.genai import types
 except ImportError:
     genai = None
-    GenerationConfig = None
+    types = None
 
 model_openai = "gpt-4o"
 model_gemini = "gemini-2.5-flash"
@@ -149,51 +147,46 @@ class AIService:
                     return content
 
             elif ai_platform == "gemini":
-                import google.generativeai as genai
-                from google.generativeai.types import GenerationConfig
+                from google import genai
+                from google.genai import types
 
-                genai.configure(api_key=api_key)
-                config = {
-                    "temperature": temperature,
-                    "max_output_tokens": max_tokens or 2048,
-                }
+                client = genai.Client(api_key=api_key)
+                
+                config = types.GenerateContentConfig(
+                    temperature=temperature,
+                    max_output_tokens=max_tokens or 2048,
+                    safety_settings=[
+                        types.SafetySetting(
+                            category="HARM_CATEGORY_HARASSMENT",
+                            threshold="BLOCK_NONE",
+                        ),
+                        types.SafetySetting(
+                            category="HARM_CATEGORY_HATE_SPEECH",
+                            threshold="BLOCK_NONE",
+                        ),
+                        types.SafetySetting(
+                            category="HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                            threshold="BLOCK_NONE",
+                        ),
+                        types.SafetySetting(
+                            category="HARM_CATEGORY_DANGEROUS_CONTENT",
+                            threshold="BLOCK_NONE",
+                        ),
+                    ]
+                )
 
                 if platform == "youtube":
                     full_prompt += (
                         "Return the result in JSON format as follows (DO NOT include any other keys):\n"
                         '{\n  "title": "",\n  "description": "",\n  "tags": ["", ""]\n}'
                     )
-                    config["response_mime_type"] = "application/json"
-                
-                my_safety_settings = [
-                    {
-                        "category": HarmCategory.HARM_CATEGORY_HARASSMENT,
-                        "threshold": HarmBlockThreshold.BLOCK_NONE,
-                    },
-                    {
-                        "category": HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-                        "threshold": HarmBlockThreshold.BLOCK_NONE,
-                    },
-                    {
-                        "category": HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-                        "threshold": HarmBlockThreshold.BLOCK_NONE,
-                    },
-                    {
-                        "category": HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-                        "threshold": HarmBlockThreshold.BLOCK_NONE,
-                    },
-                ]
+                    config.response_mime_type = "application/json"
 
-                
-                gemini_config = GenerationConfig(**config)
-                model_instance = genai.GenerativeModel(
-                    model_name=model_gemini,
-                    generation_config=gemini_config,
-                    safety_settings=my_safety_settings
+                response = client.models.generate_content(
+                    model=model_gemini,
+                    contents=full_prompt,
+                    config=config
                 )
-
-                chat = model_instance.start_chat(history=[])
-                response = chat.send_message(full_prompt)
 
                 content = response.text.strip()
 

@@ -1,6 +1,7 @@
 import httpx
 from typing import Dict, Any, Optional
 import logging
+import traceback
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
 from fastapi import HTTPException, status
@@ -15,6 +16,8 @@ from app.repositories.brand_repository import BrandRepository
 from app.database.database import async_session
 from app.configs.settings import settings
 from app.services.chatbot_sync_service import ChatbotSyncService
+from app.services.elasticsearch_service import ElasticsearchService
+from app.logging.logger import log_error, log_info
 
 
 logger = logging.getLogger(__name__)
@@ -89,7 +92,7 @@ class ChatbotService:
     @staticmethod
     async def add_product(user_device_id: uuid.UUID, current_user: User):
         """
-        Thêm một sản phẩm mới vào Elasticsearch thông qua Chatbot API.
+        Thêm một sản phẩm mới vào Elasticsearch trực tiếp.
         Chạy trong background task với session riêng.
         """
         async with async_session() as db:
@@ -99,23 +102,18 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-product-embed-row/{customer_id}"
             product_data = await get_product_data(db, user_device)
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.post(url, json=product_data)
-                    response.raise_for_status()
-                    logger.info(f"Thêm sản phẩm {user_device.product_code} vào chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi thêm sản phẩm vào chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi thêm sản phẩm vào chatbot: {e}")
+            try:
+                await ElasticsearchService.upsert_product(customer_id, product_data, api_key=current_user.gemini_api_key)
+                logger.info(f"Thêm sản phẩm {user_device.product_code} vào Elasticsearch thành công.")
+            except Exception as e:
+                logger.error(f"Lỗi khi thêm sản phẩm vào Elasticsearch: {e}")
 
     @staticmethod
     async def update_product(user_device_id: uuid.UUID, current_user: User):
         """
-        Cập nhật một sản phẩm trong Elasticsearch thông qua Chatbot API.
+        Cập nhật một sản phẩm trong Elasticsearch trực tiếp.
         Chạy trong background task với session riêng.
         """
         async with async_session() as db:
@@ -125,84 +123,61 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            product_id = user_device.product_code
-            url = f"{CHATBOT_API_BASE_URL}/product-embed/{customer_id}/{product_id}"
             product_data = await get_product_data(db, user_device)
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.put(url, json=product_data)
-                    response.raise_for_status()
-                    logger.info(f"Cập nhật sản phẩm {user_device.product_code} trong chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi cập nhật sản phẩm trong chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi cập nhật sản phẩm trong chatbot: {e}")
+            try:
+                await ElasticsearchService.upsert_product(customer_id, product_data, api_key=current_user.gemini_api_key)
+                logger.info(f"Cập nhật sản phẩm {user_device.product_code} trong Elasticsearch thành công.")
+            except Exception as e:
+                logger.error(f"Lỗi khi cập nhật sản phẩm trong Elasticsearch: {e}")
 
     @staticmethod
     async def delete_product(product_code: str, current_user: User):
         """
-        Xóa một sản phẩm khỏi Elasticsearch thông qua Chatbot API.
+        Xóa một sản phẩm khỏi Elasticsearch trực tiếp.
         Sử dụng product_code làm ID sản phẩm.
         """
         customer_id = str(current_user.id)
-        product_id = product_code # Sử dụng product_code làm ID
-        url = f"{CHATBOT_API_BASE_URL}/product/{customer_id}/{product_id}"
 
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.delete(url)
-                response.raise_for_status()
-                logger.info(f"Xóa sản phẩm {product_code} khỏi chatbot thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa sản phẩm khỏi chatbot: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa sản phẩm khỏi chatbot: {e}")
+        try:
+            await ElasticsearchService.delete_product(customer_id, product_code)
+            logger.info(f"Xóa sản phẩm {product_code} khỏi Elasticsearch thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa sản phẩm khỏi Elasticsearch: {e}")
 
     @staticmethod
     async def bulk_delete_products(product_codes: list[str], current_user: User):
         """
-        Xóa hàng loạt sản phẩm khỏi Elasticsearch thông qua Chatbot API.
+        Xóa hàng loạt sản phẩm khỏi Elasticsearch trực tiếp.
         """
         if not product_codes:
             return
 
         customer_id = str(current_user.id)
-        url = f"{CHATBOT_API_BASE_URL}/products/bulk/{customer_id}"
-        payload = {"ids": product_codes}
 
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.request("DELETE", url, json=payload)
-                response.raise_for_status()
-                logger.info(f"Xóa hàng loạt {len(product_codes)} sản phẩm khỏi chatbot cho user {customer_id} thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa hàng loạt sản phẩm khỏi chatbot: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa hàng loạt sản phẩm khỏi chatbot: {e}")
+        try:
+            await ElasticsearchService.bulk_delete_products(customer_id, product_codes)
+            logger.info(f"Xóa hàng loạt {len(product_codes)} sản phẩm khỏi Elasticsearch cho user {customer_id} thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa hàng loạt sản phẩm khỏi Elasticsearch: {e}")
 
     @staticmethod
     async def delete_all_products(current_user: User):
         """
-        Xóa tất cả sản phẩm của một user khỏi Elasticsearch thông qua Chatbot API.
+        Xóa tất cả sản phẩm của một user khỏi Elasticsearch trực tiếp.
         """
         customer_id = str(current_user.id)
-        url = f"{CHATBOT_API_BASE_URL}/products/{customer_id}"
 
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.delete(url)
-                response.raise_for_status()
-                logger.info(f"Xóa tất cả sản phẩm khỏi chatbot cho user {customer_id} thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa tất cả sản phẩm khỏi chatbot: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa tất cả sản phẩm khỏi chatbot: {e}")
+        try:
+            await ElasticsearchService.delete_all_products(customer_id)
+            logger.info(f"Xóa tất cả sản phẩm khỏi Elasticsearch cho user {customer_id} thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa tất cả sản phẩm khỏi Elasticsearch: {e}")
 
     @staticmethod
     async def add_all_products(user_devices: list, current_user: User):
         """
-        Thêm tất cả sản phẩm vào Elasticsearch thông qua Chatbot API.
+        Thêm tất cả sản phẩm vào Elasticsearch trực tiếp.
         Sử dụng cho việc restore tất cả thiết bị đã xóa.
         """
         if not user_devices:
@@ -210,7 +185,6 @@ class ChatbotService:
 
         async with async_session() as db:
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/products-embed/bulk/{customer_id}"
 
             payload = []
             for user_device in user_devices:
@@ -223,49 +197,39 @@ class ChatbotService:
             if not payload:
                 return
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.post(url, json=payload)
-                    response.raise_for_status()
-                    logger.info(f"Đồng bộ bulk {len(payload)} sản phẩm (kèm embedding) vào chatbot thành công cho user {customer_id}.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi đồng bộ bulk sản phẩm vào chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi đồng bộ bulk sản phẩm vào chatbot: {e}")
+            try:
+                await ElasticsearchService.bulk_upsert_products(customer_id, payload, api_key=current_user.gemini_api_key)
+                logger.info(f"Đồng bộ bulk {len(payload)} sản phẩm vào Elasticsearch thành công cho user {customer_id}.")
+            except Exception as e:
+                logger.error(f"Lỗi khi đồng bộ bulk sản phẩm vào Elasticsearch: {e}")
 
     @staticmethod
     async def add_all_services(brands: list, current_user: User):
         """
-        Thêm tất cả dịch vụ vào Elasticsearch thông qua Chatbot API.
+        Thêm tất cả dịch vụ vào Elasticsearch trực tiếp.
         Sử dụng cho việc restore tất cả brands đã xóa.
         """
         if not brands:
             return
 
-        async with async_session() as db:
-            customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/services-embed/bulk/{customer_id}"
+        customer_id = str(current_user.id)
 
-            payload = []
-            for brand in brands:
-                try:
-                    service_data = await get_service_data(brand)
-                    payload.append(service_data)
-                except Exception as e:
-                    logger.error(f"Lỗi khi chuẩn bị dữ liệu dịch vụ {getattr(brand, 'service_code', None)} để đồng bộ bulk: {e}")
+        payload = []
+        for brand in brands:
+            try:
+                service_data = await get_service_data(brand)
+                payload.append(service_data)
+            except Exception as e:
+                logger.error(f"Lỗi khi chuẩn bị dữ liệu dịch vụ {getattr(brand, 'service_code', None)} để đồng bộ bulk: {e}")
 
-            if not payload:
-                return
+        if not payload:
+            return
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.post(url, json=payload)
-                    response.raise_for_status()
-                    logger.info(f"Đồng bộ bulk {len(payload)} dịch vụ (kèm embedding) vào chatbot thành công cho user {customer_id}.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi đồng bộ bulk dịch vụ vào chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi đồng bộ bulk dịch vụ vào chatbot: {e}")
+        try:
+            await ElasticsearchService.bulk_upsert_services(customer_id, payload, api_key=current_user.gemini_api_key)
+            logger.info(f"Đồng bộ bulk {len(payload)} dịch vụ vào Elasticsearch thành công cho user {customer_id}.")
+        except Exception as e:
+            logger.error(f"Lỗi khi đồng bộ bulk dịch vụ vào Elasticsearch: {e}")
 
     @staticmethod
     async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None):
@@ -299,11 +263,27 @@ class ChatbotService:
                     async for chunk in response.aiter_bytes():
                         yield chunk
             except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi từ Chatbot backend (HTTP {e.response.status_code}): {e.response.text}")
+                log_error({
+                    "message": f"Lỗi từ Chatbot backend (HTTP {e.response.status_code})",
+                    "event.category": "chatbot",
+                    "event.action": "chatbot.stream.http_error",
+                    "source.layer": "service",
+                    "source.function": "stream_chat_with_bot",
+                    "error.type": "HTTPStatusError",
+                    "http.status_code": e.response.status_code,
+                    "error.response_text": str(e.response.text)[:500],
+                })
                 # Không thể raise HTTPException trong generator, client sẽ thấy kết nối bị cắt
-                # Cân nhắc cách xử lý lỗi khác nếu cần
             except Exception as e:
-                logger.error(f"Lỗi không xác định khi stream chat với bot: {e}")
+                log_error({
+                    "message": f"Lỗi không xác định khi stream chat với bot: {e}",
+                    "event.category": "chatbot",
+                    "event.action": "chatbot.stream.error",
+                    "source.layer": "service",
+                    "source.function": "stream_chat_with_bot",
+                    "error.type": e.__class__.__name__,
+                    "error.stack_trace": traceback.format_exc(),
+                })
 
     @staticmethod
     async def chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None, history: Optional[list] = None) -> Dict[str, Any]:
@@ -486,18 +466,13 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-service-embed-row/{customer_id}"
             service_data = await get_service_data(brand)
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.post(url, json=service_data)
-                    response.raise_for_status()
-                    logger.info(f"Thêm dịch vụ {service_data.get('ma_dich_vu')} vào chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi thêm dịch vụ vào chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi thêm dịch vụ vào chatbot: {e}")
+            try:
+                await ElasticsearchService.upsert_service(customer_id, service_data, api_key=current_user.gemini_api_key)
+                logger.info(f"Thêm dịch vụ {service_data.get('ma_dich_vu')} vào Elasticsearch thành công.")
+            except Exception as e:
+                logger.error(f"Lỗi khi thêm dịch vụ vào Elasticsearch: {e}")
 
     @staticmethod
     async def update_service(brand_id: uuid.UUID, current_user: User):
@@ -508,39 +483,28 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            service_id = brand.service_code
-            url = f"{CHATBOT_API_BASE_URL}/service-embed/{customer_id}/{service_id}"
             service_data = await get_service_data(brand)
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.put(url, json=service_data)
-                    response.raise_for_status()
-                    logger.info(f"Cập nhật dịch vụ {service_id} trong chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi cập nhật dịch vụ trong chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi cập nhật dịch vụ trong chatbot: {e}")
+            try:
+                await ElasticsearchService.upsert_service(customer_id, service_data, api_key=current_user.gemini_api_key)
+                logger.info(f"Cập nhật dịch vụ {brand.service_code} trong Elasticsearch thành công.")
+            except Exception as e:
+                logger.error(f"Lỗi khi cập nhật dịch vụ trong Elasticsearch: {e}")
 
     @staticmethod
     async def delete_service(service_code: str, current_user: User):
         customer_id = str(current_user.id)
-        url = f"{CHATBOT_API_BASE_URL}/service/{customer_id}/{service_code}"
 
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.delete(url)
-                response.raise_for_status()
-                logger.info(f"Xóa dịch vụ {service_code} khỏi chatbot thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa dịch vụ khỏi chatbot: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa dịch vụ khỏi chatbot: {e}")
+        try:
+            await ElasticsearchService.delete_service(customer_id, service_code)
+            logger.info(f"Xóa dịch vụ {service_code} khỏi Elasticsearch thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa dịch vụ khỏi Elasticsearch: {e}")
 
     @staticmethod
     async def add_product_component(product_component_id: uuid.UUID, current_user: User):
         """
-        Thêm một linh kiện mới vào Elasticsearch thông qua Chatbot API.
+        Thêm một linh kiện mới vào Elasticsearch trực tiếp.
         Chạy trong background task với session riêng.
         """
         async with async_session() as db:
@@ -552,9 +516,8 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            url = f"{CHATBOT_API_BASE_URL}/insert-accessory-embed-row/{customer_id}"
             
-            # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho chatbot
+            # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho Elasticsearch
             accessory_data = {
                 "accessory_code": product_component.product_code,
                 "accessory_name": product_component.product_name,
@@ -570,20 +533,16 @@ class ChatbotService:
                 "properties": product_component.properties
             }
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.post(url, json=accessory_data)
-                    response.raise_for_status()
-                    logger.info(f"Thêm linh kiện {product_component.product_code} vào chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi thêm linh kiện vào chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi thêm linh kiện vào chatbot: {e}")
+            try:
+                await ElasticsearchService.upsert_accessory(customer_id, accessory_data, api_key=current_user.gemini_api_key)
+                logger.info(f"Thêm linh kiện {product_component.product_code} vào Elasticsearch thành công.")
+            except Exception as e:
+                logger.error(f"Lỗi khi thêm linh kiện vào Elasticsearch: {e}")
 
     @staticmethod
     async def update_product_component(product_component_id: uuid.UUID, current_user: User):
         """
-        Cập nhật một linh kiện trong Elasticsearch thông qua Chatbot API.
+        Cập nhật một linh kiện trong Elasticsearch trực tiếp.
         Chạy trong background task với session riêng.
         """
         async with async_session() as db:
@@ -594,10 +553,8 @@ class ChatbotService:
                 return
 
             customer_id = str(current_user.id)
-            accessory_id = product_component.product_code
-            url = f"{CHATBOT_API_BASE_URL}/accessory-embed/{customer_id}/{accessory_id}"
             
-            # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho chatbot
+            # Chuyển đổi dữ liệu linh kiện thành format phù hợp cho Elasticsearch
             accessory_data = {
                 "accessory_code": product_component.product_code,
                 "accessory_name": product_component.product_name,
@@ -613,68 +570,49 @@ class ChatbotService:
                 "properties": product_component.properties
             }
 
-            async with httpx.AsyncClient() as client:
-                try:
-                    response = await client.put(url, json=accessory_data)
-                    response.raise_for_status()
-                    logger.info(f"Cập nhật linh kiện {accessory_id} trong chatbot thành công.")
-                except httpx.HTTPStatusError as e:
-                    logger.error(f"Lỗi khi cập nhật linh kiện trong chatbot: {e.response.text}")
-                except Exception as e:
-                    logger.error(f"Lỗi không xác định khi cập nhật linh kiện trong chatbot: {e}")
+            try:
+                await ElasticsearchService.upsert_accessory(customer_id, accessory_data, api_key=current_user.gemini_api_key)
+                logger.info(f"Cập nhật linh kiện {product_component.product_code} trong Elasticsearch thành công.")
+            except Exception as e:
+                logger.error(f"Lỗi khi cập nhật linh kiện trong Elasticsearch: {e}")
 
     @staticmethod
     async def delete_product_component(product_code: str, current_user: User):
         """
-        Xóa một linh kiện khỏi Elasticsearch thông qua Chatbot API.
+        Xóa một linh kiện khỏi Elasticsearch trực tiếp.
         Sử dụng product_code làm ID linh kiện.
         """
         customer_id = str(current_user.id)
-        accessory_id = product_code
-        url = f"{CHATBOT_API_BASE_URL}/accessory-embed/{customer_id}/{accessory_id}"
 
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.delete(url)
-                response.raise_for_status()
-                logger.info(f"Xóa linh kiện {product_code} khỏi chatbot thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa linh kiện khỏi chatbot: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa linh kiện khỏi chatbot: {e}")
+        try:
+            await ElasticsearchService.delete_accessory(customer_id, product_code)
+            logger.info(f"Xóa linh kiện {product_code} khỏi Elasticsearch thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa linh kiện khỏi Elasticsearch: {e}")
 
     @staticmethod
     async def bulk_delete_product_components(product_codes: list[str], current_user: User):
-        """Xóa hàng loạt linh kiện sản phẩm khỏi ChatbotMobileStore (Elasticsearch)."""
+        """Xóa hàng loạt linh kiện sản phẩm khỏi Elasticsearch trực tiếp."""
         if not product_codes:
             return
         customer_id = str(current_user.id)
-        url = f"{CHATBOT_API_BASE_URL}/accessories/bulk/{customer_id}"
-        payload = {"ids": product_codes}
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.request("DELETE", url, json=payload)
-                response.raise_for_status()
-                logger.info(f"Xóa hàng loạt {len(product_codes)} linh kiện khỏi ChatbotMobileStore cho user {customer_id} thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa hàng loạt linh kiện khỏi ChatbotMobileStore: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa hàng loạt linh kiện khỏi ChatbotMobileStore: {e}")
+
+        try:
+            await ElasticsearchService.bulk_delete_accessories(customer_id, product_codes)
+            logger.info(f"Xóa hàng loạt {len(product_codes)} linh kiện khỏi Elasticsearch cho user {customer_id} thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa hàng loạt linh kiện khỏi Elasticsearch: {e}")
 
     @staticmethod
     async def delete_all_product_components(current_user: User):
-        """Xóa tất cả linh kiện của một user khỏi ChatbotMobileStore (Elasticsearch)."""
+        """Xóa tất cả linh kiện của một user khỏi Elasticsearch trực tiếp."""
         customer_id = str(current_user.id)
-        url = f"{CHATBOT_API_BASE_URL}/accessories/{customer_id}"
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.delete(url)
-                response.raise_for_status()
-                logger.info(f"Xóa tất cả linh kiện khỏi ChatbotMobileStore cho user {customer_id} thành công.")
-            except httpx.HTTPStatusError as e:
-                logger.error(f"Lỗi khi xóa tất cả linh kiện khỏi ChatbotMobileStore: {e.response.text}")
-            except Exception as e:
-                logger.error(f"Lỗi không xác định khi xóa tất cả linh kiện khỏi ChatbotMobileStore: {e}")
+
+        try:
+            await ElasticsearchService.delete_all_accessories(customer_id)
+            logger.info(f"Xóa tất cả linh kiện khỏi Elasticsearch cho user {customer_id} thành công.")
+        except Exception as e:
+            logger.error(f"Lỗi khi xóa tất cả linh kiện khỏi Elasticsearch: {e}")
 
     # Methods for ChatbotCustom (Linh Kiện Hoàng Mai) integration
     @staticmethod

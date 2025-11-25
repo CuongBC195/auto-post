@@ -13,9 +13,30 @@ services:
     networks:
       - dangbai_network
 
+  # Application service (example - adjust based on your actual setup)
+  # dangbaitudong-api:
+  #   build: .
+  #   container_name: dangbaitudong-api
+  #   volumes:
+  #     - dangbaitudong_logs:/app/logs
+  #   environment:
+  #     - LOG_DIR=/app/logs
+  #     - ELASTICSEARCH_HOST=elasticsearch
+  #     - ELASTICSEARCH_PORT=9200
+  #   networks:
+  #     - dangbai_network
+  #     - shared_datanet
+
 volumes:
   redis_data:
+  # Shared volume for logs - Filebeat will read from this
+  dangbaitudong_logs:
+    name: dangbaitudong_logs
 
 networks:
   dangbai_network:
     driver: bridge
+  # Connect to ChatbotMobileStore's network for Elasticsearch access
+  shared_datanet:
+    external: true
+    name: shared_datanet
