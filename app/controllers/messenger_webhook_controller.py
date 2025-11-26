@@ -1,4 +1,43 @@
 from __future__ import annotations
+
+import hmac
+import hashlib
+import json
+from typing import Optional
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import logging
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Form
+from fastapi.responses import PlainTextResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+import httpx
+
+from app.database.database import get_db
+from app.configs.settings import settings
+from app.models.social_account import SocialAccount
+from app.models.messenger_message import MessengerMessage
+from app.models.messenger_bot_config import MessengerBotConfig
+from app.models.messenger_conversation_state import MessengerConversationState
+from app.models.user import User
+from app.services.chatbot_service import ChatbotService
+from app.utils.crypto import token_encryption
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
+from app.repositories.user_bot_control_repository import UserBotControlRepository
+from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
+from app.middlewares.subscription_middleware import check_active_subscription
+from app.tasks.messenger_tasks import generate_and_send_messenger_reply, send_facebook_comment_reply
+from app.logging.decorators import with_log_context
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+FACEBOOK_API_BASE_URL = settings.FACEBOOK_API_BASE_URL
+VERIFY_TOKEN: Optional[str] = getattr(settings, "FACEBOOK_VERIFY_TOKEN", None)
+APP_SECRET: Optional[str] = getattr(settings, "FACEBOOK_APP_SECRET", None)
+
+
 def _now_vn_naive() -> datetime:
     return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
@@ -91,43 +130,6 @@ def _extract_psid_from_event(event) -> str | None:
         return event.get("sender", {}).get("id")
     except Exception:
         return None
-
-import hmac
-import hashlib
-import json
-from typing import Optional
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-
-import logging
-from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Form
-from fastapi.responses import PlainTextResponse
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-import httpx
-
-from app.database.database import get_db
-from app.configs.settings import settings
-from app.models.social_account import SocialAccount
-from app.models.messenger_message import MessengerMessage
-from app.models.messenger_bot_config import MessengerBotConfig
-from app.models.messenger_conversation_state import MessengerConversationState
-from app.models.user import User
-from app.services.chatbot_service import ChatbotService
-from app.utils.crypto import token_encryption
-from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
-from app.repositories.user_bot_control_repository import UserBotControlRepository
-from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
-from app.middlewares.subscription_middleware import check_active_subscription
-from app.tasks.messenger_tasks import generate_and_send_messenger_reply, send_facebook_comment_reply
-from app.logging.decorators import with_log_context
-
-logger = logging.getLogger(__name__)
-router = APIRouter()
-
-FACEBOOK_API_BASE_URL = settings.FACEBOOK_API_BASE_URL
-VERIFY_TOKEN: Optional[str] = getattr(settings, "FACEBOOK_VERIFY_TOKEN", None)
-APP_SECRET: Optional[str] = getattr(settings, "FACEBOOK_APP_SECRET", None)
 
 
 def _verify_signature(raw_body: bytes, signature_header: Optional[str]) -> bool:
@@ -618,30 +620,34 @@ async def _process_messaging_events(db: AsyncSession, page_id: str | None, entry
 
 
 @router.post("/webhook")
-@with_log_context(
-    event_action="messenger.webhook.receive",
-    event_category="messenger_webhook",
-    source_layer="controller",
-    source_controller="messenger_webhook_controller",
-)
 async def receive_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    raw = await request.body()
+    """Facebook Messenger Webhook receiver.
+    
+    This endpoint receives webhook events from Facebook Messenger.
+    Must return 200 quickly to acknowledge receipt.
+    """
+    try:
+        raw = await request.body()
+    except Exception as e:
+        logger.error(f"Failed to read request body: {e}")
+        return {"status": "EVENT_RECEIVED"}
+    
     sig = request.headers.get("x-hub-signature-256")
     if not _verify_signature(raw, sig):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
 
     try:
-        body = json.loads(raw.decode("utf-8"))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception as e:
+        logger.error(f"Failed to parse JSON body: {e}")
+        return {"status": "EVENT_RECEIVED"}
 
     if body.get("object") != "page":
-        # Not a page subscription
-        raise HTTPException(status_code=404, detail="Not a page subscription")
+        # Not a page subscription - still return 200 to avoid Facebook retries
+        return {"status": "EVENT_RECEIVED"}
 
     # Process entries
     entries = body.get("entry", [])
