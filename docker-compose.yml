@@ -25,6 +25,22 @@ services:
       - dangbai_network
     command: ["filebeat", "-e", "-strict.perms=false"]
 
+  # Flower - Celery monitoring dashboard
+  flower:
+    build: .
+    container_name: dangbai_flower
+    restart: unless-stopped
+    command: celery -A celery_worker.celery_app flower --port=5555 --broker_api=redis://redis:6379/0
+    ports:
+      - "5555:5555"
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    depends_on:
+      - redis
+    networks:
+      - dangbai_network
+
   # Application service (example - adjust based on your actual setup)
   # dangbaitudong-api:
   #   build: .

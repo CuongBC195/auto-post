@@ -7,7 +7,7 @@ from typing import Optional, Dict, Any
 import re
 import unicodedata
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from sqlalchemy.exc import IntegrityError
@@ -120,25 +120,38 @@ def verify_signature(body_bytes: bytes, signature: Optional[str], headers: Optio
 
 
 @router.post("/webhook")
-@with_log_context(
-    event_action="zalo_oa.webhook.receive",
-    event_category="zalo_oa_webhook",
-    source_layer="controller",
-    source_controller="zalo_oa_webhook_controller",
-)
 async def zalo_oa_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    x_zevent_signature: Optional[str] = Header(default=None, convert_underscores=True),
 ):
-    body_bytes = await request.body()
-    if not verify_signature(body_bytes, x_zevent_signature, headers=dict(request.headers)):
+    """Zalo OA Webhook receiver.
+    
+    This endpoint receives webhook events from Zalo OA.
+    Must return 200 quickly to acknowledge receipt.
+    """
+    try:
+        body_bytes = await request.body()
+    except Exception as e:
+        logger.error(f"Failed to read request body: {e}")
+        return {"error": 0, "message": "success"}
+    
+    # Get signature from headers (Zalo uses various header names)
+    headers_dict = dict(request.headers)
+    x_zevent_signature = (
+        headers_dict.get("x-zevent-signature")
+        or headers_dict.get("X-ZEvent-Signature") 
+        or headers_dict.get("mac")
+        or None
+    )
+    
+    if not verify_signature(body_bytes, x_zevent_signature, headers=headers_dict):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid signature")
 
     try:
         payload = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
-    except Exception:
-        payload = {}
+    except Exception as e:
+        logger.error(f"Failed to parse JSON body: {e}")
+        return {"error": 0, "message": "success"}
 
     # Dedup key best-effort
     dedupe_id = None

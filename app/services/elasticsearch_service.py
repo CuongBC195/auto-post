@@ -115,7 +115,12 @@ async def _embed_name_with_google(text: str, api_key: Optional[str] = None) -> L
 
 
 class ElasticsearchService:
-    """Direct Elasticsearch operations for products, services, and accessories."""
+    """Direct Elasticsearch operations for products, services, and accessories.
+    
+    All methods support `async_mode` parameter:
+    - async_mode=True (default): Queue operation via Celery for retry resilience
+    - async_mode=False: Execute directly (used by Celery worker or when immediate result needed)
+    """
 
     # ========================= PRODUCTS =========================
 
@@ -131,6 +136,7 @@ class ElasticsearchService:
         product_data: Dict[str, Any],
         with_embedding: bool = True,
         api_key: Optional[str] = None,
+        async_mode: bool = False,
     ) -> Dict[str, Any]:
         """Insert or update a product in Elasticsearch.
         
@@ -138,10 +144,23 @@ class ElasticsearchService:
             customer_id: The customer/user ID
             product_data: Product data dict with fields like ma_san_pham, model, etc.
             with_embedding: Whether to generate embedding for the model field
+            api_key: Gemini API key for embedding
+            async_mode: If True, queue via Celery; if False, execute directly
             
         Returns:
-            Elasticsearch response dict
+            Elasticsearch response dict or Celery task info
         """
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_upsert_product
+            task = es_upsert_product.delay(
+                customer_id=customer_id,
+                product_data=product_data,
+                with_embedding=with_embedding,
+                api_key=api_key,
+            )
+            return {"status": "queued", "task_id": task.id}
+        
+        # Direct execution
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         doc_id = product_data.get("ma_san_pham")
@@ -210,8 +229,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def delete_product(customer_id: str, product_code: str) -> Dict[str, Any]:
+    async def delete_product(customer_id: str, product_code: str, async_mode: bool = False) -> Dict[str, Any]:
         """Delete a product from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_delete_product
+            task = es_delete_product.delay(customer_id=customer_id, product_code=product_code)
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         sanitized_doc_id = sanitize_for_es(str(product_code))
@@ -245,8 +269,17 @@ class ElasticsearchService:
         products: List[Dict[str, Any]],
         with_embedding: bool = True,
         api_key: Optional[str] = None,
+        async_mode: bool = False,
     ) -> Dict[str, Any]:
         """Bulk insert/update products in Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_bulk_upsert_products
+            task = es_bulk_upsert_products.delay(
+                customer_id=customer_id, products=products,
+                with_embedding=with_embedding, api_key=api_key
+            )
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         
@@ -297,8 +330,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def bulk_delete_products(customer_id: str, product_codes: List[str]) -> Dict[str, Any]:
+    async def bulk_delete_products(customer_id: str, product_codes: List[str], async_mode: bool = False) -> Dict[str, Any]:
         """Bulk delete products from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_bulk_delete_products
+            task = es_bulk_delete_products.delay(customer_id=customer_id, product_codes=product_codes)
+            return {"status": "queued", "task_id": task.id}
+        
         if not product_codes:
             return {"deleted": 0}
         
@@ -337,8 +375,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def delete_all_products(customer_id: str) -> Dict[str, Any]:
+    async def delete_all_products(customer_id: str, async_mode: bool = False) -> Dict[str, Any]:
         """Delete all products for a customer from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_delete_all_products
+            task = es_delete_all_products.delay(customer_id=customer_id)
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         
@@ -372,8 +415,17 @@ class ElasticsearchService:
         accessory_data: Dict[str, Any],
         with_embedding: bool = True,
         api_key: Optional[str] = None,
+        async_mode: bool = False,
     ) -> Dict[str, Any]:
         """Insert or update an accessory in Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_upsert_accessory
+            task = es_upsert_accessory.delay(
+                customer_id=customer_id, accessory_data=accessory_data,
+                with_embedding=with_embedding, api_key=api_key
+            )
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         doc_id = accessory_data.get("accessory_code")
@@ -438,8 +490,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def delete_accessory(customer_id: str, accessory_code: str) -> Dict[str, Any]:
+    async def delete_accessory(customer_id: str, accessory_code: str, async_mode: bool = False) -> Dict[str, Any]:
         """Delete an accessory from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_delete_accessory
+            task = es_delete_accessory.delay(customer_id=customer_id, accessory_code=accessory_code)
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         sanitized_doc_id = sanitize_for_es(str(accessory_code))
@@ -473,8 +530,17 @@ class ElasticsearchService:
         accessories: List[Dict[str, Any]],
         with_embedding: bool = True,
         api_key: Optional[str] = None,
+        async_mode: bool = False,
     ) -> Dict[str, Any]:
         """Bulk insert/update accessories in Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_bulk_upsert_accessories
+            task = es_bulk_upsert_accessories.delay(
+                customer_id=customer_id, accessories=accessories,
+                with_embedding=with_embedding, api_key=api_key
+            )
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         
@@ -524,8 +590,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def bulk_delete_accessories(customer_id: str, accessory_codes: List[str]) -> Dict[str, Any]:
+    async def bulk_delete_accessories(customer_id: str, accessory_codes: List[str], async_mode: bool = False) -> Dict[str, Any]:
         """Bulk delete accessories from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_bulk_delete_accessories
+            task = es_bulk_delete_accessories.delay(customer_id=customer_id, accessory_codes=accessory_codes)
+            return {"status": "queued", "task_id": task.id}
+        
         if not accessory_codes:
             return {"deleted": 0}
         
@@ -564,8 +635,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def delete_all_accessories(customer_id: str) -> Dict[str, Any]:
+    async def delete_all_accessories(customer_id: str, async_mode: bool = False) -> Dict[str, Any]:
         """Delete all accessories for a customer from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_delete_all_accessories
+            task = es_delete_all_accessories.delay(customer_id=customer_id)
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         
@@ -599,8 +675,17 @@ class ElasticsearchService:
         service_data: Dict[str, Any],
         with_embedding: bool = True,
         api_key: Optional[str] = None,
+        async_mode: bool = False,
     ) -> Dict[str, Any]:
         """Insert or update a service in Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_upsert_service
+            task = es_upsert_service.delay(
+                customer_id=customer_id, service_data=service_data,
+                with_embedding=with_embedding, api_key=api_key
+            )
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         doc_id = service_data.get("ma_dich_vu")
@@ -665,8 +750,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def delete_service(customer_id: str, service_code: str) -> Dict[str, Any]:
+    async def delete_service(customer_id: str, service_code: str, async_mode: bool = False) -> Dict[str, Any]:
         """Delete a service from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_delete_service
+            task = es_delete_service.delay(customer_id=customer_id, service_code=service_code)
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         sanitized_doc_id = sanitize_for_es(str(service_code))
@@ -700,8 +790,17 @@ class ElasticsearchService:
         services: List[Dict[str, Any]],
         with_embedding: bool = True,
         api_key: Optional[str] = None,
+        async_mode: bool = False,
     ) -> Dict[str, Any]:
         """Bulk insert/update services in Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_bulk_upsert_services
+            task = es_bulk_upsert_services.delay(
+                customer_id=customer_id, services=services,
+                with_embedding=with_embedding, api_key=api_key
+            )
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         
@@ -751,8 +850,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def bulk_delete_services(customer_id: str, service_codes: List[str]) -> Dict[str, Any]:
+    async def bulk_delete_services(customer_id: str, service_codes: List[str], async_mode: bool = False) -> Dict[str, Any]:
         """Bulk delete services from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_bulk_delete_services
+            task = es_bulk_delete_services.delay(customer_id=customer_id, service_codes=service_codes)
+            return {"status": "queued", "task_id": task.id}
+        
         if not service_codes:
             return {"deleted": 0}
         
@@ -791,8 +895,13 @@ class ElasticsearchService:
         source_layer="service",
         source_controller="elasticsearch_service",
     )
-    async def delete_all_services(customer_id: str) -> Dict[str, Any]:
+    async def delete_all_services(customer_id: str, async_mode: bool = False) -> Dict[str, Any]:
         """Delete all services for a customer from Elasticsearch."""
+        if async_mode:
+            from app.tasks.elasticsearch_tasks import es_delete_all_services
+            task = es_delete_all_services.delay(customer_id=customer_id)
+            return {"status": "queued", "task_id": task.id}
+        
         es = await get_es_client()
         sanitized_customer_id = sanitize_for_es(customer_id)
         

@@ -10,7 +10,17 @@ celery_app = Celery(
     'dangbaitudong',
     broker=settings.CELERY_BROKER_URL,  # Sử dụng Redis làm message broker
     backend=settings.CELERY_RESULT_BACKEND,  # Sử dụng Redis làm result backend
-    include=['app.tasks.content_publisher_tasks', 'app.tasks.sync_tasks', 'app.tasks.soft_delete_tasks', 'app.tasks.messenger_tasks', 'app.tasks.chatbot_tasks', 'app.tasks.zalo_oa_tasks']  # Import các module chứa task
+    include=[
+        'app.tasks.content_publisher_tasks',
+        'app.tasks.sync_tasks',
+        'app.tasks.soft_delete_tasks',
+        'app.tasks.messenger_tasks',
+        'app.tasks.chatbot_tasks',
+        'app.tasks.zalo_oa_tasks',
+        'app.tasks.elasticsearch_tasks',
+        'app.tasks.document_tasks',
+        'app.tasks.faq_tasks',
+    ]  # Import các module chứa task
 )
 
 # Cấu hình tùy chọn cho Celery
@@ -27,6 +37,28 @@ celery_app.conf.update(
     # Cấu hình để tất cả các task đều được xử lý bởi cùng một worker
     task_default_queue='default',
     task_routes=None,  # Đảm bảo không có routing đặc biệt
+    
+    # === RELIABILITY CONFIG ===
+    # Task result expiration (7 ngày)
+    result_expires=604800,
+    # Chỉ ack sau khi task hoàn thành (tránh mất task nếu worker crash)
+    task_acks_late=True,
+    # Reject task nếu worker bị kill (task sẽ được retry)
+    task_reject_on_worker_lost=True,
+    # Prefetch multiplier (số task prefetch per worker)
+    worker_prefetch_multiplier=1,
+    # Rate limits cho các task ES (tránh overwhelm Elasticsearch)
+    task_annotations={
+        'es_upsert_product': {'rate_limit': '20/s'},
+        'es_upsert_service': {'rate_limit': '20/s'},
+        'es_upsert_accessory': {'rate_limit': '20/s'},
+        'es_bulk_upsert_products': {'rate_limit': '5/s', 'time_limit': 300},
+        'es_bulk_upsert_services': {'rate_limit': '5/s', 'time_limit': 300},
+        'es_bulk_upsert_accessories': {'rate_limit': '5/s', 'time_limit': 300},
+        'doc_upload_file': {'time_limit': 120},
+        'doc_trigger_reindex': {'time_limit': 600},
+        'faq_import': {'time_limit': 120},
+    },
 )
 
 # Tự động tìm và đăng ký các task từ các module được chỉ định
