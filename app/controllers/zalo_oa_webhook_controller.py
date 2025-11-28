@@ -26,6 +26,11 @@ from app.services.zalo_oa_service import ZaloOAService
 from app.tasks.zalo_oa_tasks import generate_and_send_zalo_oa_reply
 from app.logging.decorators import with_log_context
 
+try:
+    import redis as redis_lib
+except Exception:  # pragma: no cover
+    redis_lib = None
+
 router = APIRouter()
 
 logger = logging.getLogger(__name__)
@@ -439,10 +444,7 @@ def _get_pause_until(owner_user_id: str, oa_id: str, partner_id: str) -> datetim
     return None
 
 
-# ---------------- Bot-sent messages cache (in-memory TTL) ----------------
-_BOT_SENT_CACHE: dict[tuple[str, str, str, str], datetime] = {}
-_BOT_SENT_ID_CACHE: dict[tuple[str, str, str, str], datetime] = {}
-
+# ---------------- Bot-sent messages cache (Redis-based, shared with tasks) ----------------
 def _norm_text(t: str) -> str:
     """Normalize text for reliable comparison across send/echo.
     - Unicode normalize (NFC)
@@ -461,50 +463,59 @@ def _norm_text(t: str) -> str:
         except Exception:
             return ""
 
-def _bot_key(owner_user_id: str, oa_id: str, partner_id: str, text: str) -> tuple[str, str, str, str]:
-    return (str(owner_user_id), str(oa_id), str(partner_id), _norm_text(text or ""))
 
 def _bot_mark_sent(owner_user_id: str, oa_id: str, partner_id: str, text: str, ttl_minutes: int = 5) -> None:
-    norm = _norm_text(text)
-    if ttl_minutes <= 0 or not norm:
+    """Mark message as sent by bot in Redis so webhook can recognize echo."""
+    if not redis_lib or not text:
         return
-    _BOT_SENT_CACHE[_bot_key(owner_user_id, oa_id, partner_id, norm)] = _now_vn_naive() + timedelta(minutes=ttl_minutes)
+    norm = _norm_text(text)
+    if not norm:
+        return
+    try:
+        r = redis_lib.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_sent:{owner_user_id}:{oa_id}:{partner_id}:{hash(norm)}"
+        r.set(key, norm[:200], ex=ttl_minutes * 60)
+    except Exception:
+        pass
+
 
 def _bot_is_recently_sent(owner_user_id: str, oa_id: str, partner_id: str, text: str) -> bool:
+    """Check if message was recently sent by bot (from Redis)."""
+    if not redis_lib:
+        return False
     norm = _norm_text(text)
     if not norm:
         return False
-    key = _bot_key(owner_user_id, oa_id, partner_id, norm)
-    until = _BOT_SENT_CACHE.get(key)
-    if not until:
+    try:
+        r = redis_lib.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_sent:{owner_user_id}:{oa_id}:{partner_id}:{hash(norm)}"
+        return r.exists(key) > 0
+    except Exception:
         return False
-    now = _now_vn_naive()
-    if until > now:
-        return True
-    # expired -> clear
-    _BOT_SENT_CACHE.pop(key, None)
-    return False
 
-def _bot_id_key(owner_user_id: str, oa_id: str, partner_id: str, msg_id: str) -> tuple[str, str, str, str]:
-    return (str(owner_user_id), str(oa_id), str(partner_id), str(msg_id or ""))
 
 def _bot_mark_sent_id(owner_user_id: str, oa_id: str, partner_id: str, msg_id: str, ttl_minutes: int = 5) -> None:
-    if ttl_minutes <= 0 or not msg_id:
+    """Mark message ID as sent by bot in Redis."""
+    if not redis_lib or not msg_id:
         return
-    _BOT_SENT_ID_CACHE[_bot_id_key(owner_user_id, oa_id, partner_id, msg_id)] = _now_vn_naive() + timedelta(minutes=ttl_minutes)
+    try:
+        r = redis_lib.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_sent_id:{owner_user_id}:{oa_id}:{partner_id}:{msg_id}"
+        r.set(key, "1", ex=ttl_minutes * 60)
+    except Exception:
+        pass
+
 
 def _bot_is_recently_sent_id(owner_user_id: str, oa_id: str, partner_id: str, msg_id: str) -> bool:
-    if not msg_id:
+    """Check if message ID was recently sent by bot (from Redis)."""
+    if not redis_lib or not msg_id:
         return False
-    key = _bot_id_key(owner_user_id, oa_id, partner_id, msg_id)
-    until = _BOT_SENT_ID_CACHE.get(key)
-    if not until:
+    try:
+        r = redis_lib.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_sent_id:{owner_user_id}:{oa_id}:{partner_id}:{msg_id}"
+        return r.exists(key) > 0
+    except Exception:
         return False
-    now = _now_vn_naive()
-    if until > now:
-        return True
-    _BOT_SENT_ID_CACHE.pop(key, None)
-    return False
 
 
 async def _get_owner_by_oa_id(db: AsyncSession, oa_id: str) -> OaAccount | None:

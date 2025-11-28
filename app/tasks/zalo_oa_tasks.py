@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import json
+import re
+import unicodedata
 from typing import Optional
 
 import httpx
@@ -20,6 +22,49 @@ except Exception:  # pragma: no cover
     redis = None
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------- Bot-sent marking (Redis-based, shared with webhook) ----------------
+def _norm_text(t: str) -> str:
+    """Normalize text for reliable comparison across send/echo."""
+    try:
+        s = unicodedata.normalize("NFC", str(t))
+        s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cf", "Cc", "Cs"))
+        s = s.replace("\r\n", "\n").replace("\r", "\n")
+        s = re.sub(r"\s+", " ", s).strip()
+        return s
+    except Exception:
+        try:
+            return str(t).strip()
+        except Exception:
+            return ""
+
+
+def _bot_mark_sent_redis(owner_user_id: str, oa_id: str, partner_id: str, text: str, ttl_seconds: int = 300) -> None:
+    """Mark message as sent by bot in Redis so webhook can recognize echo."""
+    if not redis or not text:
+        return
+    norm = _norm_text(text)
+    if not norm:
+        return
+    try:
+        r = redis.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_sent:{owner_user_id}:{oa_id}:{partner_id}:{hash(norm)}"
+        r.set(key, norm[:200], ex=ttl_seconds)
+    except Exception:
+        pass
+
+
+def _bot_mark_sent_id_redis(owner_user_id: str, oa_id: str, partner_id: str, msg_id: str, ttl_seconds: int = 300) -> None:
+    """Mark message ID as sent by bot in Redis."""
+    if not redis or not msg_id:
+        return
+    try:
+        r = redis.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_sent_id:{owner_user_id}:{oa_id}:{partner_id}:{msg_id}"
+        r.set(key, "1", ex=ttl_seconds)
+    except Exception:
+        pass
 
 
 def _get_loop() -> asyncio.AbstractEventLoop:
@@ -151,11 +196,13 @@ async def _async_generate_and_send(
         try:
             res_acc = await db.execute(select(OaAccount).where(OaAccount.oa_id == str(oa_id)))
             account: OaAccount | None = res_acc.scalars().first()
+            logger.info("[ZaloOA] Fetching history: oa_id=%s partner_id=%s account_found=%s", oa_id, partner_id, account is not None)
             if account:
                 res_tok = await db.execute(
                     select(OaToken).where(OaToken.oa_account_id == account.id).order_by(desc(OaToken.created_at))
                 )
                 token: OaToken | None = res_tok.scalars().first()
+                logger.info("[ZaloOA] Token found=%s has_access_token=%s", token is not None, bool(token and token.access_token))
                 if token and token.access_token:
                     try:
                         conv = await ZaloOAService.get_conversation(
@@ -164,21 +211,27 @@ async def _async_generate_and_send(
                             offset=0,
                             count=10,
                         )
+                        logger.info("[ZaloOA] get_conversation response type=%s keys=%s", type(conv).__name__, list(conv.keys()) if isinstance(conv, dict) else None)
                         msgs_raw = []
                         if isinstance(conv, dict):
                             data_root = conv.get("data")
-                            # New /conversation shape: {"data": [ ... ], "error": 0, "message": "Success"}
-                            if isinstance(data_root, dict) and isinstance(data_root.get("data"), list):
+                            logger.info("[ZaloOA] data_root type=%s", type(data_root).__name__ if data_root else None)
+                            # Zalo OA /conversation direct response: {"data": [...], "error": 0, "message": "Success"}
+                            # data_root is the message array directly
+                            if isinstance(data_root, list):
+                                msgs_raw = data_root
+                                logger.info("[ZaloOA] Found msgs in data (list), count=%d", len(msgs_raw))
+                            # Internal API wrapper shape: {"data": {"data": [...], ...}}
+                            elif isinstance(data_root, dict) and isinstance(data_root.get("data"), list):
                                 msgs_raw = data_root.get("data") or []
-                            # Fallbacks for older/other shapes
-                            if not msgs_raw:
-                                if isinstance(data_root, list):
-                                    msgs_raw = data_root
-                                elif isinstance(data_root, dict):
-                                    for k in ("messages", "message_list", "items"):
-                                        if isinstance(data_root.get(k), list):
-                                            msgs_raw = data_root.get(k)
-                                            break
+                                logger.info("[ZaloOA] Found msgs in data.data, count=%d", len(msgs_raw))
+                            # Fallbacks for other shapes
+                            elif isinstance(data_root, dict):
+                                for k in ("messages", "message_list", "items"):
+                                    if isinstance(data_root.get(k), list):
+                                        msgs_raw = data_root.get(k)
+                                        logger.info("[ZaloOA] Found msgs in data.%s, count=%d", k, len(msgs_raw))
+                                        break
                         extracted: list[tuple[int | None, str, str]] = []
                         for it in (msgs_raw or []):
                             try:
@@ -223,9 +276,12 @@ async def _async_generate_and_send(
                         if extracted:
                             extracted.sort(key=lambda x: (x[0] is None, x[0]))
                             history = [{"role": r, "message": m} for (_, r, m) in extracted]
-                    except Exception:
+                        logger.info("[ZaloOA] Extracted history count=%d", len(history) if history else 0)
+                    except Exception as e:
+                        logger.exception("[ZaloOA] Error fetching conversation: %s", e)
                         history = None
-        except Exception:
+        except Exception as e:
+            logger.exception("[ZaloOA] Error in history block: %s", e)
             history = None
         # Call internal endpoints with X-API-Key so that platform gating and LLM key handling are centralized
         if use_mobile:
@@ -302,7 +358,22 @@ async def _async_generate_and_send(
             return {"status": "error", "reason": "token_missing"}
 
         try:
-            await ZaloOAService.send_text_message(token.access_token, str(partner_id), reply)
+            # Pre-mark to handle fast webhook echo
+            _bot_mark_sent_redis(owner_user_id, oa_id, partner_id, reply, ttl_seconds=300)
+            result = await ZaloOAService.send_text_message(token.access_token, str(partner_id), reply)
+            # Mark again after send
+            _bot_mark_sent_redis(owner_user_id, oa_id, partner_id, reply, ttl_seconds=300)
+            # Try to record message id from API response
+            try:
+                msg_id = None
+                if isinstance(result, dict):
+                    msg_id = result.get("message_id") or result.get("msg_id")
+                    if not msg_id and isinstance(result.get("data"), dict):
+                        msg_id = result.get("data", {}).get("message_id") or result.get("data", {}).get("msg_id")
+                if msg_id:
+                    _bot_mark_sent_id_redis(owner_user_id, oa_id, partner_id, str(msg_id), ttl_seconds=300)
+            except Exception:
+                pass
         except Exception:
             return {"status": "error", "reason": "send_failed"}
 
