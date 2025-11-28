@@ -23,6 +23,10 @@ from app.configs.settings import settings
 from app.services.chatbot_service import get_product_data, ChatbotService
 from app.services.elasticsearch_service import ElasticsearchService
 from app.services.excel_service import ExcelService
+from app.tasks.elasticsearch_tasks import (
+    es_bulk_upsert_products,
+    es_bulk_upsert_services,
+)
 import html
 
 
@@ -265,6 +269,35 @@ class UserSyncFromUrlService:
                 # Do not fail the whole sync if Excel or chatbot sync fails; surface as an error entry
                 errors.append("Lỗi khi tạo file Excel hoặc đồng bộ hàng loạt với Chatbot")
 
+            # Sync to Elasticsearch via Celery task after database sync
+            try:
+                es_products = []
+                for entity in processed_entities:
+                    es_products.append({
+                        "ma_san_pham": entity.product_code,
+                        "model": entity.device_name,
+                        "gia_ban": entity.price,
+                        "gia_si": entity.wholesale_price,
+                        "warranty": entity.warranty,
+                        "device_condition": entity.device_condition,
+                        "device_type": entity.device_type,
+                        "battery_condition": entity.battery_condition,
+                        "inventory": entity.inventory,
+                        "notes": entity.notes,
+                    })
+                if es_products:
+                    # Trigger Celery task for ES bulk upsert
+                    es_bulk_upsert_products.delay(
+                        customer_id=str(user.id),
+                        products=es_products,
+                        with_embedding=True,
+                        api_key=user.gemini_api_key,
+                    )
+                    logger.info(f"Triggered ES bulk upsert for {len(es_products)} devices of user {user.id}")
+            except Exception as e:
+                logger.warning(f"Failed to trigger ES sync for devices: {e}")
+                errors.append(f"Lỗi khi đồng bộ Elasticsearch: {str(e)}")
+
         return {
             "created": created,
             "updated": updated,
@@ -341,6 +374,39 @@ class UserSyncFromUrlService:
             except Exception as e:
                 errors.append(f"Dòng {idx}: {str(e)}")
 
+        # Sync to Elasticsearch via Celery task after database sync
+        if created > 0 or updated > 0:
+            try:
+                # Re-fetch all components for this user to bulk sync to ES
+                all_components, _ = await ProductComponentRepository.get_all(db, skip=0, limit=100000, user_id=user.id)
+                if all_components:
+                    es_products = []
+                    for comp in all_components:
+                        es_products.append({
+                            "ma_san_pham": comp.product_code,
+                            "model": comp.product_name,
+                            "gia_ban": comp.amount,
+                            "gia_si": comp.wholesale_price,
+                            "trademark": comp.trademark,
+                            "guarantee": comp.guarantee,
+                            "stock": comp.stock,
+                            "description": comp.description,
+                            "product_photo": comp.product_photo,
+                            "product_link": comp.product_link,
+                            "category": comp.category,
+                        })
+                    # Trigger Celery task for ES bulk upsert
+                    es_bulk_upsert_products.delay(
+                        customer_id=str(user.id),
+                        products=es_products,
+                        with_embedding=True,
+                        api_key=user.gemini_api_key,
+                    )
+                    logger.info(f"Triggered ES bulk upsert for {len(es_products)} components of user {user.id}")
+            except Exception as e:
+                logger.warning(f"Failed to trigger ES sync for components: {e}")
+                errors.append(f"Lỗi khi đồng bộ Elasticsearch: {str(e)}")
+
         return {
             "created": created,
             "updated": updated,
@@ -384,6 +450,32 @@ class UserSyncFromUrlService:
                 created += 1
             except Exception as e:
                 errors.append(f"Dòng {idx}: {str(e)}")
+
+        # Sync to Elasticsearch via Celery task after database sync
+        if created > 0 or updated > 0:
+            try:
+                # Re-fetch all services for this user to bulk sync to ES
+                all_services = await ServiceRepository.get_all(db, skip=0, limit=100000, user_id=user.id)
+                if all_services:
+                    es_services = []
+                    for svc in all_services:
+                        es_services.append({
+                            "ma_dich_vu": str(svc.id),
+                            "ten_dich_vu": svc.name,
+                            "conditions": svc.conditions,
+                            "applied_conditions": svc.applied_conditions,
+                        })
+                    # Trigger Celery task for ES bulk upsert
+                    es_bulk_upsert_services.delay(
+                        customer_id=str(user.id),
+                        services=es_services,
+                        with_embedding=True,
+                        api_key=user.gemini_api_key,
+                    )
+                    logger.info(f"Triggered ES bulk upsert for {len(es_services)} services of user {user.id}")
+            except Exception as e:
+                logger.warning(f"Failed to trigger ES sync for services: {e}")
+                errors.append(f"Lỗi khi đồng bộ Elasticsearch: {str(e)}")
 
         return {
             "created": created,
