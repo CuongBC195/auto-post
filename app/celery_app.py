@@ -74,6 +74,22 @@ ALLOWED_TASK_NAMES = {
     'scheduled_sync_from_api_and_export',
     'sync_user_urls_daily',
     'purge_soft_deleted_records',
+    # ES tasks
+    'es_bulk_upsert_products',
+    'es_bulk_upsert_services',
+    'es_bulk_upsert_accessories',
+    'es_upsert_product',
+    'es_upsert_service',
+    'es_upsert_accessory',
+    'es_delete_product',
+    'es_delete_service',
+    'es_delete_accessory',
+    'es_bulk_delete_products',
+    'es_bulk_delete_services',
+    'es_bulk_delete_accessories',
+    'es_delete_all_products',
+    'es_delete_all_services',
+    'es_delete_all_accessories',
 }
 
 class SelectedTasksFilter(logging.Filter):
