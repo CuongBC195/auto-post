@@ -62,12 +62,6 @@ async def _ensure_access_token_valid(db: AsyncSession, account_id):
 
 
 @router.get("/auth/login")
-@with_log_context(
-    event_action="zalo_oa.auth.login",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def zalo_oa_login(
     request: Request,
     return_url: bool = Query(False, description="Nếu true, trả về JSON auth_url thay vì redirect"),
@@ -103,12 +97,6 @@ async def zalo_oa_login(
 
 
 @router.get("/auth/callback")
-@with_log_context(
-    event_action="zalo_oa.auth.callback",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def zalo_oa_callback(
     request: Request,
     code: Optional[str] = Query(None),
@@ -211,12 +199,6 @@ async def zalo_oa_callback(
 
 
 @router.get("/accounts")
-@with_log_context(
-    event_action="zalo_oa.accounts.list",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def list_oa_accounts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -240,12 +222,6 @@ async def list_oa_accounts(
 
 
 @router.delete("/accounts/{account_id}")
-@with_log_context(
-    event_action="zalo_oa.accounts.delete",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def delete_oa_account(
     account_id: str,
     db: AsyncSession = Depends(get_db),
@@ -271,12 +247,6 @@ async def delete_oa_account(
 
 
 @router.post("/token/refresh")
-@with_log_context(
-    event_action="zalo_oa.token.refresh",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def refresh_oa_token(
     account_id: str,
     db: AsyncSession = Depends(get_db),
@@ -323,12 +293,6 @@ async def refresh_oa_token(
 
 
 @router.get("/me")
-@with_log_context(
-    event_action="zalo_oa.me.get",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def get_oa_me(
     account_id: str,
     db: AsyncSession = Depends(get_db),
@@ -346,12 +310,6 @@ async def get_oa_me(
 
 
 @router.get("/openapi/listrecentchat")
-@with_log_context(
-    event_action="zalo_oa.openapi.listrecentchat",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def oa_list_recent_chat(
     account_id: str,
     offset: int = Query(0, ge=0),
@@ -379,12 +337,6 @@ async def oa_list_recent_chat(
 
 
 @router.get("/openapi/conversation")
-@with_log_context(
-    event_action="zalo_oa.openapi.conversation",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def oa_get_conversation(
     account_id: str,
     user_id: str,
@@ -413,12 +365,6 @@ async def oa_get_conversation(
 
 
 @router.get("/conversations")
-@with_log_context(
-    event_action="zalo_oa.conversations.list",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def list_conversations(
     account_id: str,
     limit: int = Query(50, ge=1, le=200),
@@ -466,12 +412,6 @@ async def list_conversations(
 
 
 @router.get("/messages")
-@with_log_context(
-    event_action="zalo_oa.messages.list",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def list_messages(
     account_id: str,
     conversation_id: str,
@@ -517,12 +457,6 @@ async def list_messages(
 
 
 @router.post("/messages/send")
-@with_log_context(
-    event_action="zalo_oa.messages.send",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def send_message(
     payload: dict,
     db: AsyncSession = Depends(get_db),
@@ -576,12 +510,6 @@ async def send_message(
 
 
 @router.post("/messages/upload-image")
-@with_log_context(
-    event_action="zalo_oa.messages.upload_image",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def upload_image(
     account_id: str = Form(...),
     file: UploadFile = File(...),
@@ -635,12 +563,6 @@ async def upload_image(
 
 
 @router.post("/messages/send-image")
-@with_log_context(
-    event_action="zalo_oa.messages.send_image",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def send_image_message(
     payload: dict,
     db: AsyncSession = Depends(get_db),
@@ -676,12 +598,6 @@ async def send_image_message(
     return ResponseModel.success(data=result, message="Đã gửi ảnh")
 
 @router.patch("/conversations/{conv_id}")
-@with_log_context(
-    event_action="zalo_oa.conversations.update_flags",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def update_conversation_flags(
     conv_id: str,
     payload: dict,
@@ -716,12 +632,6 @@ async def update_conversation_flags(
 
 # ---------------- Blocked users (per OA account) ----------------
 @router.get("/blocked-users")
-@with_log_context(
-    event_action="zalo_oa.blocked_users.list",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def list_blocked_users(
     account_id: str,
     limit: int = Query(50, ge=1, le=200),
@@ -769,12 +679,6 @@ async def list_blocked_users(
 
 
 @router.post("/blocked-users")
-@with_log_context(
-    event_action="zalo_oa.blocked_users.create",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def create_blocked_user(
     payload: dict,
     db: AsyncSession = Depends(get_db),
@@ -813,12 +717,6 @@ async def create_blocked_user(
 
 
 @router.delete("/blocked-users/{blocked_id}")
-@with_log_context(
-    event_action="zalo_oa.blocked_users.delete",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def delete_blocked_user(
     blocked_id: str,
     db: AsyncSession = Depends(get_db),
@@ -846,12 +744,6 @@ async def delete_blocked_user(
 
 
 @router.patch("/blocked-users/{blocked_id}")
-@with_log_context(
-    event_action="zalo_oa.blocked_users.update",
-    event_category="zalo_oa",
-    source_layer="controller",
-    source_controller="zalo_oa_controller",
-)
 async def update_blocked_user(
     blocked_id: str,
     payload: dict,
