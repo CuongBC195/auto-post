@@ -3,9 +3,17 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 import os
+import re
+import unicodedata
 import httpx
 
 from app.database.database import get_db
+from app.configs.settings import settings
+
+try:
+    import redis as redis_lib
+except Exception:
+    redis_lib = None
 from app.middlewares.api_key_middleware import get_user_for_chatbot
 from app.middlewares.auth_middleware import get_current_active_superuser
 from app.models.user import User
@@ -19,6 +27,34 @@ from app.logging.decorators import with_log_context
 logger = logging.getLogger(__name__)
 CHATBOT_API_BASE_URL = os.getenv("CHATBOT_API_BASE_URL", "http://localhost:8001")
 router = APIRouter(tags=["Chatbot"])
+
+
+# ---------------- Zalo OA Bot-sent marking ----------------
+def _norm_text_for_zalo(t: str) -> str:
+    """Normalize text for reliable comparison."""
+    try:
+        s = unicodedata.normalize("NFC", str(t))
+        s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cf", "Cc", "Cs"))
+        s = s.replace("\r\n", "\n").replace("\r", "\n")
+        s = re.sub(r"\s+", " ", s).strip()
+        return s
+    except Exception:
+        return str(t).strip() if t else ""
+
+
+def _mark_zalo_oa_bot_sent(owner_user_id: str, partner_id: str, text: str, ttl_seconds: int = 60) -> None:
+    """Mark that bot just replied to this partner (timestamp-based, TTL 60s)."""
+    if not redis_lib:
+        return
+    try:
+        r = redis_lib.from_url(settings.CELERY_BROKER_URL)
+        # Simple key: mark that bot replied to this partner recently
+        key = f"zalo:oa:bot_replied:{owner_user_id}:{partner_id}"
+        import time
+        r.set(key, str(int(time.time())), ex=ttl_seconds)
+        logger.info("[ZaloOABotSent] Marked bot replied key=%s ttl=%s", key, ttl_seconds)
+    except Exception as e:
+        logger.warning("[ZaloOABotSent] Redis error: %s", e)
 
 @router.post("/chat")
 @with_log_context(
@@ -133,6 +169,17 @@ async def chat_endpoint(
                 image_base64=getattr(request, 'image_base64', None),
                 history=getattr(request, 'history', None),
             )
+            
+            # Mark bot-sent for Zalo OA to prevent pause on webhook echo
+            if platform == "zalo_oa" and response:
+                try:
+                    reply_text = response.get("response") or response.get("reply") or response.get("message")
+                    if reply_text and isinstance(reply_text, str):
+                        _mark_zalo_oa_bot_sent(customer_id, thread_id, reply_text)
+                        logger.info("[ChatbotController] Marked Zalo OA bot-sent for thread=%s", thread_id)
+                except Exception as e:
+                    logger.warning("[ChatbotController] Failed to mark bot-sent: %s", e)
+            
             return ResponseModel.success(data=response, message="Chatbot response")
     except HTTPException:
         # Re-raise HTTP exceptions without modification

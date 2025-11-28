@@ -283,6 +283,16 @@ async def zalo_oa_webhook(
                     owner_user_id, oa_id, partner_id,
                 )
                 return {"ok": True, "from_bot": True, "match": "text"}
+            
+            # Check if bot replied to this partner recently (timestamp-based)
+            hit_replied = _bot_replied_recently(owner_user_id, partner_id)
+            if hit_replied:
+                logger.info(
+                    "ZaloOA webhook: outbound from bot (replied-recently) -> no pause; owner_user_id=%s oa_id=%s partner_id=%s",
+                    owner_user_id, oa_id, partner_id,
+                )
+                return {"ok": True, "from_bot": True, "match": "replied_recently"}
+            
             # Extra debug to understand mismatches
             try:
                 logger.info(
@@ -551,6 +561,21 @@ def _bot_is_recently_sent_id(owner_user_id: str, oa_id: str, partner_id: str, ms
         return exists
     except Exception as e:
         logger.exception("[BotSentCheck] Redis ID error: %s", e)
+        return False
+
+
+def _bot_replied_recently(owner_user_id: str, partner_id: str) -> bool:
+    """Check if bot replied to this partner recently (within TTL window)."""
+    if not redis_lib:
+        return False
+    try:
+        r = redis_lib.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_replied:{owner_user_id}:{partner_id}"
+        exists = r.exists(key) > 0
+        logger.info("[BotSentCheck] bot_replied key=%s exists=%s", key, exists)
+        return exists
+    except Exception as e:
+        logger.warning("[BotSentCheck] bot_replied check error: %s", e)
         return False
 
 

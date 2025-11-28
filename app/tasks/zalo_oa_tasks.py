@@ -72,6 +72,20 @@ def _bot_mark_sent_id_redis(owner_user_id: str, oa_id: str, partner_id: str, msg
         logger.exception("[BotMarkSent] Redis ID error: %s", e)
 
 
+def _bot_mark_replied_redis(owner_user_id: str, partner_id: str, ttl_seconds: int = 60) -> None:
+    """Mark that bot just replied to this partner (timestamp-based)."""
+    if not redis:
+        return
+    try:
+        r = redis.from_url(settings.CELERY_BROKER_URL)
+        key = f"zalo:oa:bot_replied:{owner_user_id}:{partner_id}"
+        import time
+        r.set(key, str(int(time.time())), ex=ttl_seconds)
+        logger.info("[BotMarkSent] bot_replied marked key=%s ttl=%s", key, ttl_seconds)
+    except Exception as e:
+        logger.warning("[BotMarkSent] bot_replied error: %s", e)
+
+
 def _get_loop() -> asyncio.AbstractEventLoop:
     try:
         return asyncio.get_event_loop()
@@ -365,9 +379,11 @@ async def _async_generate_and_send(
         try:
             # Pre-mark to handle fast webhook echo
             _bot_mark_sent_redis(owner_user_id, oa_id, partner_id, reply, ttl_seconds=300)
+            _bot_mark_replied_redis(owner_user_id, partner_id, ttl_seconds=60)
             result = await ZaloOAService.send_text_message(token.access_token, str(partner_id), reply)
             # Mark again after send
             _bot_mark_sent_redis(owner_user_id, oa_id, partner_id, reply, ttl_seconds=300)
+            _bot_mark_replied_redis(owner_user_id, partner_id, ttl_seconds=60)
             # Try to record message id from API response
             try:
                 msg_id = None
