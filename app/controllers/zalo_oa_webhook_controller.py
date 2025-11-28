@@ -200,6 +200,12 @@ async def zalo_oa_webhook(
         msg_obj = (payload.get("message") or {}) if isinstance(payload, dict) else {}
         text = _extract_message_text(payload)
         msg_id = _extract_message_id(payload)
+        
+        # Debug: log every webhook event
+        logger.info(
+            "ZaloOA webhook: EVENT received; evt_name=%s sender_id=%s recipient_id=%s msg_id=%s text=%s",
+            evt_name, sender_id, recipient_id, msg_id, repr(text[:50]) if text else None,
+        )
 
         # Resolve OA account and partner_id based on event
         oa_id: Optional[str] = None
