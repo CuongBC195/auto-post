@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import json
 from typing import Optional
 
 import httpx
@@ -39,6 +40,85 @@ async def _async_generate_and_send(
     image_url: Optional[str] = None,
     base_url: str = "",
 ) -> dict:
+    r = None
+    conv_key = None
+    lock_key = None
+    is_leader = True
+    if redis:
+        try:
+            r = redis.from_url(settings.CELERY_BROKER_URL)
+        except Exception:
+            r = None
+    if r:
+        is_leader = False
+        try:
+            conv_key = f"zalo:oa:agg:{owner_user_id}:{oa_id}:{partner_id}"
+            lock_key = f"{conv_key}:lock"
+            item = {
+                "text": str(text) if isinstance(text, str) else (str(text) if text is not None else ""),
+                "is_image": bool(is_image),
+                "image_url": str(image_url) if image_url else None,
+            }
+            r.rpush(conv_key, json.dumps(item))
+            r.expire(conv_key, 120)
+            got_lock = r.set(lock_key, "1", nx=True, ex=120)
+            is_leader = bool(got_lock)
+        except Exception:
+            is_leader = True
+    if not is_leader:
+        return {"status": "queued"}
+
+    await asyncio.sleep(30)
+
+    aggregated_items: list[dict] = []
+    if r and conv_key:
+        try:
+            raw_items = r.lrange(conv_key, 0, -1)
+            r.delete(conv_key)
+        except Exception:
+            raw_items = None
+        if raw_items:
+            for v in raw_items:
+                try:
+                    if isinstance(v, bytes):
+                        v = v.decode("utf-8")
+                    obj = json.loads(v)
+                    if isinstance(obj, dict):
+                        aggregated_items.append(obj)
+                except Exception:
+                    continue
+    if not aggregated_items:
+        aggregated_items.append(
+            {
+                "text": str(text) if isinstance(text, str) else (str(text) if text is not None else ""),
+                "is_image": bool(is_image),
+                "image_url": str(image_url) if image_url else None,
+            }
+        )
+
+    parts: list[str] = []
+    for it in aggregated_items:
+        t = it.get("text")
+        if isinstance(t, str) and t.strip():
+            parts.append(t.strip())
+    if parts:
+        text = "\n".join(parts)
+
+    final_image = None
+    for it in reversed(aggregated_items):
+        u = it.get("image_url")
+        if isinstance(u, str) and u.strip():
+            final_image = u.strip()
+            break
+    if final_image:
+        image_url = final_image
+
+    if r and lock_key:
+        try:
+            r.delete(lock_key)
+        except Exception:
+            pass
+
     async with async_session() as db:
         # Get X-API-Key
         try:
@@ -78,60 +158,55 @@ async def _async_generate_and_send(
                 token: OaToken | None = res_tok.scalars().first()
                 if token and token.access_token:
                     try:
-                        conv = await ZaloOAService.get_conversation(token.access_token, user_id=str(partner_id), offset=0, count=10)
+                        conv = await ZaloOAService.get_conversation(
+                            token.access_token,
+                            user_id=str(partner_id),
+                            offset=0,
+                            count=10,
+                        )
                         msgs_raw = []
                         if isinstance(conv, dict):
-                            data_obj = conv.get("data") if isinstance(conv.get("data"), dict) else conv
-                            if isinstance(data_obj, dict):
-                                for k in ("messages", "message_list", "items"):
-                                    if isinstance(data_obj.get(k), list):
-                                        msgs_raw = data_obj.get(k)
-                                        break
+                            data_root = conv.get("data")
+                            # New /conversation shape: {"data": [ ... ], "error": 0, "message": "Success"}
+                            if isinstance(data_root, dict) and isinstance(data_root.get("data"), list):
+                                msgs_raw = data_root.get("data") or []
+                            # Fallbacks for older/other shapes
+                            if not msgs_raw:
+                                if isinstance(data_root, list):
+                                    msgs_raw = data_root
+                                elif isinstance(data_root, dict):
+                                    for k in ("messages", "message_list", "items"):
+                                        if isinstance(data_root.get(k), list):
+                                            msgs_raw = data_root.get(k)
+                                            break
                         extracted: list[tuple[int | None, str, str]] = []
                         for it in (msgs_raw or []):
                             try:
                                 if not isinstance(it, dict):
                                     continue
-                                msg_obj = it.get("message") if isinstance(it.get("message"), dict) else None
+                                # Text content: Zalo OA /conversation trả về field "message" cho tin nhắn text
                                 cand = [
+                                    it.get("message"),
                                     it.get("text"),
                                     it.get("msg_text"),
                                     it.get("content"),
-                                    (msg_obj.get("text") if msg_obj else None),
-                                    (msg_obj.get("msg_text") if msg_obj else None),
-                                    (msg_obj.get("message") if msg_obj else None),
-                                    (msg_obj.get("content") if msg_obj else None),
                                 ]
                                 msg_txt = next((c for c in cand if isinstance(c, str) and c.strip()), None)
                                 if not msg_txt:
                                     continue
-                                senders = [
-                                    it.get("from_id"),
-                                    it.get("sender_id"),
-                                    (it.get("sender", {}) or {}).get("id") if isinstance(it.get("sender"), dict) else None,
-                                    it.get("from"),
-                                    it.get("from_user_id"),
-                                ]
-                                sender_val = next((s for s in senders if isinstance(s, (str, int))), None)
+                                # Map role giống listenerManager.js: user (khách) -> "user", OA (bot/staff) -> "assistant"
+                                sender_id = it.get("from_id")
+                                src_val = it.get("src")
                                 role = "assistant"
-                                if sender_val is not None and str(sender_val) == str(partner_id):
+                                if sender_id is not None and str(sender_id) == str(partner_id):
                                     role = "user"
-                                else:
-                                    recipients = [
-                                        it.get("to_id"),
-                                        it.get("recipient_id"),
-                                        (it.get("recipient", {}) or {}).get("id") if isinstance(it.get("recipient"), dict) else None,
-                                        it.get("to"),
-                                    ]
-                                    rcv = next((r for r in recipients if isinstance(r, (str, int))), None)
-                                    if rcv is not None and str(rcv) == str(partner_id):
-                                        role = "assistant"
-                                    else:
-                                        role = "user"
+                                elif src_val == 1:
+                                    role = "user"
+                                elif src_val == 0:
+                                    role = "assistant"
                                 ts_candidates = [
                                     it.get("time"),
                                     it.get("timestamp"),
-                                    (msg_obj.get("timestamp") if msg_obj else None),
                                 ]
                                 ts_val = None
                                 for t in ts_candidates:

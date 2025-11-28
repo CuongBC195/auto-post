@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import json
 from typing import Optional
 
 from app.celery_app import celery_app
@@ -29,6 +30,72 @@ def _get_loop() -> asyncio.AbstractEventLoop:
 
 
 async def _async_generate_and_send(user_id: str, page_id: str, psid: str, message_text: str) -> dict:
+    r = None
+    conv_key = None
+    lock_key = None
+    is_leader = True
+    if redis:
+        try:
+            r = redis.from_url(settings.CELERY_BROKER_URL)
+        except Exception:
+            r = None
+    if r:
+        is_leader = False
+        try:
+            conv_key = f"messenger:agg:{user_id}:{page_id}:{psid}"
+            lock_key = f"{conv_key}:lock"
+            item = {
+                "text": str(message_text) if isinstance(message_text, str) else (str(message_text) if message_text is not None else ""),
+            }
+            r.rpush(conv_key, json.dumps(item))
+            r.expire(conv_key, 120)
+            got_lock = r.set(lock_key, "1", nx=True, ex=120)
+            is_leader = bool(got_lock)
+        except Exception:
+            is_leader = True
+    if not is_leader:
+        return {"status": "queued"}
+
+    await asyncio.sleep(30)
+
+    aggregated_items: list[dict] = []
+    if r and conv_key:
+        try:
+            raw_items = r.lrange(conv_key, 0, -1)
+            r.delete(conv_key)
+        except Exception:
+            raw_items = None
+        if raw_items:
+            for v in raw_items:
+                try:
+                    if isinstance(v, bytes):
+                        v = v.decode("utf-8")
+                    obj = json.loads(v)
+                    if isinstance(obj, dict):
+                        aggregated_items.append(obj)
+                except Exception:
+                    continue
+    if not aggregated_items:
+        aggregated_items.append(
+            {
+                "text": str(message_text) if isinstance(message_text, str) else (str(message_text) if message_text is not None else ""),
+            }
+        )
+
+    parts: list[str] = []
+    for it in aggregated_items:
+        t = it.get("text")
+        if isinstance(t, str) and t.strip():
+            parts.append(t.strip())
+    if parts:
+        message_text = "\n".join(parts)
+
+    if r and lock_key:
+        try:
+            r.delete(lock_key)
+        except Exception:
+            pass
+
     async with async_session() as db:
         # Generate reply via shared service
         reply: Optional[str] = await generate_reply_for_messenger(
