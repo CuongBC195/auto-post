@@ -26,6 +26,7 @@ from app.services.excel_service import ExcelService
 from app.tasks.elasticsearch_tasks import (
     es_bulk_upsert_products,
     es_bulk_upsert_services,
+    es_bulk_upsert_accessories,
 )
 import html
 
@@ -380,11 +381,11 @@ class UserSyncFromUrlService:
                 # Re-fetch all components for this user to bulk sync to ES
                 all_components, _ = await ProductComponentRepository.get_all(db, skip=0, limit=100000, user_id=user.id)
                 if all_components:
-                    es_products = []
+                    es_accessories = []
                     for comp in all_components:
-                        es_products.append({
-                            "ma_san_pham": comp.product_code,
-                            "model": comp.product_name,
+                        es_accessories.append({
+                            "accessory_code": comp.product_code,
+                            "accessory_name": comp.product_name,
                             "gia_ban": comp.amount,
                             "gia_si": comp.wholesale_price,
                             "trademark": comp.trademark,
@@ -396,13 +397,13 @@ class UserSyncFromUrlService:
                             "category": comp.category,
                         })
                     # Trigger Celery task for ES bulk upsert
-                    es_bulk_upsert_products.delay(
+                    es_bulk_upsert_accessories.delay(
                         customer_id=str(user.id),
-                        products=es_products,
+                        accessories=es_accessories,
                         with_embedding=True,
                         api_key=user.gemini_api_key,
                     )
-                    logger.info(f"Triggered ES bulk upsert for {len(es_products)} components of user {user.id}")
+                    logger.info(f"Triggered ES bulk upsert for {len(es_accessories)} accessories of user {user.id}")
             except Exception as e:
                 logger.warning(f"Failed to trigger ES sync for components: {e}")
                 errors.append(f"Lỗi khi đồng bộ Elasticsearch: {str(e)}")

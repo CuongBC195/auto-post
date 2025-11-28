@@ -20,6 +20,10 @@ from app.services.api_data_service import ApiDataService
 from app.database.database import async_session
 from app.repositories.user_sync_url_repository import UserSyncUrlRepository
 from app.logging.decorators import with_log_context
+from app.tasks.elasticsearch_tasks import es_bulk_upsert_accessories
+import logging
+
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # Static routes should come before parameterized routes to avoid 422 path-matching against UUID
@@ -486,24 +490,45 @@ async def background_master_sync(user: User, is_today: bool, background_tasks: B
             all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
             
             if all_components_response and all_components_response['data']:
-                # 3. Xuất ra file Excel
-                excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+                components_data = all_components_response['data']
                 
-                # 4. Đồng bộ file Excel với các dịch vụ chatbot
-                await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
-                await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
+                # 3. Đồng bộ với Elasticsearch via Celery task
+                try:
+                    es_accessories = []
+                    for comp in components_data:
+                        es_accessories.append({
+                            "accessory_code": comp.get("product_code") if isinstance(comp, dict) else getattr(comp, "product_code", None),
+                            "accessory_name": comp.get("product_name") if isinstance(comp, dict) else getattr(comp, "product_name", None),
+                            "gia_ban": comp.get("amount") if isinstance(comp, dict) else getattr(comp, "amount", None),
+                            "gia_si": comp.get("wholesale_price") if isinstance(comp, dict) else getattr(comp, "wholesale_price", None),
+                            "trademark": comp.get("trademark") if isinstance(comp, dict) else getattr(comp, "trademark", None),
+                            "guarantee": comp.get("guarantee") if isinstance(comp, dict) else getattr(comp, "guarantee", None),
+                            "stock": comp.get("stock") if isinstance(comp, dict) else getattr(comp, "stock", None),
+                            "description": comp.get("description") if isinstance(comp, dict) else getattr(comp, "description", None),
+                            "product_photo": comp.get("product_photo") if isinstance(comp, dict) else getattr(comp, "product_photo", None),
+                            "product_link": comp.get("product_link") if isinstance(comp, dict) else getattr(comp, "product_link", None),
+                            "category": comp.get("category") if isinstance(comp, dict) else getattr(comp, "category", None),
+                        })
+                    if es_accessories:
+                        es_bulk_upsert_accessories.delay(
+                            customer_id=str(user.id),
+                            accessories=es_accessories,
+                            with_embedding=True,
+                            api_key=getattr(user, "gemini_api_key", None),
+                        )
+                        logger.info(f"Triggered ES bulk upsert for {len(es_accessories)} accessories of user {user.id}")
+                except Exception as es_err:
+                    logger.warning(f"Failed to trigger ES sync in background_master_sync: {es_err}")
 
     except Exception as e:
-        # Cần có logging ở đây để theo dõi lỗi background
-        print(f"Lỗi background task master sync: {e}")
+        logger.error(f"Lỗi background task master sync: {e}")
 
 
 async def background_export_and_sync_chatbots(user: User):
     """
     Background task để:
     1. Lấy tất cả linh kiện từ DB.
-    2. Xuất ra file Excel.
-    3. Đồng bộ file Excel với các dịch vụ chatbot.
+    2. Đồng bộ với Elasticsearch.
     """
     try:
         async with async_session() as db:
@@ -511,15 +536,37 @@ async def background_export_and_sync_chatbots(user: User):
             all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
             
             if all_components_response and all_components_response['data']:
-                # 2. Xuất ra file Excel
-                excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
+                components_data = all_components_response['data']
                 
-                # 3. Đồng bộ file Excel với các dịch vụ chatbot
-                await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
-                await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
+                # 2. Đồng bộ với Elasticsearch via Celery task
+                try:
+                    es_accessories = []
+                    for comp in components_data:
+                        es_accessories.append({
+                            "accessory_code": comp.get("product_code") if isinstance(comp, dict) else getattr(comp, "product_code", None),
+                            "accessory_name": comp.get("product_name") if isinstance(comp, dict) else getattr(comp, "product_name", None),
+                            "gia_ban": comp.get("amount") if isinstance(comp, dict) else getattr(comp, "amount", None),
+                            "gia_si": comp.get("wholesale_price") if isinstance(comp, dict) else getattr(comp, "wholesale_price", None),
+                            "trademark": comp.get("trademark") if isinstance(comp, dict) else getattr(comp, "trademark", None),
+                            "guarantee": comp.get("guarantee") if isinstance(comp, dict) else getattr(comp, "guarantee", None),
+                            "stock": comp.get("stock") if isinstance(comp, dict) else getattr(comp, "stock", None),
+                            "description": comp.get("description") if isinstance(comp, dict) else getattr(comp, "description", None),
+                            "product_photo": comp.get("product_photo") if isinstance(comp, dict) else getattr(comp, "product_photo", None),
+                            "product_link": comp.get("product_link") if isinstance(comp, dict) else getattr(comp, "product_link", None),
+                            "category": comp.get("category") if isinstance(comp, dict) else getattr(comp, "category", None),
+                        })
+                    if es_accessories:
+                        es_bulk_upsert_accessories.delay(
+                            customer_id=str(user.id),
+                            accessories=es_accessories,
+                            with_embedding=True,
+                            api_key=getattr(user, "gemini_api_key", None),
+                        )
+                        logger.info(f"Triggered ES bulk upsert for {len(es_accessories)} accessories of user {user.id}")
+                except Exception as es_err:
+                    logger.warning(f"Failed to trigger ES sync: {es_err}")
     except Exception as e:
-        # Cần có logging ở đây để theo dõi lỗi background
-        print(f"Lỗi background task export and sync chatbots: {e}")
+        logger.error(f"Lỗi background task export and sync chatbots: {e}")
 
 
 @router.post("/sync-from-api", status_code=status.HTTP_200_OK)

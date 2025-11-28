@@ -22,6 +22,7 @@ from app.services.elasticsearch_service import (
 )
 from elasticsearch import AsyncElasticsearch, NotFoundError
 from elasticsearch.helpers import async_bulk
+from app.utils.crypto import token_encryption
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +131,17 @@ async def _async_bulk_upsert_products(
     es = await get_es_client()
     sanitized_customer_id = sanitize_for_es(customer_id)
     
+    # Decrypt api_key if provided
+    decrypted_api_key = None
+    if api_key:
+        try:
+            decrypted_api_key = token_encryption.decrypt(api_key)
+        except Exception as e:
+            logger.warning(f"Failed to decrypt api_key: {e}")
+    
+    name_field = "model"
+    
+    # Step 1: Bulk upsert all docs with metadata (use script to preserve existing embedding)
     actions = []
     for product_data in products:
         doc_id = product_data.get("ma_san_pham")
@@ -140,30 +152,90 @@ async def _async_bulk_upsert_products(
         composite_id = f"{sanitized_customer_id}_{sanitized_doc_id}"
         product_data["customer_id"] = sanitized_customer_id
         
-        if with_embedding:
-            name_field = "model"
-            new_name = product_data.get(name_field)
-            if new_name:
-                try:
-                    embedding = await _embed_name_with_google(str(new_name), api_key)
-                    if embedding:
-                        product_data[f"{name_field}_embedding"] = embedding
-                except Exception as e:
-                    logger.warning(f"Error embedding product {doc_id}: {e}")
-        
+        # Use scripted upsert to preserve existing embedding
         actions.append({
+            "_op_type": "update",
             "_index": PRODUCTS_INDEX,
             "_id": composite_id,
-            "_source": product_data,
             "routing": sanitized_customer_id,
+            "script": {
+                "source": """
+                    for (entry in params.data.entrySet()) {
+                        if (entry.getKey() != 'model_embedding') {
+                            ctx._source[entry.getKey()] = entry.getValue();
+                        }
+                    }
+                    if (ctx._source.model != params.data.model) {
+                        ctx._source.remove('model_embedding');
+                    }
+                """,
+                "params": {"data": product_data}
+            },
+            "upsert": product_data,
         })
     
-    if not actions:
-        return {"success": 0, "failed": 0}
+    if actions:
+        success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
+        logger.info(f"Products: Bulk upserted metadata: success={success}, failed={len(failed) if failed else 0}")
     
-    success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
-    logger.info(f"Bulk upserted products: success={success}, failed={len(failed) if failed else 0}")
-    return {"success": success, "failed": len(failed) if failed else 0}
+    # Step 2: Query for docs missing embedding
+    embedded_count = 0
+    if with_embedding:
+        try:
+            query = {
+                "bool": {
+                    "filter": [
+                        {"term": {"customer_id": sanitized_customer_id}},
+                    ],
+                    "must_not": [
+                        {"exists": {"field": f"{name_field}_embedding"}}
+                    ]
+                }
+            }
+            
+            result = await es.search(
+                index=PRODUCTS_INDEX,
+                query=query,
+                size=10000,
+                _source=[name_field, "ma_san_pham"],
+                routing=sanitized_customer_id,
+            )
+            
+            docs_need_embedding = result.get("hits", {}).get("hits", [])
+            logger.info(f"Products: Found {len(docs_need_embedding)} docs needing embedding")
+            
+            # Step 3: Generate embeddings and bulk update
+            if docs_need_embedding:
+                embed_actions = []
+                for hit in docs_need_embedding:
+                    doc_id = hit["_id"]
+                    source = hit.get("_source", {})
+                    name = source.get(name_field)
+                    
+                    if name:
+                        try:
+                            embedding = await _embed_name_with_google(str(name), decrypted_api_key)
+                            if embedding:
+                                embed_actions.append({
+                                    "_op_type": "update",
+                                    "_index": PRODUCTS_INDEX,
+                                    "_id": doc_id,
+                                    "routing": sanitized_customer_id,
+                                    "doc": {f"{name_field}_embedding": embedding},
+                                })
+                                embedded_count += 1
+                        except Exception as e:
+                            logger.warning(f"Error embedding product {doc_id}: {e}")
+                
+                if embed_actions:
+                    success, failed = await async_bulk(es, embed_actions, raise_on_error=False, refresh=True)
+                    logger.info(f"Products: Bulk updated embeddings: success={success}, failed={len(failed) if failed else 0}")
+        
+        except Exception as e:
+            logger.warning(f"Error querying docs needing embedding: {e}")
+    
+    logger.info(f"Products: {embedded_count} newly embedded")
+    return {"success": len(actions), "embedded": embedded_count}
 
 
 async def _async_bulk_delete_products(customer_id: str, product_codes: List[str]) -> Dict[str, Any]:
@@ -407,6 +479,17 @@ async def _async_bulk_upsert_services(
     es = await get_es_client()
     sanitized_customer_id = sanitize_for_es(customer_id)
     
+    # Decrypt api_key if provided
+    decrypted_api_key = None
+    if api_key:
+        try:
+            decrypted_api_key = token_encryption.decrypt(api_key)
+        except Exception as e:
+            logger.warning(f"Failed to decrypt api_key: {e}")
+    
+    name_field = "ten_dich_vu"
+    
+    # Step 1: Bulk upsert all docs with metadata (use script to preserve existing embedding)
     actions = []
     for service_data in services:
         doc_id = service_data.get("ma_dich_vu")
@@ -417,30 +500,90 @@ async def _async_bulk_upsert_services(
         composite_id = f"{sanitized_customer_id}_{sanitized_doc_id}"
         service_data["customer_id"] = sanitized_customer_id
         
-        if with_embedding:
-            name_field = "ten_dich_vu"
-            new_name = service_data.get(name_field)
-            if new_name:
-                try:
-                    embedding = await _embed_name_with_google(str(new_name), api_key)
-                    if embedding:
-                        service_data[f"{name_field}_embedding"] = embedding
-                except Exception as e:
-                    logger.warning(f"Error embedding service {doc_id}: {e}")
-        
+        # Use scripted upsert to preserve existing embedding
         actions.append({
+            "_op_type": "update",
             "_index": SERVICES_INDEX,
             "_id": composite_id,
-            "_source": service_data,
             "routing": sanitized_customer_id,
+            "script": {
+                "source": """
+                    for (entry in params.data.entrySet()) {
+                        if (entry.getKey() != 'ten_dich_vu_embedding') {
+                            ctx._source[entry.getKey()] = entry.getValue();
+                        }
+                    }
+                    if (ctx._source.ten_dich_vu != params.data.ten_dich_vu) {
+                        ctx._source.remove('ten_dich_vu_embedding');
+                    }
+                """,
+                "params": {"data": service_data}
+            },
+            "upsert": service_data,
         })
     
-    if not actions:
-        return {"success": 0, "failed": 0}
+    if actions:
+        success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
+        logger.info(f"Services: Bulk upserted metadata: success={success}, failed={len(failed) if failed else 0}")
     
-    success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
-    logger.info(f"Bulk upserted services: success={success}, failed={len(failed) if failed else 0}")
-    return {"success": success, "failed": len(failed) if failed else 0}
+    # Step 2: Query for docs missing embedding
+    embedded_count = 0
+    if with_embedding:
+        try:
+            query = {
+                "bool": {
+                    "filter": [
+                        {"term": {"customer_id": sanitized_customer_id}},
+                    ],
+                    "must_not": [
+                        {"exists": {"field": f"{name_field}_embedding"}}
+                    ]
+                }
+            }
+            
+            result = await es.search(
+                index=SERVICES_INDEX,
+                query=query,
+                size=10000,
+                _source=[name_field, "ma_dich_vu"],
+                routing=sanitized_customer_id,
+            )
+            
+            docs_need_embedding = result.get("hits", {}).get("hits", [])
+            logger.info(f"Services: Found {len(docs_need_embedding)} docs needing embedding")
+            
+            # Step 3: Generate embeddings and bulk update
+            if docs_need_embedding:
+                embed_actions = []
+                for hit in docs_need_embedding:
+                    doc_id = hit["_id"]
+                    source = hit.get("_source", {})
+                    name = source.get(name_field)
+                    
+                    if name:
+                        try:
+                            embedding = await _embed_name_with_google(str(name), decrypted_api_key)
+                            if embedding:
+                                embed_actions.append({
+                                    "_op_type": "update",
+                                    "_index": SERVICES_INDEX,
+                                    "_id": doc_id,
+                                    "routing": sanitized_customer_id,
+                                    "doc": {f"{name_field}_embedding": embedding},
+                                })
+                                embedded_count += 1
+                        except Exception as e:
+                            logger.warning(f"Error embedding service {doc_id}: {e}")
+                
+                if embed_actions:
+                    success, failed = await async_bulk(es, embed_actions, raise_on_error=False, refresh=True)
+                    logger.info(f"Services: Bulk updated embeddings: success={success}, failed={len(failed) if failed else 0}")
+        
+        except Exception as e:
+            logger.warning(f"Error querying docs needing embedding: {e}")
+    
+    logger.info(f"Services: {embedded_count} newly embedded")
+    return {"success": len(actions), "embedded": embedded_count}
 
 
 async def _async_bulk_delete_services(customer_id: str, service_codes: List[str]) -> Dict[str, Any]:
@@ -684,6 +827,17 @@ async def _async_bulk_upsert_accessories(
     es = await get_es_client()
     sanitized_customer_id = sanitize_for_es(customer_id)
     
+    # Decrypt api_key if provided
+    decrypted_api_key = None
+    if api_key:
+        try:
+            decrypted_api_key = token_encryption.decrypt(api_key)
+        except Exception as e:
+            logger.warning(f"Failed to decrypt api_key: {e}")
+    
+    name_field = "accessory_name"
+    
+    # Step 1: Bulk upsert all docs with metadata (use script to preserve existing embedding)
     actions = []
     for accessory_data in accessories:
         doc_id = accessory_data.get("accessory_code")
@@ -694,30 +848,90 @@ async def _async_bulk_upsert_accessories(
         composite_id = f"{sanitized_customer_id}_{sanitized_doc_id}"
         accessory_data["customer_id"] = sanitized_customer_id
         
-        if with_embedding:
-            name_field = "accessory_name"
-            new_name = accessory_data.get(name_field)
-            if new_name:
-                try:
-                    embedding = await _embed_name_with_google(str(new_name), api_key)
-                    if embedding:
-                        accessory_data[f"{name_field}_embedding"] = embedding
-                except Exception as e:
-                    logger.warning(f"Error embedding accessory {doc_id}: {e}")
-        
+        # Use scripted upsert to preserve existing embedding
         actions.append({
+            "_op_type": "update",
             "_index": ACCESSORIES_INDEX,
             "_id": composite_id,
-            "_source": accessory_data,
             "routing": sanitized_customer_id,
+            "script": {
+                "source": """
+                    for (entry in params.data.entrySet()) {
+                        if (entry.getKey() != 'accessory_name_embedding') {
+                            ctx._source[entry.getKey()] = entry.getValue();
+                        }
+                    }
+                    if (ctx._source.accessory_name != params.data.accessory_name) {
+                        ctx._source.remove('accessory_name_embedding');
+                    }
+                """,
+                "params": {"data": accessory_data}
+            },
+            "upsert": accessory_data,
         })
     
-    if not actions:
-        return {"success": 0, "failed": 0}
+    if actions:
+        success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
+        logger.info(f"Accessories: Bulk upserted metadata: success={success}, failed={len(failed) if failed else 0}")
     
-    success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
-    logger.info(f"Bulk upserted accessories: success={success}, failed={len(failed) if failed else 0}")
-    return {"success": success, "failed": len(failed) if failed else 0}
+    # Step 2: Query for docs missing embedding
+    embedded_count = 0
+    if with_embedding:
+        try:
+            query = {
+                "bool": {
+                    "filter": [
+                        {"term": {"customer_id": sanitized_customer_id}},
+                    ],
+                    "must_not": [
+                        {"exists": {"field": f"{name_field}_embedding"}}
+                    ]
+                }
+            }
+            
+            result = await es.search(
+                index=ACCESSORIES_INDEX,
+                query=query,
+                size=10000,
+                _source=[name_field, "accessory_code"],
+                routing=sanitized_customer_id,
+            )
+            
+            docs_need_embedding = result.get("hits", {}).get("hits", [])
+            logger.info(f"Accessories: Found {len(docs_need_embedding)} docs needing embedding")
+            
+            # Step 3: Generate embeddings and bulk update
+            if docs_need_embedding:
+                embed_actions = []
+                for hit in docs_need_embedding:
+                    doc_id = hit["_id"]
+                    source = hit.get("_source", {})
+                    name = source.get(name_field)
+                    
+                    if name:
+                        try:
+                            embedding = await _embed_name_with_google(str(name), decrypted_api_key)
+                            if embedding:
+                                embed_actions.append({
+                                    "_op_type": "update",
+                                    "_index": ACCESSORIES_INDEX,
+                                    "_id": doc_id,
+                                    "routing": sanitized_customer_id,
+                                    "doc": {f"{name_field}_embedding": embedding},
+                                })
+                                embedded_count += 1
+                        except Exception as e:
+                            logger.warning(f"Error embedding accessory {doc_id}: {e}")
+                
+                if embed_actions:
+                    success, failed = await async_bulk(es, embed_actions, raise_on_error=False, refresh=True)
+                    logger.info(f"Accessories: Bulk updated embeddings: success={success}, failed={len(failed) if failed else 0}")
+        
+        except Exception as e:
+            logger.warning(f"Error querying docs needing embedding: {e}")
+    
+    logger.info(f"Accessories: {embedded_count} newly embedded")
+    return {"success": len(actions), "embedded": embedded_count}
 
 
 async def _async_bulk_delete_accessories(customer_id: str, accessory_codes: List[str]) -> Dict[str, Any]:

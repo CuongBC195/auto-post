@@ -31,6 +31,7 @@ from app.repositories.device_brand_repository import DeviceBrandRepository
 from app.services.chatbot_service import ChatbotService
 from app.services.chatbot_sync_service import ChatbotSyncService
 from app.repositories.product_component_repository import ProductComponentRepository
+from app.tasks.elasticsearch_tasks import es_bulk_upsert_accessories
 from app.dto.product_component_dto import ProductComponentCreate, ProductComponentUpdate, ProductComponentRead
 from app.models.product_component import ProductComponent
 from app.models.user_device import UserDevice
@@ -1376,19 +1377,37 @@ class ExcelService:
                 errors.append(f"Dòng {index + 2}: {str(e)}")
                 logging.error(traceback.format_exc())
 
-        # Sau khi xử lý xong tất cả các dòng Excel, sync toàn bộ file với ChatbotCustom và ChatbotMobileStore
+        # Sau khi xử lý xong tất cả các dòng Excel, sync với Elasticsearch
         if success > 0:
             try:
-                # Thêm background task để đồng bộ toàn bộ file Excel với ChatbotCustom
-                background_tasks.add_task(ChatbotSyncService.sync_excel_import_to_chatbot, db, current_user, file_content)
-                logger.info(f"Đã thêm background task để sync Excel import với ChatbotCustom cho user: {current_user.email}")
-                
-                # Thêm background task để đồng bộ file Excel gốc với ChatbotMobileStore (y nguyên không convert)
-                background_tasks.add_task(ChatbotService.sync_excel_import_to_mobile_store, file_content, current_user)
-                logger.info(f"Đã thêm background task để sync Excel import với ChatbotMobileStore cho user: {current_user.email}")
-                
+                # Lấy tất cả components của user để sync với ES
+                all_components, _ = await ProductComponentRepository.get_all(db, skip=0, limit=100000, user_id=user_id)
+                if all_components:
+                    es_accessories = []
+                    for comp in all_components:
+                        es_accessories.append({
+                            "accessory_code": comp.product_code,
+                            "accessory_name": comp.product_name,
+                            "gia_ban": comp.amount,
+                            "gia_si": comp.wholesale_price,
+                            "trademark": comp.trademark,
+                            "guarantee": comp.guarantee,
+                            "stock": comp.stock,
+                            "description": comp.description,
+                            "product_photo": comp.product_photo,
+                            "product_link": comp.product_link,
+                            "category": comp.category,
+                        })
+                    if es_accessories:
+                        es_bulk_upsert_accessories.delay(
+                            customer_id=str(user_id),
+                            accessories=es_accessories,
+                            with_embedding=True,
+                            api_key=getattr(current_user, "gemini_api_key", None),
+                        )
+                        logger.info(f"Triggered ES bulk upsert for {len(es_accessories)} accessories of user {current_user.email}")
             except Exception as sync_error:
-                logger.error(f"Lỗi khi thêm background task sync Excel: {str(sync_error)}")
+                logger.error(f"Lỗi khi trigger ES sync: {str(sync_error)}")
                 # Không ảnh hưởng đến kết quả import chính
 
         return ImportResult(

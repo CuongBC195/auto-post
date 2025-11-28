@@ -8,11 +8,9 @@ from app.database.database import async_session
 from app.models.user import User
 from app.services.api_data_service import ApiDataService
 from app.services.product_component_service import ProductComponentService
-from app.services.excel_service import ExcelService
-from app.services.chatbot_service import ChatbotService
 from app.models.user_sync_url import UserSyncUrl
 from app.services.user_sync_from_url_service import UserSyncFromUrlService
-from app.services.chatbot_sync_service import ChatbotSyncService
+from app.tasks.elasticsearch_tasks import es_bulk_upsert_accessories
 
 logger = get_task_logger(__name__)
 
@@ -103,18 +101,38 @@ async def _scheduled_sync_from_api_and_export():
                 all_components_response = await ProductComponentService.get_all_product_components(db, user_id=user.id, limit=100000)
                 
                 if all_components_response and all_components_response['data']:
-                    logger.info(f"Found {len(all_components_response['data'])} components to export for user {user.email}")
+                    components_data = all_components_response['data']
+                    logger.info(f"Found {len(components_data)} components to sync for user {user.email}")
                     
-                    # 3. Xuất ra file Excel
-                    excel_content = await ExcelService.export_product_components(db, all_components_response['data'])
-                    logger.info(f"Excel file generated for user {user.email}")
-
-                    # 4. Đồng bộ file Excel với các dịch vụ chatbot
-                    await ChatbotService.sync_excel_import_to_mobile_store(excel_content, user)
-                    await ChatbotSyncService.sync_excel_import_to_chatbot(db, user, excel_content)
-                    logger.info(f"Chatbot sync completed for user {user.email}")
+                    # 3. Đồng bộ với Elasticsearch via Celery task
+                    try:
+                        es_accessories = []
+                        for comp in components_data:
+                            es_accessories.append({
+                                "accessory_code": comp.get("product_code") if isinstance(comp, dict) else getattr(comp, "product_code", None),
+                                "accessory_name": comp.get("product_name") if isinstance(comp, dict) else getattr(comp, "product_name", None),
+                                "gia_ban": comp.get("amount") if isinstance(comp, dict) else getattr(comp, "amount", None),
+                                "gia_si": comp.get("wholesale_price") if isinstance(comp, dict) else getattr(comp, "wholesale_price", None),
+                                "trademark": comp.get("trademark") if isinstance(comp, dict) else getattr(comp, "trademark", None),
+                                "guarantee": comp.get("guarantee") if isinstance(comp, dict) else getattr(comp, "guarantee", None),
+                                "stock": comp.get("stock") if isinstance(comp, dict) else getattr(comp, "stock", None),
+                                "description": comp.get("description") if isinstance(comp, dict) else getattr(comp, "description", None),
+                                "product_photo": comp.get("product_photo") if isinstance(comp, dict) else getattr(comp, "product_photo", None),
+                                "product_link": comp.get("product_link") if isinstance(comp, dict) else getattr(comp, "product_link", None),
+                                "category": comp.get("category") if isinstance(comp, dict) else getattr(comp, "category", None),
+                            })
+                        if es_accessories:
+                            es_bulk_upsert_accessories.delay(
+                                customer_id=str(user.id),
+                                accessories=es_accessories,
+                                with_embedding=True,
+                                api_key=getattr(user, "gemini_api_key", None),
+                            )
+                            logger.info(f"Triggered ES bulk upsert for {len(es_accessories)} accessories of user {user.email}")
+                    except Exception as es_err:
+                        logger.warning(f"Failed to trigger ES sync for user {user.email}: {es_err}")
                 else:
-                    logger.info(f"No components to export for user {user.email}")
+                    logger.info(f"No components to sync for user {user.email}")
                 
                 successful_users.append(user.email)
 

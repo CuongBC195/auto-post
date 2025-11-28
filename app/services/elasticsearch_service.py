@@ -29,13 +29,11 @@ _es_client: Optional[AsyncElasticsearch] = None
 _genai_clients: Dict[str, genai.Client] = {}
 
 
-def sanitize_for_es(value: str) -> str:
-    """Sanitize a value for use as an Elasticsearch ID or routing key."""
-    if not value:
+def sanitize_for_es(identifier: str) -> str:
+    """Làm sạch một định danh để sử dụng an toàn trong routing và ID của Elasticsearch."""
+    if not identifier:
         return ""
-    # Remove or replace special characters that might cause issues
-    sanitized = re.sub(r'[^\w\-]', '_', str(value))
-    return sanitized
+    return identifier.replace("-", "")
 
 
 async def get_es_client() -> AsyncElasticsearch:
@@ -62,21 +60,12 @@ def _get_genai_client(api_key: Optional[str] = None) -> genai.Client:
     """Get or create the Google GenAI client for embeddings.
     
     Args:
-        api_key: User's Gemini API key (encrypted). If None, uses global settings.
+        api_key: User's Gemini API key (already decrypted). If None, uses global settings.
     """
     global _genai_clients
-    
-    # Decrypt user's API key if provided
-    decrypted_key = ""
-    if api_key:
-        try:
-            decrypted_key = token_encryption.decrypt(api_key)
-        except Exception as e:
-            log_warning({"message": "Failed to decrypt API key", "error": str(e)})
-            decrypted_key = ""
-    
-    # Use decrypted user's API key if available, otherwise fall back to global settings
-    effective_key = decrypted_key or settings.GEMINI_API_KEY or ""
+
+    # Use provided user's API key if available, otherwise fall back to global settings
+    effective_key = (api_key or "").strip() or settings.GEMINI_API_KEY or ""
     
     if effective_key in _genai_clients:
         return _genai_clients[effective_key]
