@@ -43,28 +43,33 @@ def _norm_text(t: str) -> str:
 def _bot_mark_sent_redis(owner_user_id: str, oa_id: str, partner_id: str, text: str, ttl_seconds: int = 300) -> None:
     """Mark message as sent by bot in Redis so webhook can recognize echo."""
     if not redis or not text:
+        logger.warning("[BotMarkSent] Skipped: redis=%s text=%s", bool(redis), bool(text))
         return
     norm = _norm_text(text)
     if not norm:
+        logger.warning("[BotMarkSent] Skipped: norm is empty, original=%s", repr(text[:50]) if text else None)
         return
     try:
         r = redis.from_url(settings.CELERY_BROKER_URL)
         key = f"zalo:oa:bot_sent:{owner_user_id}:{oa_id}:{partner_id}:{hash(norm)}"
         r.set(key, norm[:200], ex=ttl_seconds)
-    except Exception:
-        pass
+        logger.info("[BotMarkSent] TEXT marked key=%s ttl=%s", key, ttl_seconds)
+    except Exception as e:
+        logger.exception("[BotMarkSent] Redis error: %s", e)
 
 
 def _bot_mark_sent_id_redis(owner_user_id: str, oa_id: str, partner_id: str, msg_id: str, ttl_seconds: int = 300) -> None:
     """Mark message ID as sent by bot in Redis."""
     if not redis or not msg_id:
+        logger.warning("[BotMarkSent] ID Skipped: redis=%s msg_id=%s", bool(redis), msg_id)
         return
     try:
         r = redis.from_url(settings.CELERY_BROKER_URL)
         key = f"zalo:oa:bot_sent_id:{owner_user_id}:{oa_id}:{partner_id}:{msg_id}"
         r.set(key, "1", ex=ttl_seconds)
-    except Exception:
-        pass
+        logger.info("[BotMarkSent] ID marked key=%s ttl=%s", key, ttl_seconds)
+    except Exception as e:
+        logger.exception("[BotMarkSent] Redis ID error: %s", e)
 
 
 def _get_loop() -> asyncio.AbstractEventLoop:
@@ -398,6 +403,10 @@ def generate_and_send_zalo_oa_reply(
     base_url: str = "",
     dedupe_id: Optional[str] = None,
 ):
+    logger.info(
+        "[ZaloOA Task] STARTED; owner_user_id=%s oa_id=%s partner_id=%s text=%s is_image=%s base_url=%s dedupe_id=%s",
+        owner_user_id, oa_id, partner_id, repr(text[:50]) if text else None, is_image, base_url, dedupe_id,
+    )
     # Best-effort idempotency using Redis
     if redis and dedupe_id:
         try:

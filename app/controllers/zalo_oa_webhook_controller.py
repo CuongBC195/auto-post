@@ -248,8 +248,17 @@ async def zalo_oa_webhook(
 
         # Outbound (OA -> user): pause only if NOT sent by our chatbot recently
         if evt_name == "user_received_message":
+            # Debug: log full message object for outbound
+            logger.info(
+                "ZaloOA webhook: OUTBOUND received; owner_user_id=%s oa_id=%s partner_id=%s msg_id=%s text=%s payload_message=%s",
+                owner_user_id, oa_id, partner_id, msg_id, repr(text), repr(msg_obj),
+            )
             # Try message-id based match first (more reliable), then text-based
             hit_id = bool(msg_id and _bot_is_recently_sent_id(owner_user_id, oa_id, partner_id, str(msg_id)))
+            logger.info(
+                "ZaloOA webhook: bot-sent ID check; msg_id=%s hit_id=%s",
+                msg_id, hit_id,
+            )
             if hit_id:
                 logger.info(
                     "ZaloOA webhook: outbound from bot (id-match) -> no pause; owner_user_id=%s oa_id=%s partner_id=%s msg_id=%s",
@@ -257,6 +266,10 @@ async def zalo_oa_webhook(
                 )
                 return {"ok": True, "from_bot": True, "match": "id"}
             hit_text = bool(text and _bot_is_recently_sent(owner_user_id, oa_id, partner_id, str(text)))
+            logger.info(
+                "ZaloOA webhook: bot-sent TEXT check; text=%s hit_text=%s",
+                repr(text[:100]) if text else None, hit_text,
+            )
             if hit_text:
                 # Outbound echo of our chatbot message -> do not pause
                 logger.info(
@@ -323,7 +336,11 @@ async def zalo_oa_webhook(
                 base_url = ""
             # Enqueue Celery task to generate and send reply asynchronously
             try:
-                generate_and_send_zalo_oa_reply.delay(
+                logger.info(
+                    "ZaloOA webhook: ENQUEUE Celery task; owner_user_id=%s oa_id=%s partner_id=%s text=%s base_url=%s",
+                    owner_user_id, oa_id, partner_id, repr(text.strip()[:50]) if text else None, base_url,
+                )
+                result = generate_and_send_zalo_oa_reply.delay(
                     owner_user_id,
                     oa_id,
                     partner_id,
@@ -333,8 +350,9 @@ async def zalo_oa_webhook(
                     base_url,
                     dedupe_id,
                 )
-            except Exception:
-                pass
+                logger.info("ZaloOA webhook: Celery task enqueued; task_id=%s", result.id if result else None)
+            except Exception as e:
+                logger.exception("ZaloOA webhook: Failed to enqueue Celery task: %s", e)
 
         # Inbound user message (image)
         elif evt_name == "user_send_image":
@@ -482,15 +500,20 @@ def _bot_mark_sent(owner_user_id: str, oa_id: str, partner_id: str, text: str, t
 def _bot_is_recently_sent(owner_user_id: str, oa_id: str, partner_id: str, text: str) -> bool:
     """Check if message was recently sent by bot (from Redis)."""
     if not redis_lib:
+        logger.warning("[BotSentCheck] redis_lib not available")
         return False
     norm = _norm_text(text)
     if not norm:
+        logger.warning("[BotSentCheck] norm text is empty, original text=%s", repr(text[:50]) if text else None)
         return False
     try:
         r = redis_lib.from_url(settings.CELERY_BROKER_URL)
         key = f"zalo:oa:bot_sent:{owner_user_id}:{oa_id}:{partner_id}:{hash(norm)}"
-        return r.exists(key) > 0
-    except Exception:
+        exists = r.exists(key) > 0
+        logger.info("[BotSentCheck] TEXT key=%s exists=%s", key, exists)
+        return exists
+    except Exception as e:
+        logger.exception("[BotSentCheck] Redis error: %s", e)
         return False
 
 
@@ -508,13 +531,20 @@ def _bot_mark_sent_id(owner_user_id: str, oa_id: str, partner_id: str, msg_id: s
 
 def _bot_is_recently_sent_id(owner_user_id: str, oa_id: str, partner_id: str, msg_id: str) -> bool:
     """Check if message ID was recently sent by bot (from Redis)."""
-    if not redis_lib or not msg_id:
+    if not redis_lib:
+        logger.warning("[BotSentCheck] redis_lib not available for ID check")
+        return False
+    if not msg_id:
+        logger.warning("[BotSentCheck] msg_id is empty")
         return False
     try:
         r = redis_lib.from_url(settings.CELERY_BROKER_URL)
         key = f"zalo:oa:bot_sent_id:{owner_user_id}:{oa_id}:{partner_id}:{msg_id}"
-        return r.exists(key) > 0
-    except Exception:
+        exists = r.exists(key) > 0
+        logger.info("[BotSentCheck] ID key=%s exists=%s", key, exists)
+        return exists
+    except Exception as e:
+        logger.exception("[BotSentCheck] Redis ID error: %s", e)
         return False
 
 
