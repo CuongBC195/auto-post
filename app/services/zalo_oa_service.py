@@ -1,11 +1,14 @@
 from __future__ import annotations
 import httpx
 import json
+import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 import mimetypes
 
 from app.configs.settings import settings
+
+logger = logging.getLogger(__name__)
 
 
 class ZaloOAService:
@@ -115,10 +118,16 @@ class ZaloOAService:
         except Exception:
             uid = user_id
         params = {"data": json.dumps({"user_id": uid, "offset": int(offset), "count": count}, separators=(",", ":"))}
+        logger.info("[ZaloOAService] get_conversation: url=%s user_id=%s offset=%s count=%s", url, user_id, offset, count)
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.get(url, headers=headers, params=params)
+            logger.info("[ZaloOAService] get_conversation response: status=%s", resp.status_code)
+            if resp.status_code != 200:
+                logger.error("[ZaloOAService] get_conversation error: status=%s body=%s", resp.status_code, resp.text[:500])
             resp.raise_for_status()
-            return resp.json()
+            result = resp.json()
+            logger.info("[ZaloOAService] get_conversation result keys=%s error=%s", list(result.keys()) if isinstance(result, dict) else None, result.get("error") if isinstance(result, dict) else None)
+            return result
 
     @staticmethod
     async def send_text_message(access_token: str, to_user_id: str, text: str) -> Dict[str, Any]:
@@ -137,13 +146,20 @@ class ZaloOAService:
             "recipient": {"user_id": to_user_id},
             "message": {"text": text},
         }
+        logger.info("[ZaloOAService] send_text_message: url=%s to_user_id=%s text_length=%d", url, to_user_id, len(text) if text else 0)
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(url, headers=headers, json=payload)
+            logger.info("[ZaloOAService] send_text_message response: status=%s", resp.status_code)
+            if resp.status_code != 200:
+                logger.error("[ZaloOAService] send_text_message error: status=%s body=%s", resp.status_code, resp.text[:500])
             resp.raise_for_status()
             # API responds with JSON (sometimes labeled text/json)
             try:
-                return resp.json()
-            except Exception:
+                result = resp.json()
+                logger.info("[ZaloOAService] send_text_message result: %s", result)
+                return result
+            except Exception as e:
+                logger.warning("[ZaloOAService] send_text_message JSON parse error: %s, raw=%s", e, resp.text[:200])
                 return {"raw": resp.text}
 
     @staticmethod

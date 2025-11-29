@@ -316,15 +316,24 @@ async def _async_generate_and_send(
             if history is not None:
                 payload["history"] = history
             headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
+            logger.info("[ZaloOA] Calling chatbot API: url=%s payload_keys=%s history_count=%s", url, list(payload.keys()), len(history) if history else 0)
             try:
                 async with httpx.AsyncClient(timeout=20.0) as client:
                     r = await client.post(url, json=payload, headers=headers)
+                    logger.info("[ZaloOA] Chatbot API response: status=%s", r.status_code)
                     if r.status_code == 200:
-                        body = r.json().get("data") if isinstance(r.json(), dict) else None
+                        resp_json = r.json()
+                        logger.info("[ZaloOA] Chatbot API response body keys=%s", list(resp_json.keys()) if isinstance(resp_json, dict) else type(resp_json).__name__)
+                        body = resp_json.get("data") if isinstance(resp_json, dict) else None
                         if isinstance(body, dict):
                             reply = body.get("response") or body.get("reply") or body.get("message")
-            except Exception:
-                pass
+                            logger.info("[ZaloOA] Got reply from chatbot: %s", repr(reply[:100]) if reply else None)
+                        else:
+                            logger.warning("[ZaloOA] Chatbot response data is not dict: %s", type(body).__name__)
+                    else:
+                        logger.error("[ZaloOA] Chatbot API error: status=%s body=%s", r.status_code, r.text[:500])
+            except Exception as e:
+                logger.exception("[ZaloOA] Chatbot API call failed: %s", e)
         else:
             # Check custom status before calling
             try:
@@ -362,25 +371,31 @@ async def _async_generate_and_send(
                 pass
 
         if not reply:
+            logger.warning("[ZaloOA] No reply from chatbot, skipping send")
             return {"status": "skipped", "reason": "no_reply"}
 
         # Find OA token and send
+        logger.info("[ZaloOA] Finding OA account to send message: oa_id=%s", oa_id)
         res = await db.execute(select(OaAccount).where(OaAccount.oa_id == str(oa_id)))
         account: OaAccount | None = res.scalars().first()
         if not account:
+            logger.error("[ZaloOA] OA account not found: oa_id=%s", oa_id)
             return {"status": "error", "reason": "oa_not_found"}
         res2 = await db.execute(
             select(OaToken).where(OaToken.oa_account_id == account.id).order_by(desc(OaToken.created_at))
         )
         token: OaToken | None = res2.scalars().first()
         if not token:
+            logger.error("[ZaloOA] Token not found for account: account_id=%s", account.id)
             return {"status": "error", "reason": "token_missing"}
 
+        logger.info("[ZaloOA] Sending message to Zalo: partner_id=%s reply_length=%d", partner_id, len(reply) if reply else 0)
         try:
             # Pre-mark to handle fast webhook echo
             _bot_mark_sent_redis(owner_user_id, oa_id, partner_id, reply, ttl_seconds=300)
             _bot_mark_replied_redis(owner_user_id, partner_id, ttl_seconds=60)
             result = await ZaloOAService.send_text_message(token.access_token, str(partner_id), reply)
+            logger.info("[ZaloOA] send_text_message result: %s", result)
             # Mark again after send
             _bot_mark_sent_redis(owner_user_id, oa_id, partner_id, reply, ttl_seconds=300)
             _bot_mark_replied_redis(owner_user_id, partner_id, ttl_seconds=60)
@@ -393,11 +408,14 @@ async def _async_generate_and_send(
                         msg_id = result.get("data", {}).get("message_id") or result.get("data", {}).get("msg_id")
                 if msg_id:
                     _bot_mark_sent_id_redis(owner_user_id, oa_id, partner_id, str(msg_id), ttl_seconds=300)
-            except Exception:
-                pass
-        except Exception:
+                    logger.info("[ZaloOA] Message sent successfully: msg_id=%s", msg_id)
+            except Exception as e:
+                logger.warning("[ZaloOA] Error extracting msg_id: %s", e)
+        except Exception as e:
+            logger.exception("[ZaloOA] send_text_message FAILED: %s", e)
             return {"status": "error", "reason": "send_failed"}
 
+        logger.info("[ZaloOA] Message sent successfully to partner_id=%s", partner_id)
         return {"status": "sent"}
 
 
