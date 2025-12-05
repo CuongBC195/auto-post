@@ -20,6 +20,7 @@ class ChatbotPlan(Base):
     name = Column(String, nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
     monthly_price = Column(Integer, nullable=False) # Giá của gói theo tháng (đã giảm giá combo)
+    max_api_calls = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

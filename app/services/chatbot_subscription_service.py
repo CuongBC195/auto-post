@@ -219,6 +219,7 @@ class ChatbotSubscriptionService:
             end_date=datetime.utcnow() + relativedelta(months=data.months_subscribed),
             months_subscribed=data.months_subscribed,
             total_price=plan.monthly_price * data.months_subscribed,  # Example price calculation
+            max_api_calls=plan.max_api_calls,
             is_active=False,  # Mặc định không active, cần admin phê duyệt
             status='pending'  # Mặc định chờ phê duyệt
         )
@@ -252,6 +253,7 @@ class ChatbotSubscriptionService:
                 if not new_plan:
                     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Gói không tồn tại")
                 subscription.plan_id = update_data['plan_id']
+                subscription.max_api_calls = new_plan.max_api_calls
 
             # Nếu đổi số tháng, cập nhật
             if months_changed:
@@ -268,6 +270,9 @@ class ChatbotSubscriptionService:
                 subscription.end_date = start_date + relativedelta(months=subscription.months_subscribed)
                 # Tính giá không áp dụng thêm chiết khấu phức tạp ở đây (admin)
                 subscription.total_price = current_plan.monthly_price * subscription.months_subscribed
+                # Nếu chưa bị override bởi plan_changed ở trên, đảm bảo max_api_calls đồng bộ với plan hiện tại
+                if not plan_changed:
+                    subscription.max_api_calls = current_plan.max_api_calls
 
             # Xử lý status
             if 'status' in update_data and update_data['status']:
@@ -401,6 +406,7 @@ class ChatbotSubscriptionService:
             end_date=end_date,
             months_subscribed=data.months_subscribed,
             total_price=final_price,
+            max_api_calls=plan.max_api_calls,
             is_active=False,  # Chỉ active khi admin phê duyệt
             status='pending'  # Chờ admin phê duyệt
         )
@@ -410,3 +416,50 @@ class ChatbotSubscriptionService:
         full_subscription = await UserChatbotSubscriptionRepository.get_subscription_by_id(db, created_subscription.id)
 
         return full_subscription 
+
+    @staticmethod
+    async def check_and_increment_usage(db: AsyncSession, current_user: User):
+        """Kiểm tra subscription chatbot của user và tăng bộ đếm lượt gọi.
+
+        - Chỉ áp dụng cho gói chatbot.
+        - Nếu max_api_calls là None hoặc <= 0: hiểu là không giới hạn, nhưng vẫn tăng api_calls_used để theo dõi.
+        - Nếu api_calls_used >= max_api_calls: raise HTTP 403.
+        """
+        try:
+            subscription = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, current_user.id)
+            if not subscription:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Bạn cần đăng ký gói chatbot để sử dụng API này."
+                )
+
+            now = get_vn_now()
+            if (
+                (hasattr(subscription, "is_active") and not subscription.is_active)
+                or (hasattr(subscription, "status") and subscription.status != "approved")
+                or (hasattr(subscription, "end_date") and subscription.end_date is not None and subscription.end_date < now)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Gói chatbot của bạn đã hết hạn hoặc chưa được phê duyệt."
+                )
+
+            max_calls = subscription.max_api_calls
+            if max_calls is not None and max_calls > 0 and subscription.api_calls_used >= max_calls:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Bạn đã sử dụng hết số lượt gọi API chatbot trong gói hiện tại."
+                )
+
+            subscription.api_calls_used = (subscription.api_calls_used or 0) + 1
+            subscription.updated_at = get_vn_now()
+            await db.commit()
+            await db.refresh(subscription)
+        except HTTPException:
+            raise
+        except Exception as e:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Lỗi khi cập nhật số lượt sử dụng chatbot: {str(e)}"
+            )

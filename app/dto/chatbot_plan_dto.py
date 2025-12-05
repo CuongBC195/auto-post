@@ -8,6 +8,7 @@ class ChatbotPlanBase(BaseModel):
     name: str
     description: Optional[str] = None
     monthly_price: int
+    max_api_calls: Optional[int] = None
 
 class ChatbotPlanCreate(ChatbotPlanBase):
     service_ids: List[uuid.UUID]

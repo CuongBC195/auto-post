@@ -67,6 +67,14 @@ class Settings(BaseSettings):
     S3_SECRET_KEY: Optional[str] = None
     S3_BUCKET_NAME: Optional[str] = None
     S3_REGION: Optional[str] = None
+    S3_ENDPOINT_URL: Optional[str] = None
+    
+    # AWS S3 settings (alternative naming)
+    AWS_ACCESS_KEY_ID: Optional[str] = None
+    AWS_SECRET_ACCESS_KEY: Optional[str] = None
+    AWS_S3_ENDPOINT_URL: Optional[str] = None
+    AWS_REGION_NAME: Optional[str] = None
+    BUCKET_NAME: Optional[str] = None
     GCS_PROJECT_ID: Optional[str] = None
     GCS_BUCKET_NAME: Optional[str] = None
     

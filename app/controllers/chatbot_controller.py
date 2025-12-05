@@ -20,6 +20,7 @@ from app.models.user import User
 from app.dto.chatbot_dto import ChatRequest
 from app.dto.response import ResponseModel
 from app.services.chatbot_service import ChatbotService
+from app.services.chatbot_subscription_service import ChatbotSubscriptionService
 from app.repositories.user_bot_control_repository import UserBotControlRepository
 from app.tasks.chatbot_tasks import chatbot_chat
 from app.logging.decorators import with_log_context
@@ -72,6 +73,7 @@ async def chat_endpoint(
     try:
         current_user, scopes = auth_result
         platform = getattr(request, 'platform', None)
+        subscription = None
         try:
             x_key = http_request.headers.get("x-api-key") if http_request else None
         except Exception:
@@ -85,17 +87,34 @@ async def chat_endpoint(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Nền tảng này đang tắt."
                 )
+            subscription = await ChatbotSubscriptionService.get_my_active_subscription(db, current_user)
+            await ChatbotSubscriptionService.check_and_increment_usage(db, current_user)
         
-        # Logic lấy API key của LLM provider (Gemini/OpenAI) vẫn như cũ
+        if subscription is None:
+            subscription = await ChatbotSubscriptionService.get_my_active_subscription(db, current_user)
+        
+        use_env_gemini = False
+        needs_decrypt = True
         api_key = request.api_key
-        if not api_key:
-            if request.llm_provider == "google_genai":
-                api_key = current_user.gemini_api_key
-            elif request.llm_provider == "openai":
-                api_key = current_user.openai_api_key
+        if (
+            subscription
+            and hasattr(subscription, "max_api_calls")
+            and subscription.max_api_calls is not None
+            and subscription.max_api_calls > 0
+            and request.llm_provider == "google_genai"
+        ):
+            use_env_gemini = True
+        if use_env_gemini:
+            api_key = settings.GEMINI_API_KEY
+            needs_decrypt = False
+        else:
+            if not api_key:
+                if request.llm_provider == "google_genai":
+                    api_key = current_user.gemini_api_key
+                elif request.llm_provider == "openai":
+                    api_key = current_user.openai_api_key
         
-        # Decrypt the API key if it exists
-        if api_key:
+        if api_key and needs_decrypt:
             try:
                 from app.utils.crypto import token_encryption
                 api_key = token_encryption.decrypt(api_key)
@@ -106,8 +125,12 @@ async def chat_endpoint(
                     detail="Lỗi khi giải mã API key."
                 )
         
-        # Validate that api_key exists
         if not api_key:
+            if use_env_gemini:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Hệ thống chưa được cấu hình GEMINI_API_KEY."
+                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Bạn chưa thêm API key bên trang cấu hình."

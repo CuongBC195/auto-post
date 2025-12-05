@@ -27,6 +27,11 @@ celery_app.conf.beat_schedule = {
         'schedule': crontab(hour=3, minute=0),  # Chạy lúc 03:00 hàng ngày
         'options': {'queue': 'default', 'loglevel': 'info'},
     },
+    'sync-api-data-daily-at-3am': {
+        'task': 'scheduled_sync_from_api_and_export',
+        'schedule': crontab(hour=3, minute=0),  # Chạy lúc 03:00 hàng ngày
+        'options': {'queue': 'default', 'loglevel': 'info'},
+    },
 }
 
 if __name__ == '__main__':

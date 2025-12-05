@@ -9,11 +9,11 @@ from datetime import datetime, timedelta
 # Nên chuyển các giá trị này vào file settings.py để quản lý tập trung
 from app.configs.settings import settings
 import tempfile
-AWS_ACCESS_KEY_ID = "3AQ3SFZ5Z73UYRET37A4"
-AWS_SECRET_ACCESS_KEY = "vhnZzeiTjC0F66JBOggCKlazsjlSsvAnObUfLuOV"
-AWS_S3_ENDPOINT_URL = "https://s3.hn-1.cloud.cmctelecom.vn"
-AWS_REGION_NAME = "us-east-1"  # hoặc "ap-southeast-1", không quan trọng với CMC
-BUCKET_NAME = "dangbai"
+AWS_ACCESS_KEY_ID = settings.S3_ACCESS_KEY
+AWS_SECRET_ACCESS_KEY = settings.S3_SECRET_KEY
+AWS_S3_ENDPOINT_URL = settings.S3_ENDPOINT_URL
+AWS_REGION_NAME = settings.S3_REGION  # hoặc "ap-southeast-1", không quan trọng với CMC
+BUCKET_NAME = settings.S3_BUCKET_NAME
 
 ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-matroska"}

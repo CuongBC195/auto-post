@@ -62,6 +62,7 @@ async def get_authorized_user_for_components(
 
 from app.configs.settings import settings
 from app.services.chatbot_service import ChatbotService
+from app.services.chatbot_subscription_service import ChatbotSubscriptionService
 from app.utils.crypto import token_encryption
 from app.tasks.chatbot_tasks import chatbot_custom_chat
 from app.logging.decorators import with_log_context
@@ -111,6 +112,10 @@ async def chat_with_linhkien_bot(
         enabled = await UserBotControlRepository.is_enabled(db, current_user.id, platform)
         if not enabled:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Nền tảng này đang tắt.")
+    subscription = None
+    if x_key:
+        subscription = await ChatbotSubscriptionService.get_my_active_subscription(db, current_user)
+        await ChatbotSubscriptionService.check_and_increment_usage(db, current_user)
 
     # Validate và normalize model_choice
     valid_models = ["gemini", "lmstudio", "openai"]
@@ -121,31 +126,43 @@ async def chat_with_linhkien_bot(
         model_choice = "gemini"  # Sử dụng gemini làm mặc định
     
     # Luôn sử dụng Gemini API key - decrypt trước khi sử dụng
-    encrypted_api_key = current_user.gemini_api_key
-    if not encrypted_api_key:
-        logger.warning(f"User {current_user.email} không có Gemini API key")
-        return {
-            "message": "Vui lòng nhập Gemini API key ở trang cấu hình để sử dụng chatbot",
-            "type": "api_key_required",
-            "status": "warning"
-        }
-    
-    try:
-        api_key = token_encryption.decrypt(encrypted_api_key)
+    use_env_gemini = False
+    if x_key and subscription and hasattr(subscription, "max_api_calls") and subscription.max_api_calls is not None and subscription.max_api_calls > 0:
+        use_env_gemini = True
+    if use_env_gemini:
+        api_key = settings.GEMINI_API_KEY
         if not api_key:
-            logger.error(f"Không thể decrypt API key cho user {current_user.email}")
+            logger.error("GEMINI_API_KEY không được cấu hình trong ENV")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Hệ thống chưa được cấu hình GEMINI_API_KEY."
+            )
+    else:
+        encrypted_api_key = current_user.gemini_api_key
+        if not encrypted_api_key:
+            logger.warning(f"User {current_user.email} không có Gemini API key")
             return {
-                "message": "API key không hợp lệ, vui lòng kiểm tra lại cấu hình",
-                "type": "api_key_invalid",
+                "message": "Vui lòng nhập Gemini API key ở trang cấu hình để sử dụng chatbot",
+                "type": "api_key_required",
+                "status": "warning"
+            }
+        
+        try:
+            api_key = token_encryption.decrypt(encrypted_api_key)
+            if not api_key:
+                logger.error(f"Không thể decrypt API key cho user {current_user.email}")
+                return {
+                    "message": "API key không hợp lệ, vui lòng kiểm tra lại cấu hình",
+                    "type": "api_key_invalid",
+                    "status": "error"
+                }
+        except Exception as e:
+            logger.error(f"Lỗi khi decrypt API key cho user {current_user.email}: {str(e)}")
+            return {
+                "message": "Lỗi xử lý API key, vui lòng thử lại sau",
+                "type": "api_key_error",
                 "status": "error"
             }
-    except Exception as e:
-        logger.error(f"Lỗi khi decrypt API key cho user {current_user.email}: {str(e)}")
-        return {
-            "message": "Lỗi xử lý API key, vui lòng thử lại sau",
-            "type": "api_key_error",
-            "status": "error"
-        }
     
     try:
         # Sử dụng user_id làm customer_id để kết nối với database chung

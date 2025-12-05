@@ -29,6 +29,8 @@ class UserChatbotSubscriptionRead(BaseModel):
     total_price: int
     is_active: bool
     status: str  # 'pending', 'approved', 'rejected'
+    max_api_calls: Optional[int] = None
+    api_calls_used: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
