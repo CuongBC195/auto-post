@@ -232,11 +232,11 @@ class ChatbotService:
             logger.error(f"Lỗi khi đồng bộ bulk dịch vụ vào Elasticsearch: {e}")
 
     @staticmethod
-    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None):
+    async def stream_chat_with_bot(thread_id: str, query: str, customer_id: str, llm_provider: str, api_key: str, access: Optional[int] = None, scopes: list[str] = None, image_url: Optional[str] = None, image_urls: Optional[list[str]] = None, image_base64: Optional[str] = None):
         """
         Gửi yêu cầu chat đến chatbot backend và stream phản hồi.
         """
-        access = ChatbotService._convert_scopes_to_access(scopes)
+        access = access if access is not None else ChatbotService._convert_scopes_to_access(scopes)
         logger.info(f"Stream chat request - Thread: {thread_id}, Customer: {customer_id}, LLM: {llm_provider}, Access: {access}")
         
         # Thêm cờ stream=True vào payload

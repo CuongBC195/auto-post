@@ -93,6 +93,10 @@ async def chat_endpoint(
         if subscription is None:
             subscription = await ChatbotSubscriptionService.get_my_active_subscription(db, current_user)
         
+        access_override = None
+        if subscription and hasattr(subscription, "max_api_calls") and subscription.max_api_calls is not None and subscription.max_api_calls > 0:
+            access_override = 123
+
         use_env_gemini = False
         needs_decrypt = True
         api_key = request.api_key
@@ -156,6 +160,7 @@ async def chat_endpoint(
                 customer_id=customer_id,
                 llm_provider=request.llm_provider,
                 api_key=api_key,
+                access=access_override,
                 scopes=scopes,
                 image_url=getattr(request, 'image_url', None),
                 image_urls=getattr(request, 'image_urls', None),
@@ -172,6 +177,7 @@ async def chat_endpoint(
                     customer_id=customer_id,
                     llm_provider=request.llm_provider,
                     api_key=api_key,
+                    access=access_override,
                     scopes=scopes,
                     image_url=getattr(request, 'image_url', None),
                     image_urls=getattr(request, 'image_urls', None),
@@ -186,6 +192,7 @@ async def chat_endpoint(
                 customer_id=customer_id,
                 llm_provider=request.llm_provider,
                 api_key=api_key,
+                access=access_override,
                 scopes=scopes,
                 image_url=getattr(request, 'image_url', None),
                 image_urls=getattr(request, 'image_urls', None),
