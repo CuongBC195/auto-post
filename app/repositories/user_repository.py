@@ -1,5 +1,6 @@
+# app/repositories/user_repository.py
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, text # SỬA: Import 'text'
 from typing import Optional, List
 import uuid
 from sqlalchemy.orm import selectinload
@@ -136,7 +137,14 @@ class UserRepository:
             if not db_user:
                 return False
             
-            await db.delete(db_user)
+            # SỬA: Dùng raw SQL DELETE để bypass lỗi 'relationship'
+            # Nó sẽ không cố gắng SELECT từ 'user_bot_controls' nữa
+            await db.execute(
+                text("DELETE FROM users WHERE id = :user_id")
+                .params(user_id=user_id)
+            )
+            
+            # await db.delete(db_user) # <-- Bỏ dòng này
             await db.commit()
             
             return True

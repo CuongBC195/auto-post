@@ -132,6 +132,12 @@ async def delete_device_storage(
                 detail="Bạn không có quyền xóa dung lượng này."
             )
     except Exception as e:
+        # Giữ lại phần xử lý lỗi Foreign Key
+        if "ForeignKeyViolationError" in str(e) or "violates foreign key constraint" in str(e):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Không thể xóa: Dung lượng này đang được một thiết bị của người dùng sử dụng."
+            )
         if isinstance(e, HTTPException):
             raise e
         raise HTTPException(
@@ -156,7 +162,7 @@ async def get_device_storages(
     Lấy danh sách dung lượng của một thiết bị.
     """
     try:
-        device_storages = await DeviceInfoService.get_device_storages(db, device_info_id)
+        device_storages = await DeviceInfoService.get_device_storages(db, device_info_id,current_user)
         return device_storages
     except Exception as e:
         raise HTTPException(

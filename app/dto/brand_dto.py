@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 import uuid
 
@@ -63,11 +63,17 @@ class BrandRead(BaseModel):
     color: Optional[str]
     price: Optional[str]
     wholesale_price: Optional[str]
-    created_at: datetime
-    updated_at: datetime
+    
+    # SỬA: Cho phép 2 trường này được None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
     
     service: Optional[ServiceReadSimple] = None
     device_brand: Optional[DeviceBrandReadSimple] = None
 
     class Config:
         from_attributes = True
+
+# (Các class DTO khác giữ nguyên)
+class BulkDeletePayload(BaseModel):
+    ids: List[uuid.UUID]

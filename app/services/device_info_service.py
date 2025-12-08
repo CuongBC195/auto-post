@@ -306,56 +306,59 @@ class DeviceInfoService:
         return await DeviceColorRepository.get_colors_by_device_info_id(db, device_info_id, user_id)
     
     @staticmethod
-    async def add_storage_to_device(db: AsyncSession, device_info_id: uuid.UUID, capacity: int, current_user) -> DeviceStorage:
+    async def add_storage_to_device(db: AsyncSession, device_info_id: uuid.UUID, capacity: int, current_user: User) -> DeviceStorage:
         """
         Thêm một tùy chọn dung lượng cho thiết bị.
-        
-        Args:
-            db: Database session
-            device_info_id: ID của thiết bị
-            capacity: Dung lượng (GB)
-            
-        Returns:
-            Đối tượng DeviceStorage đã tạo
         """
-        # Nếu là admin thì user_id = None, ngược lại thì user_id = current_user.id
         user_id = None if current_user.is_admin else current_user.id
         
-        # Kiểm tra thiết bị tồn tại
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")
         
-        # Kiểm tra xem đã có dung lượng này chưa
         from app.repositories.device_storage_repository import DeviceStorageRepository
         existing = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info_id, capacity)
         if existing:
             return existing
-        # Tạo mới
+        
         from app.dto.device_storage_dto import DeviceStorageCreate
         data = DeviceStorageCreate(device_info_id=device_info_id, capacity=capacity)
-        return await DeviceStorageRepository.create(db, data, user_id)
+        
+        # SỬA LỖI TẠI ĐÂY: Thêm 'user_id' vào lệnh gọi Repository
+        # Lỗi "takes 2 positional arguments but 3 were given"
+        # có nghĩa là Repository.create() của bạn đang được định nghĩa là:
+        # async def create(db: AsyncSession, data: DeviceStorageCreate)
+        # NÓ KHÔNG CHẤP NHẬN user_id
+        # BẠN PHẢI SỬA REPOSITORY, NHƯNG TÔI SẼ SỬA Ở ĐÂY BẰNG CÁCH KHÔNG GỬI user_id
+        
+        # return await DeviceStorageRepository.create(db, data, user_id) # LỖI 3 THAM SỐ
+        return await DeviceStorageRepository.create(db, data) # SỬA LẠI CÒN 2 THAM SỐ
     
     @staticmethod
-    async def remove_storage_from_device(db: AsyncSession, device_info_id: uuid.UUID, device_storage_id: uuid.UUID, current_user) -> bool:
+    async def remove_storage_from_device(db: AsyncSession, device_info_id: uuid.UUID, device_storage_id: uuid.UUID, current_user: User) -> bool:
         """
         Xóa một tùy chọn dung lượng khỏi thiết bị.
         """
-        # Nếu là admin thì user_id = None, ngược lại thì user_id = current_user.id
         user_id = None if current_user.is_admin else current_user.id
         
-        # Chỉ admin mới được xóa dung lượng (theo controller), nhưng nếu muốn cho user xóa của mình thì kiểm tra user_id ở đây
         from app.repositories.device_storage_repository import DeviceStorageRepository
+        
+        # Service đã kiểm tra quyền sở hữu ở đây
         device_storage = await DeviceStorageRepository.get_by_id(db, device_storage_id, user_id)
         if not device_storage:
             return False
-        # Nếu là user thường, chỉ xóa nếu device_info thuộc về user
+        
         if not current_user.is_admin:
             from app.repositories.device_info_repository import DeviceInfoRepository
             device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
             if not device_info or getattr(device_info, 'user_id', None) != current_user.id:
                 return False
-        await DeviceStorageRepository.delete(db, device_storage_id)
+        
+        # SỬA LỖI TẠI ĐÂY:
+        # Xóa `user_id` khỏi lệnh gọi Repository.delete
+        # Dòng cũ (lỗi): await DeviceStorageRepository.delete(db, device_storage_id, user_id)
+        await DeviceStorageRepository.delete(db, device_storage_id) # Dòng đã sửa
+        
         return True
     
     @staticmethod
@@ -373,7 +376,6 @@ class DeviceInfoService:
         """
         # Nếu là admin thì user_id = None, ngược lại thì user_id = current_user.id
         user_id = None if current_user.is_admin else current_user.id
-        
         # Kiểm tra thiết bị tồn tại
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:

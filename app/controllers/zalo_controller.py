@@ -755,3 +755,204 @@ async def get_chatbot_priority(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi khi lấy ưu tiên chatbot: {str(e)}"
         )
+
+@router.get("/bot-configs/me")
+async def get_my_bot_config(
+    request: Request,
+    current_user: User = Depends(get_current_user), # Dùng get_current_user thay vì validate_api_key
+    account_id: Optional[str] = None,
+):
+    """
+    Lấy bot config của user hiện tại (session_key = user.id) từ zaloapi
+    """
+    try:
+        user = current_user
+        session_key = str(user.id)
+        
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            url = f"{ZALO_API_BASE_URL}/api/bot-configs/{session_key}"
+            params = { "account_id": account_id } if account_id else None
+            
+            # Forward X-API-Key (nếu frontend gửi)
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+
+            resp = await client.get(url, params=params, headers=headers)
+
+            if resp.status_code == 200:
+                return resp.json()
+            elif resp.status_code == 404:
+                raise HTTPException(status_code=404, detail="Không tìm thấy bot config")
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Không thể lấy bot config: {resp.text}"
+                )
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi lấy bot config: {str(e)}"
+        )
+
+@router.put("/bot-configs/me")
+async def upsert_my_bot_config(
+    request: Request,
+    payload: dict, # Nhận payload thô
+    current_user: User = Depends(get_current_user), # Dùng get_current_user
+):
+    """
+    Tạo hoặc cập nhật bot config cho user hiện tại (session_key = user.id)
+    Body: { stop_minutes: int, account_id?: str }
+    """
+    try:
+        user = current_user
+        session_key = str(user.id)
+
+        stop_minutes = payload.get("stop_minutes")
+        if stop_minutes is None:
+            raise HTTPException(status_code=400, detail="stop_minutes là bắt buộc")
+
+        if not isinstance(stop_minutes, (int, float)) or stop_minutes < 0:
+            raise HTTPException(status_code=400, detail="stop_minutes phải là số không âm")
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            url = f"{ZALO_API_BASE_URL}/api/bot-configs/{session_key}"
+            
+            # Tạo payload cho zaloapi
+            req_body = {
+                "stop_minutes": int(stop_minutes)
+            }
+            account_id = payload.get("account_id")
+            if account_id:
+                req_body["account_id"] = str(account_id)
+            
+            # Forward X-API-Key (nếu frontend gửi)
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+
+            resp = await client.put(url, json=req_body, headers=headers)
+            if resp.status_code in (200, 201):
+                return resp.json()
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Không thể tạo/cập nhật bot config: {resp.text}"
+                )
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi upsert bot config: {str(e)}"
+        )
+
+@router.get("/bot-configs/me")
+async def get_my_bot_config(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    account_id: Optional[str] = None, # Lỗi NameError xảy ra vì 'Optional' bị thiếu
+):
+    """
+    Lấy bot config của user hiện tại (session_key = user.id) từ zaloapi
+    """
+    try:
+        user = current_user
+        session_key = str(user.id)
+        
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            url = f"{ZALO_API_BASE_URL}/api/bot-configs/{session_key}"
+            params = { "account_id": account_id } if account_id else None
+            
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+
+            resp = await client.get(url, params=params, headers=headers)
+
+            if resp.status_code == 200:
+                return resp.json()
+            elif resp.status_code == 404:
+                raise HTTPException(status_code=404, detail="Không tìm thấy bot config")
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Không thể lấy bot config: {resp.text}"
+                )
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi lấy bot config: {str(e)}"
+        )
+
+@router.put("/bot-configs/me")
+async def upsert_my_bot_config(
+    request: Request,
+    payload: dict, 
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Tạo hoặc cập nhật bot config cho user hiện tại (session_key = user.id)
+    Body: { stop_minutes: int, account_id?: str }
+    """
+    try:
+        user = current_user
+        session_key = str(user.id)
+
+        stop_minutes = payload.get("stop_minutes")
+        if stop_minutes is None:
+            raise HTTPException(status_code=400, detail="stop_minutes là bắt buộc")
+
+        if not isinstance(stop_minutes, (int, float)) or stop_minutes < 0:
+            raise HTTPException(status_code=400, detail="stop_minutes phải là số không âm")
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            url = f"{ZALO_API_BASE_URL}/api/bot-configs/{session_key}"
+            
+            req_body = {
+                "stop_minutes": int(stop_minutes)
+            }
+            account_id = payload.get("account_id")
+            if account_id:
+                req_body["account_id"] = str(account_id)
+            
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+
+            resp = await client.put(url, json=req_body, headers=headers)
+            if resp.status_code in (200, 201):
+                return resp.json()
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Không thể tạo/cập nhật bot config: {resp.text}"
+                )
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến zaloapi service"
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi upsert bot config: {str(e)}"
+        )

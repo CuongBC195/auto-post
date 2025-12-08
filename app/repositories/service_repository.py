@@ -25,7 +25,7 @@ class ServiceRepository:
 
     @staticmethod
     async def get_by_name(db: AsyncSession, name: str, user_id: uuid.UUID) -> Optional[Service]:
-        # Normalize by: collapse multiple spaces -> trim -> lower, on both sides
+        # Hàm này ĐÚNG vì Service.name đã được map sang 'loai'
         normalized_db_name = func.lower(func.trim(func.regexp_replace(Service.name, r"\s+", " ", "g")))
         normalized_input_name = func.lower(func.trim(func.regexp_replace(name, r"\s+", " ", "g")))
         query = (
@@ -43,10 +43,12 @@ class ServiceRepository:
 
     @staticmethod
     async def update(db: AsyncSession, service_id: uuid.UUID, data: ServiceUpdate) -> Optional[Service]:
+        # Hàm này ĐÚNG
         db_service = await ServiceRepository.get_by_id(db, service_id)
         if not db_service:
             return None
-        update_data = data.dict(exclude_unset=True)
+        # DTO 'ServiceUpdate' đã được sửa, nên 'data' sẽ có trường đúng
+        update_data = data.model_dump(exclude_unset=True) 
         for key, value in update_data.items():
             setattr(db_service, key, value)
         await db.commit()
@@ -63,84 +65,90 @@ class ServiceRepository:
         return True
 
     @staticmethod
-    @staticmethod
     async def get_all(db: AsyncSession, skip: int = 0, limit: int = 1000, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
+        # Hàm này chỉ gọi hàm bên dưới, nên nó sẽ tự động được fix
         return await ServiceRepository.get_all_with_product_count(db, skip, limit, search, user_id)
 
     @staticmethod
     async def count_all(db: AsyncSession, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> int:
-        query = select(func.count()).select_from(Service).where(Service.trashed_at.is_(None))
+        query = select(func.count(Service.id)).where(Service.trashed_at.is_(None)) 
+        
         if user_id:
             query = query.where(Service.user_id == user_id)
+            
+        # SỬA 1: Sửa logic tìm kiếm (khớp với Model mới)
         if search:
             search_term = f"%{search}%"
+            # Tìm kiếm theo 3 cột FE gửi lên (name=loai, description=loaimay, thuonghieu)
             query = query.where(
                 or_(
-                    Service.name.ilike(search_term),
-                    exists(
-                        select(1).where(
-                            and_(
-                                Brand.service_id == Service.id,
-                                Brand.device_type.ilike(search_term),
-                                Brand.trashed_at.is_(None)
-                            )
-                        )
-                    )
+                    Service.name.ilike(search_term),         # 'loai'
+                    Service.thuonghieu.ilike(search_term), # 'thuonghieu'
+                    Service.description.ilike(search_term) # 'loaimay'
                 )
             )
+            
         result = await db.execute(query)
         return result.scalar_one()
 
     @staticmethod
     async def get_all_with_product_count(db: AsyncSession, skip: int = 0, limit: int = 1000, search: Optional[str] = None, user_id: Optional[uuid.UUID] = None) -> List[Service]:
         """
-        Get all services with their product count using an efficient query.
+        SỬA 2: Sửa toàn bộ hàm này (Fix N+1 Query và Logic Search)
         """
-        # First, get the services
-        query = select(Service).where(Service.trashed_at.is_(None))
+        
+        # 1. Tạo SubQuery để đếm 'brands'
+        brand_count_subquery = (
+            select(
+                Brand.service_id, 
+                func.count(Brand.id).label("product_count")
+            )
+            .where(Brand.trashed_at.is_(None))
+            .group_by(Brand.service_id)
+            .subquery()
+        )
+
+        # 2. Tạo Query chính
+        query = (
+            select(
+                Service, 
+                func.coalesce(brand_count_subquery.c.product_count, 0).label("product_count")
+            )
+            .outerjoin(
+                brand_count_subquery, 
+                Service.id == brand_count_subquery.c.service_id
+            )
+            .where(Service.trashed_at.is_(None))
+        )
 
         if user_id:
             query = query.where(Service.user_id == user_id)
+        
+        # 3. Sửa logic Search (giống hệt count_all)
         if search:
             search_term = f"%{search}%"
             query = query.where(
                 or_(
-                    Service.name.ilike(search_term),
-                    exists(
-                        select(1).where(
-                            and_(
-                                Brand.service_id == Service.id,
-                                Brand.device_type.ilike(search_term),
-                                Brand.trashed_at.is_(None)
-                            )
-                        )
-                    )
+                    Service.name.ilike(search_term),         # 'loai'
+                    Service.thuonghieu.ilike(search_term), # 'thuonghieu'
+                    Service.description.ilike(search_term) # 'loaimay'
                 )
             )
 
         query = query.order_by(Service.created_at.desc()).offset(skip).limit(limit)
         
         result = await db.execute(query)
-        services = result.scalars().all()
         
-        # Add product_count attribute to each service
-        for service in services:
-            count_query = select(func.count(Brand.id)).where(
-                and_(
-                    Brand.service_id == service.id,
-                    Brand.trashed_at.is_(None)
-                )
-            )
-            count_result = await db.execute(count_query)
-            service.product_count = count_result.scalar_one()
+        # 4. Gán 'product_count' vào 'service' object
+        services_with_count = []
+        for service, count in result.all():
+            service.product_count = count
+            services_with_count.append(service)
         
-        return services
+        return services_with_count
 
     @staticmethod
     async def get_deleted_today_by_user_id(db: AsyncSession, user_id: uuid.UUID) -> List[Service]:
-        """
-        Lấy danh sách các services đã bị xóa mềm trong ngày hôm nay của user.
-        """
         today = date.today()
         query = select(Service).where(
             and_(

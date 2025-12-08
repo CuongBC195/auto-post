@@ -26,7 +26,7 @@ class DeviceStorageRepository:
         Returns:
             Đối tượng DeviceStorage đã tạo
         """
-        device_storage = DeviceStorage(**data)
+        device_storage = DeviceStorage(**data.dict())
         db.add(device_storage)
         await db.commit()
         await db.refresh(device_storage)

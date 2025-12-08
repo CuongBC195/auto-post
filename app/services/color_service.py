@@ -1,12 +1,13 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List
 import uuid
-
+from fastapi import HTTPException, status
 from app.models.color import Color
-from app.dto.color_dto import ColorCreate, ColorUpdate
+from app.dto.color_dto import ColorCreate, ColorUpdate, ColorRead   
 from app.repositories.color_repository import ColorRepository
 from app.exceptions.api_exceptions import BadRequestException, NotFoundException
 from app.models.device_info import DeviceInfo
+
 
 
 class ColorService:
@@ -32,8 +33,8 @@ class ColorService:
         existing_color = await ColorRepository.get_by_name(db, data.name, user_id)
         if existing_color:
             raise BadRequestException(f"Màu '{data.name}' đã tồn tại")
-        
-        return await ColorRepository.create(db, data, user_id)
+        color_data_dict = data.dict()
+        return await ColorRepository.create(db, color_data_dict, user_id)
     
     @staticmethod
     async def get_color(db: AsyncSession, color_id: uuid.UUID, current_user) -> Color:

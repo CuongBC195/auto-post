@@ -128,8 +128,20 @@ class BrandRepository:
 
         db.add(brand)
         await db.commit()
-        await db.refresh(brand)
-        return brand
+        
+        # --- SỬA LỖI TẠI ĐÂY ---
+        # Bỏ 'refresh' vì nó không đáng tin cậy
+        # await db.refresh(brand) 
+        
+        # Thay vào đó, get() lại object bằng ID để đảm bảo
+        # lấy được các trường 'created_at', 'updated_at'
+        new_brand = await BrandRepository.get_by_id_with_details(db, brand.id)
+        if not new_brand:
+            # Điều này không bao giờ nên xảy ra
+            raise Exception("Không thể tạo hoặc làm mới thương hiệu")
+            
+        return new_brand
+        # --- KẾT THÚC SỬA ---
 
     @staticmethod
     async def get_by_id(db: AsyncSession, brand_id: uuid.UUID) -> Optional[Brand]:
@@ -200,9 +212,8 @@ class BrandRepository:
         db_brand = await BrandRepository.get_by_id(db, brand_id)
         if not db_brand:
             return None
-        update_data = data.dict(exclude_unset=True)
+        update_data = data.model_dump(exclude_unset=True) # Sửa: .dict() -> .model_dump()
         for key, value in update_data.items():
-            # Xử lý trường bảo hành nếu có cập nhật
             if key == 'warranty':
                 value = BrandRepository._format_warranty(value)
             setattr(db_brand, key, value)
@@ -261,7 +272,7 @@ class BrandRepository:
     @staticmethod
     async def count_all(db: AsyncSession, search: Optional[str] = None, service_id: Optional[uuid.UUID] = None, user_id: Optional[uuid.UUID] = None) -> int:
         from sqlalchemy import func
-        query = select(func.count()).select_from(Brand).join(Service, Brand.service_id == Service.id).where(Brand.trashed_at.is_(None))
+        query = select(func.count(Brand.id)).join(Service, Brand.service_id == Service.id).where(Brand.trashed_at.is_(None))
 
         if user_id:
             query = query.where(Service.user_id == user_id)
@@ -282,11 +293,6 @@ class BrandRepository:
 
     @staticmethod
     async def get_unique_brand_names_with_warranty(db: AsyncSession, service_id: uuid.UUID, user_id: Optional[uuid.UUID] = None) -> List[dict]:
-        """
-        Lấy danh sách các tên thương hiệu duy nhất cùng với thông tin bảo hành
-        từ bản ghi gần nhất cho mỗi tên thương hiệu của một dịch vụ cụ thể.
-        """
-        # Subquery để xếp hạng các brand theo tên và ngày tạo
         subquery_base = (
             select(
                 Brand.name,
@@ -304,11 +310,9 @@ class BrandRepository:
             subquery_base = subquery_base.where(Service.user_id == user_id)
         subquery = subquery_base.subquery()
 
-        # Truy vấn từ subquery để lấy những bản ghi có xếp hạng là 1
         query = select(subquery.c.name, subquery.c.warranty).where(subquery.c.row_num == 1)
         result = await db.execute(query)
         
-        # Chuyển kết quả thành danh sách các dictionary
         return [{"name": row[0], "warranty": row[1]} for row in result.fetchall()]
 
     @staticmethod
