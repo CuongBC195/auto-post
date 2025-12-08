@@ -38,7 +38,7 @@ class YouTubeService(ISocialAccountService):
     # Configuration
     YOUTUBE_CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID")
     YOUTUBE_CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET")
-    YOUTUBE_REDIRECT_URI = "https://autodangbai.doiquanai.vn/api/v1/youtube/oauth/callback"
+    YOUTUBE_REDIRECT_URI = "https://test.autodangbai.doiquanai.vn/api/v1/youtube/oauth/callback"
     YOUTUBE_SCOPES = [
         'https://www.googleapis.com/auth/youtube.upload',
         'https://www.googleapis.com/auth/youtube.readonly'

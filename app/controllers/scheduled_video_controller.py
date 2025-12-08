@@ -5,6 +5,7 @@ import traceback
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import logging
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ from app.services.scheduled_post_service import ScheduledPostService
 from app.services.script_generation_service import ScriptGenerationService
 from app.services.video_generation_service import VideoGenerationService
 from app.utils.crypto import token_encryption
-
+from app.logging.decorators import with_log_context
 router = APIRouter()
 
 

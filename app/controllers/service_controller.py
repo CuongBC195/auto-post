@@ -19,7 +19,7 @@ router = APIRouter(prefix="/services", tags=["Services"])
 
 # (Các hàm .../deleted-today, .../restore-all-today giữ nguyên)
 # ...
-
+from app.logging.decorators import with_log_context
 @router.get("/deleted-today", response_model=ResponseModel[List[DeletedServiceWithBrands]])
 async def get_deleted_services_today(
     db: AsyncSession = Depends(get_db),

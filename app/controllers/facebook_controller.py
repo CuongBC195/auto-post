@@ -27,7 +27,7 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://autodangbai.doiquanai.vn/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://test.doiquanai.vn/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",

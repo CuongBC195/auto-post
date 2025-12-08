@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import httpx
 import json
 import asyncio
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Optional
 
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user

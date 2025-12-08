@@ -15,7 +15,7 @@ async def run_migration():
     """Add soft delete fields to the specified tables"""
     
     # Database connection parameters
-    DATABASE_URL = os.getenv('DATABASE_URL', 'postgresql://postgres:root@localhost:5432/dangbaitudong')
+    DATABASE_URL = os.getenv('DATABASE_URL', 'postgresql://postgres:root@localhost:5432/dangbaitudongnew')
     
     # Parse the database URL to get connection parameters
     if DATABASE_URL.startswith('postgresql+psycopg2://'):
