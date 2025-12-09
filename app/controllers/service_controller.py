@@ -141,7 +141,7 @@ async def get_all_services(
             message="Lấy danh sách dịch vụ thành công",
             metadata={
                 "total": total,
-                "page": page,
+                "page": (skip // limit) + 1 if limit > 0 else 1,
                 "limit": limit,
                 "total_pages": total_pages
             }
