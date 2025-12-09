@@ -39,3 +39,4 @@ google-auth
 google-auth-oauthlib
 fastapi-mail
 Optional
+google.generativeai 
