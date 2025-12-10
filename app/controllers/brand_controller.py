@@ -117,7 +117,31 @@ async def create_brand(
         return ResponseModel.success(data=brand, message="Tạo thương hiệu thành công")
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-
+@router.get("/deleted-today", response_model=ResponseModel[List[BrandRead]])
+@with_log_context(
+    event_action="brand.deleted_today.list",
+    event_category="brand",
+    source_layer="controller",
+    source_controller="brand_controller",
+)
+async def get_deleted_brands_today(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Lấy danh sách các brands đã bị xóa mềm trong ngày hôm nay.
+    """
+    try:
+        brands = await BrandService.get_deleted_brands_today(db, current_user.id)
+        return ResponseModel.success(
+            data=brands,
+            message="Lấy danh sách brands đã xóa trong ngày thành công"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
 @router.get("/{brand_id}", response_model=ResponseModel[BrandRead])
 @with_log_context(
     event_action="brand.get",
@@ -225,31 +249,6 @@ async def delete_brand(
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-@router.get("/deleted-today", response_model=ResponseModel[List[BrandRead]])
-@with_log_context(
-    event_action="brand.deleted_today.list",
-    event_category="brand",
-    source_layer="controller",
-    source_controller="brand_controller",
-)
-async def get_deleted_brands_today(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """
-    Lấy danh sách các brands đã bị xóa mềm trong ngày hôm nay.
-    """
-    try:
-        brands = await BrandService.get_deleted_brands_today(db, current_user.id)
-        return ResponseModel.success(
-            data=brands,
-            message="Lấy danh sách brands đã xóa trong ngày thành công"
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
 
 @router.post("/restore-all-today", response_model=ResponseModel[bool])
 @with_log_context(
