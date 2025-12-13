@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from typing import Tuple, Optional
 import uuid
 
@@ -33,3 +33,18 @@ class MediaAssetRepository:
         db.add(new_media_asset)
         await db.flush() # Flush để có ID
         return new_media_asset
+        
+    @staticmethod
+    async def mark_media_asset_deleted(db: AsyncSession, media_asset_id: uuid.UUID, deleted_at: str) -> bool:
+        """
+        Đánh dấu MediaAsset đã bị xóa và cập nhật kích thước về 0 để giảm dung lượng lưu trữ.
+        """
+        stmt = update(MediaAsset).where(
+            MediaAsset.id == media_asset_id
+        ).values(
+            url={"deleted": True, "deleted_at": deleted_at},
+            size_bytes=0  # Đặt kích thước về 0 để giảm dung lượng lưu trữ
+        )
+        
+        result = await db.execute(stmt)
+        return result.rowcount > 0

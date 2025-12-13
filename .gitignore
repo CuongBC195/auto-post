@@ -11,7 +11,8 @@ node_modules/
 
 # Environment variables
 .env
-
+__pycache__/
+*.pyc
 # Editor directories and files
 .idea
 .vscode
@@ -23,7 +24,7 @@ node_modules/
 
 # OS specific
 .DS_Store
-
+venv/
 .cursor
 .roo
 .venv
@@ -40,3 +41,6 @@ __pycache__
 dist/ 
 build/
 .pytest_cache/
+# alembic migrations should be tracked
+alembic/
+# alembic/versions

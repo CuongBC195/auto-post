@@ -1,12 +1,17 @@
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from app.database.database import get_db
 from app.models.user import User
 from app.models.user_subscription import UserSubscription
 from app.middlewares.auth_middleware import get_current_user
 from app.repositories.subscription_repository import SubscriptionRepository
+
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 
 def check_active_subscription(
@@ -25,7 +30,7 @@ def check_active_subscription(
 
         user_subscription = await SubscriptionRepository.get_by_user_id(db, current_user.id)
 
-        if not user_subscription or not user_subscription.is_active or (user_subscription.end_date and user_subscription.end_date < datetime.utcnow()):
+        if not user_subscription or not user_subscription.is_active or (user_subscription.end_date and user_subscription.end_date.replace(tzinfo=None) < now_vn_naive()):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Bạn cần có gói đăng ký đang hoạt động để sử dụng tính năng này."
@@ -67,5 +72,5 @@ def check_active_subscription(
             )
 
         return current_user
-
     return dependency
+

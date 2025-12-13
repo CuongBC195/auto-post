@@ -1,25 +1,55 @@
+from logging.config import fileConfig
 import sys
 import os
-import asyncio # Thêm import asyncio
-from sqlalchemy.ext.asyncio import create_async_engine
-# Thêm thư mục gốc của dự án (nơi chứa thư mục 'app') vào sys.path
-# Điều này cho phép Alembic tìm thấy các module trong 'app'
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import importlib
+import pkgutil
+from dotenv import load_dotenv
 
-from logging.config import fileConfig
-
-from sqlalchemy import engine_from_config # Not strictly needed for async, but often present
+from sqlalchemy import engine_from_config
 from sqlalchemy import pool
-# Không cần import AsyncEngine một cách tường minh ở đây nếu dùng create_async_engine
 
 from alembic import context
 
-# Import các models để Alembic nhận diện
-from app.database.database import Base
-# Import tất cả các models
+# Add the project root to the Python path
+project_root = os.path.dirname(os.path.dirname(__file__))
+sys.path.insert(0, project_root)
 
-from app.models import User, MediaAsset, SocialAccount, PlatformPost, YouTubeMetadata
+# Load environment variables from .env (if present) and set fallbacks required by settings
+load_dotenv(os.path.join(project_root, '.env'))
+# Also try to load from repository root (one level above project_root) if exists
+repo_root = os.path.dirname(project_root)
+load_dotenv(os.path.join(repo_root, '.env'))
+
+os.environ.setdefault('SECRET_KEY', 'dummy_key_for_migration')
+os.environ.setdefault('ENCRYPTION_KEY', 'dummy_key_for_migration')
+os.environ.setdefault('DATABASE_URL', 'postgresql+asyncpg://postgres:root@localhost:5432/dangbaitudong')
+os.environ.setdefault('FACEBOOK_APP_ID', 'dummy')
+os.environ.setdefault('FACEBOOK_APP_SECRET', 'dummy')
+os.environ.setdefault('MAIL_USERNAME', 'dummy')
+os.environ.setdefault('MAIL_PASSWORD', 'dummy')
+os.environ.setdefault('MAIL_FROM', 'dummy@example.com')
+os.environ.setdefault('MAIL_PORT', '587')
+os.environ.setdefault('MAIL_SERVER', 'smtp.example.com')
+os.environ.setdefault('MAIL_FROM_NAME', 'dummy')
+os.environ.setdefault('YOUTUBE_CLIENT_ID', 'dummy')
+os.environ.setdefault('YOUTUBE_CLIENT_SECRET', 'dummy')
+os.environ.setdefault('CLIENT_ORIGIN', 'http://localhost:5173')
+
+# Load app settings and Base
 from app.configs.settings import settings
+from app.database.database import Base
+
+# Dynamically import all models from app.models to register them with Base.metadata
+try:
+    import app.models as models_pkg
+    for _, module_name, _ in pkgutil.iter_modules(models_pkg.__path__):
+        importlib.import_module(f"app.models.{module_name}")
+except Exception as e:
+    # Fallback: explicitly import some known models if dynamic import fails
+    try:
+        from app.models import user, service, brand, product_component  # noqa: F401
+    except Exception:
+        pass
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -52,54 +82,54 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    # Sử dụng DATABASE_URL từ settings cho offline mode.
-    url = settings.DATABASE_URL
+    # Ensure sqlalchemy.url is set from settings if not provided in alembic.ini
+    url = config.get_main_option("sqlalchemy.url")
+    if not url:
+        # Derive a sync URL for Alembic from app async URL
+        app_url = settings.DATABASE_URL
+        sync_url = app_url.replace('+asyncpg', '+psycopg2') if '+asyncpg' in app_url else app_url
+        config.set_main_option("sqlalchemy.url", sync_url)
+        url = sync_url
     context.configure(
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        # compare_type=True, # Có thể thêm nếu cần cho offline generation
-    )
-
-    with context.begin_transaction():
-        context.run_migrations()
-
-# Hàm này chứa logic đồng bộ mà Alembic cần để chạy migrations
-def do_run_migrations(connection):
-    context.configure(
-        connection=connection,
-        target_metadata=target_metadata,
-        compare_type=True, # Giúp autogenerate phát hiện thay đổi kiểu dữ liệu tốt hơn
-        # include_object=include_object, # Tùy chọn: để lọc những gì được autogenerate
-        # process_revision_directives=process_revision_directives, # Tùy chọn: xử lý tùy chỉnh revision
     )
 
     with context.begin_transaction():
         context.run_migrations()
 
 
-async def run_migrations_online_async() -> None:
-    """Run migrations in 'online' mode using an async engine."""
-    
-    # Tạo AsyncEngine trực tiếp từ settings.DATABASE_URL
-    connectable = create_async_engine(
-        settings.DATABASE_URL,
-        poolclass=pool.NullPool, # NullPool được khuyến nghị cho Alembic
-        future=True, # Cho SQLAlchemy 2.0 style
+def run_migrations_online() -> None:
+    """Run migrations in 'online' mode.
+
+    In this scenario we need to create an Engine
+    and associate a connection with the context.
+
+    """
+    # Ensure sqlalchemy.url is set from settings if not provided in alembic.ini
+    if not config.get_main_option("sqlalchemy.url"):
+        app_url = settings.DATABASE_URL
+        sync_url = app_url.replace('+asyncpg', '+psycopg2') if '+asyncpg' in app_url else app_url
+        config.set_main_option("sqlalchemy.url", sync_url)
+
+    connectable = engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
     )
 
-    # Kết nối bất đồng bộ và chạy migrations
-    async with connectable.connect() as connection:
-        # Chạy logic migration đồng bộ bên trong connection.run_sync
-        await connection.run_sync(do_run_migrations)
+    with connectable.connect() as connection:
+        context.configure(
+            connection=connection, target_metadata=target_metadata
+        )
 
-    # Giải phóng engine
-    await connectable.dispose()
+        with context.begin_transaction():
+            context.run_migrations()
 
 
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    # Chạy hàm migration online bất đồng bộ
-    asyncio.run(run_migrations_online_async())
+    run_migrations_online()

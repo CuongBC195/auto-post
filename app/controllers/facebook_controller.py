@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from typing import List
 from uuid import UUID
 import httpx
@@ -12,6 +13,10 @@ from app.database.database import get_db
 from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
 from app.services.facebook_acc_service import FacebookService
 from app.middlewares.subscription_middleware import check_active_subscription
+from app.models.social_account import SocialAccount
+from app.utils.crypto import token_encryption
+from app.tasks.messenger_tasks import send_facebook_comment_reply
+from app.logging.decorators import with_log_context
 
 from app.configs.settings import settings
 
@@ -22,13 +27,13 @@ router = APIRouter()
 # ==========================
 FACEBOOK_APP_ID = settings.FACEBOOK_APP_ID
 FACEBOOK_APP_SECRET = settings.FACEBOOK_APP_SECRET
-REDIRECT_URI = "https://8fbf-171-224-181-76.ngrok-free.app/api/v1/facebook/auth/facebook/callback"
+REDIRECT_URI = "https://test.doiquanai.vn/api/v1/facebook/auth/facebook/callback"
 
 FACEBOOK_SCOPE = ",".join([
     "read_insights", "pages_show_list", "business_management",
     "pages_read_engagement", "pages_manage_metadata", "pages_read_user_content",
     "pages_manage_posts", "pages_manage_engagement", "instagram_basic",
-    "instagram_content_publish", "instagram_manage_insights"
+    "instagram_content_publish", "instagram_manage_insights","pages_messaging"
 ])
 
 
@@ -36,6 +41,12 @@ FACEBOOK_SCOPE = ",".join([
 # 1. Khởi tạo liên kết Facebook
 # ==============================
 @router.get("/auth/facebook/init")
+@with_log_context(
+    event_action="facebook.auth.init",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def initiate_facebook_auth(current_user=Depends(check_active_subscription(required_max_social_accounts=1))):
     """
     Trả về URL để frontend redirect đến Facebook OAuth. Nhúng user_id vào state (base64).
@@ -59,6 +70,12 @@ async def initiate_facebook_auth(current_user=Depends(check_active_subscription(
 # 2. Xử lý Facebook callback
 # ==========================
 @router.get("/auth/facebook/callback")
+@with_log_context(
+    event_action="facebook.auth.callback",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def facebook_callback(
     code: str = Query(...),
     state: str = Query(...),
@@ -102,7 +119,7 @@ async def facebook_callback(
         saved_accounts = await FacebookService.add_all_facebook_pages(
             db=db, user_id=user_id, data=token_request
         )
-        return [FacebookResponse.from_orm(acc) for acc in saved_accounts]
+        return [FacebookResponse.model_validate(acc) for acc in saved_accounts]
 
     except httpx.HTTPStatusError as e:
         error_msg = e.response.json().get("error", {}).get("message", e.response.text)
@@ -117,6 +134,12 @@ async def facebook_callback(
 # 3. Quản lý tài khoản mạng xã hội
 # ============================
 @router.get("/accounts", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_all",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -126,6 +149,12 @@ async def get_social_accounts(
 
 
 @router.get("/accounts/facebook", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_facebook",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_facebook_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -136,6 +165,12 @@ async def get_facebook_accounts(
 
 
 @router.get("/accounts/instagram", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_instagram",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_instagram_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -145,6 +180,12 @@ async def get_instagram_accounts(
     return [FacebookResponse(**acc) for acc in instagram_accounts]
 
 @router.get("/accounts/youtube", response_model=List[FacebookResponse])
+@with_log_context(
+    event_action="facebook.accounts.list_youtube",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_instagram_accounts(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1))
@@ -154,7 +195,176 @@ async def get_instagram_accounts(
     return [FacebookResponse(**acc) for acc in instagram_accounts]
 
 
+@router.get("/conversations")
+@with_log_context(
+    event_action="facebook.conversations.list",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
+async def list_page_conversations(
+    page_id: str = Query(..., description="Facebook Page ID được liên kết (dùng PAT của Page này)"),
+    platform: str = Query("messenger", pattern="^(messenger|instagram)$"),
+    limit: int = Query(25, ge=1, le=100),
+    before: str | None = Query(None),
+    after: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    # Tìm Page thuộc user và giải mã Page Access Token
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        pat = token_encryption.decrypt(acc.access_token)
+    except Exception:
+        raise HTTPException(400, detail="Token Page không hợp lệ")
+
+    url = f"{settings.FACEBOOK_API_BASE_URL}/{page_id}/conversations"
+    # Request key fields so frontend can render like Messenger
+    params: dict = {
+        "access_token": pat,
+        "platform": platform,
+        "limit": limit,
+        # Include participants, updated_time, snippet (last message preview), and unread_count
+        "fields": "participants.limit(10){id,name},updated_time,snippet,unread_count"
+    }
+    if before:
+        params["before"] = before
+    if after:
+        params["after"] = after
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r = await client.get(url, params=params)
+        # Trả lỗi rõ ràng từ Graph API
+        if r.status_code != 200:
+            try:
+                err = r.json()
+            except Exception:
+                err = {"error": {"message": r.text}}
+            raise HTTPException(r.status_code, detail=err)
+        return r.json()
+
+
+@router.post("/comments/reply")
+@with_log_context(
+    event_action="facebook.comments.reply",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
+async def reply_to_facebook_comment(
+    payload: dict = Body(...),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    page_id = (payload or {}).get("page_id")
+    comment_id = (payload or {}).get("comment_id")
+    comment_text = (
+        (payload or {}).get("comment_text")
+        or (payload or {}).get("comment_message")
+        or (payload or {}).get("message")
+        or (payload or {}).get("text")
+    )
+    dedupe_id = (payload or {}).get("dedupe_id") or comment_id
+    post_id = (payload or {}).get("post_id")
+    author_name = (payload or {}).get("author_name")
+
+    if not page_id or not comment_id or not comment_text:
+        raise HTTPException(
+            status_code=400,
+            detail="page_id, comment_id và message là bắt buộc",
+        )
+
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        send_facebook_comment_reply.delay(
+            str(current_user.id),
+            str(page_id),
+            str(comment_id),
+            str(comment_text),
+            str(dedupe_id) if dedupe_id else None,
+            str(author_name) if author_name else None,
+            str(post_id) if post_id else None,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Không thể xếp hàng gửi reply: {e}")
+
+    return {"status": "queued"}
+
+
+@router.get("/conversations/{conversation_id}/messages")
+@with_log_context(
+    event_action="facebook.conversations.messages.list",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
+async def get_conversation_messages(
+    conversation_id: str,
+    page_id: str = Query(..., description="Facebook Page ID để lấy PAT"),
+    limit: int = Query(20, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    # Tìm Page thuộc user và giải mã PAT
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    try:
+        pat = token_encryption.decrypt(acc.access_token)
+    except Exception:
+        raise HTTPException(400, detail="Token Page không hợp lệ")
+
+    # Expand messages với các trường cần thiết, giới hạn 20 theo khuyến nghị
+    url = f"{settings.FACEBOOK_API_BASE_URL}/{conversation_id}"
+    fields = f"messages.limit({limit}){{id,created_time,from,to,message,attachments{{id,image_data,mime_type,name,size}}}}"
+    params = {"access_token": pat, "fields": fields}
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r = await client.get(url, params=params)
+        if r.status_code != 200:
+            try:
+                err = r.json()
+            except Exception:
+                err = {"error": {"message": r.text}}
+            raise HTTPException(r.status_code, detail=err)
+        return r.json()
+
+
 @router.get("/{account_id}", response_model=FacebookResponse)
+@with_log_context(
+    event_action="facebook.accounts.get",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def get_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -177,6 +387,12 @@ async def get_social_account(
 
 
 @router.delete("/{account_id}")
+@with_log_context(
+    event_action="facebook.accounts.delete",
+    event_category="facebook",
+    source_layer="controller",
+    source_controller="facebook_controller",
+)
 async def delete_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),

@@ -15,6 +15,13 @@ class SubscriptionCreate(BaseModel):
     is_active: bool = Field(True, description="Trạng thái kích hoạt")
 
 
+class SubscriptionCreateSimple(BaseModel):
+    """
+    DTO đơn giản cho request tạo gói đăng ký người dùng mới, chỉ yêu cầu subscription_id.
+    """
+    subscription_id: uuid.UUID = Field(..., description="ID của gói đăng ký (từ bảng subscriptions)")
+
+
 class UserBasicInfo(BaseModel):
     """
     DTO cho thông tin cơ bản của người dùng.
@@ -108,6 +115,7 @@ class SubscriptionUpdate(BaseModel):
     DTO cho request cập nhật thông tin gói đăng ký người dùng.
     """
     subscription_id: Optional[uuid.UUID] = None
+    start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
     is_active: Optional[bool] = None
     

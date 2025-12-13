@@ -2,19 +2,32 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import uuid
+from datetime import datetime, timezone, timedelta
 
 from app.database.database import get_db
-from app.dto.subscription_dto import SubscriptionCreate, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
+from app.dto.subscription_dto import SubscriptionCreate, SubscriptionCreateSimple, SubscriptionRead, SubscriptionUpdate, SubscriptionPlanRead, SubscriptionPlanCreate, SubscriptionPlanUpdate
+from app.dto.my_subscription_dto import MySubscriptionsRead # Import DTO mới
+from app.dto.user_chatbot_subscription_dto import UserChatbotSubscriptionRead # Import DTO
 from app.services.user_subscription_service import UserSubscriptionService
 from app.services.subscription_plan_service import SubscriptionPlanService
 from app.middlewares.auth_middleware import get_current_active_superuser, get_current_user
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
+from app.models.subscription import Subscription
+from app.repositories.subscription_repository import SubscriptionRepository
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository # Import repo chatbot
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
 
 @router.get("/plans", response_model=List[SubscriptionPlanRead])
+@with_log_context(
+    event_action="subscription.plans.list",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_all_subscription_plans(
     skip: int = 0,
     limit: int = 100,
@@ -32,6 +45,12 @@ async def get_all_subscription_plans(
 
 
 @router.post("/plans", response_model=SubscriptionPlanRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="subscription.plans.create",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def create_subscription_plan(
     data: SubscriptionPlanCreate,
     db: AsyncSession = Depends(get_db),
@@ -49,6 +68,12 @@ async def create_subscription_plan(
 
 
 @router.get("/plans/{plan_id}", response_model=SubscriptionPlanRead)
+@with_log_context(
+    event_action="subscription.plans.get",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_subscription_plan(
     plan_id: uuid.UUID,
     db: AsyncSession = Depends(get_db)
@@ -65,6 +90,12 @@ async def get_subscription_plan(
 
 
 @router.put("/plans/{plan_id}", response_model=SubscriptionPlanRead)
+@with_log_context(
+    event_action="subscription.plans.update",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def update_subscription_plan(
     plan_id: uuid.UUID,
     data: SubscriptionPlanUpdate,
@@ -82,6 +113,12 @@ async def update_subscription_plan(
 
 
 @router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="subscription.plans.delete",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def delete_subscription_plan(
     plan_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -100,27 +137,102 @@ async def delete_subscription_plan(
 
 
 @router.post("/", response_model=SubscriptionRead, status_code=status.HTTP_201_CREATED)
+@with_log_context(
+    event_action="subscription.create",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def create_subscription(
-    data: SubscriptionCreate,
+    data: SubscriptionCreateSimple,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_active_superuser)
+    current_user: User = Depends(get_current_user)
 ):
     """
-    [ADMIN] Tạo và gán thủ công một gói đăng ký cho người dùng.
+    [USER] Tạo một gói đăng ký cho người dùng.
 
     **Chức năng:**
-    - API này dành riêng cho quản trị viên (superuser).
-    - Cho phép admin tạo một bản ghi `UserSubscription` mới và liên kết nó với một `user_id` và `subscription_id` (gói cước) cụ thể.
-    - Đây là một hành động quản trị, không nằm trong luồng đăng ký thông thường của người dùng.
-    - Hữu ích khi cần gán gói, nâng cấp, hoặc sửa lỗi đăng ký cho người dùng theo cách thủ công.
+    - API này cho phép người dùng đã đăng nhập đăng ký gói dịch vụ có giá tiền lớn hơn 0.
+    - Cho phép người dùng tạo một bản ghi `UserSubscription` mới và liên kết nó với `subscription_id` (gói cước) cụ thể.
+    - Người dùng chỉ có thể đăng ký cho chính mình.
+    - Người dùng chỉ có thể đăng ký gói có giá tiền lớn hơn gói hiện tại hoặc khi gói hiện tại đã hết hạn.
+    - Hữu ích trong luồng đăng ký thông thường của người dùng.
 
     **Tham số:**
-    - `data`: Chứa `user_id` và `subscription_id` cần gán.
+    - `data`: Chứa `subscription_id` cần gán.
     """
-    return await UserSubscriptionService.create_subscription(db, data)
+    # Kiểm tra xem gói đăng ký mới có tồn tại không
+    new_subscription_plan = await db.get(Subscription, data.subscription_id)
+    if not new_subscription_plan:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy gói đăng ký"
+        )
+    
+    # Không cho đăng ký gói có giá nhỏ hơn 0
+    if new_subscription_plan.price <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Gói đăng ký miễn phí chỉ có thể được gán bởi quản trị viên"
+        )
+    
+    # Kiểm tra gói đăng ký hiện tại của người dùng
+    existing_subscription = await SubscriptionRepository.get_by_user_id(db, current_user.id)
+    
+    # Nếu người dùng đã có gói đăng ký
+    if existing_subscription:
+        # Lấy thông tin gói cước hiện tại
+        current_plan = existing_subscription.subscription_plan
+        
+        # Kiểm tra xem gói hiện tại có hết hạn chưa
+        is_expired = False
+        if existing_subscription.end_date and existing_subscription.end_date.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
+            is_expired = True
+        
+        # Nếu gói chưa hết hạn và đang hoạt động, kiểm tra giá tiền
+        if not is_expired and existing_subscription.is_active and new_subscription_plan.price <= current_plan.price:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn chỉ có thể đăng ký gói có giá tiền cao hơn gói hiện tại hoặc khi gói hiện tại đã hết hạn"
+            )
+        
+        # Cập nhật gói đăng ký hiện có thay vì tạo mới
+        # Tính toán end_date dựa trên duration_days của gói mới
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None)
+        end_date = start_date + timedelta(days=new_subscription_plan.duration_days)
+        
+        update_data = SubscriptionUpdate(
+            subscription_id=data.subscription_id,
+            start_date=start_date,
+            end_date=end_date,
+            is_active=False  # Đặt là False để chờ xác nhận thanh toán
+        )
+        
+        return await UserSubscriptionService.update_subscription(db, existing_subscription.id, update_data)
+    
+    # Nếu người dùng chưa có gói đăng ký, tạo mới
+    # Tính toán end_date dựa trên duration_days của gói
+    start_date = datetime.now(timezone.utc).replace(tzinfo=None)
+    end_date = start_date + timedelta(days=new_subscription_plan.duration_days)
+    
+    full_data = SubscriptionCreate(
+        user_id=current_user.id,
+        subscription_id=data.subscription_id,
+        start_date=start_date,
+        end_date=end_date,
+        is_active=False  # Đặt là False để chờ xác nhận thanh toán
+    )
+
+    return await UserSubscriptionService.create_subscription(db, full_data)
 
 
 @router.get("/", response_model=List[SubscriptionRead])
+@with_log_context(
+    event_action="subscription.list",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_subscriptions(
     skip: int = 0,
     limit: int = 100,
@@ -139,22 +251,40 @@ async def get_subscriptions(
     return await UserSubscriptionService.get_all_subscriptions(db, skip, limit)
 
 
-@router.get("/me", response_model=SubscriptionRead)
+@router.get("/me", response_model=MySubscriptionsRead)
+@with_log_context(
+    event_action="subscription.me.get",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_my_subscription(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
-    [USER] Lấy thông tin gói đăng ký của chính người dùng đang đăng nhập.
-
-    **Chức năng:**
-    - Bất kỳ người dùng nào đã đăng nhập cũng có thể gọi API này.
-    - Trả về chi tiết gói đăng ký (`UserSubscription`) mà họ đang sử dụng.
+    [USER] Lấy thông tin tất cả các gói đăng ký của chính người dùng đang đăng nhập.
     """
-    return await UserSubscriptionService.get_user_subscription(db, current_user.id)
+    video_sub_orm = await UserSubscriptionService.get_user_subscription(db, current_user.id)
+    chatbot_sub_orm = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, current_user.id)
+    
+    # Chuyển đổi tường minh từ SQLAlchemy model sang Pydantic DTO
+    video_sub_dto = SubscriptionRead.model_validate(video_sub_orm) if video_sub_orm else None
+    chatbot_sub_dto = UserChatbotSubscriptionRead.model_validate(chatbot_sub_orm) if chatbot_sub_orm else None
+
+    return MySubscriptionsRead(
+        video_subscription=video_sub_dto,
+        chatbot_subscription=chatbot_sub_dto
+    )
 
 
 @router.get("/{subscription_id}", response_model=SubscriptionPlanRead)
+@with_log_context(
+    event_action="subscription.plan_details.get",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def get_subscription_plan_details(
     subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -172,6 +302,12 @@ async def get_subscription_plan_details(
 
 
 @router.put("/{user_subscription_id}", response_model=SubscriptionRead)
+@with_log_context(
+    event_action="subscription.update",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def update_subscription(
     user_subscription_id: uuid.UUID,
     data: SubscriptionUpdate,
@@ -192,6 +328,12 @@ async def update_subscription(
 
 
 @router.post("/approve/{user_subscription_id}", response_model=SubscriptionRead)
+@with_log_context(
+    event_action="subscription.approve",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def approve_user_subscription(
     user_subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -208,6 +350,12 @@ async def approve_user_subscription(
     return await UserSubscriptionService.approve_subscription(db, user_subscription_id)
 
 @router.delete("/{user_subscription_id}", status_code=status.HTTP_204_NO_CONTENT)
+@with_log_context(
+    event_action="subscription.delete",
+    event_category="subscription",
+    source_layer="controller",
+    source_controller="subscription_controller",
+)
 async def delete_subscription(
     user_subscription_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

@@ -1,4 +1,0 @@
-- 1 account hệ thống tự xử lý
-- Nhiều account -> hệ thống cho user tự chọn -> lấy account_id -> backend gọi chính xác account đó
-- Google ủy quyền thành công -> chuyển hướng tới trang: /oauth/callback?code=4/0AX4...xyz&state=... -> Modify để cho user biết là đã thành công
-- Cần verify state

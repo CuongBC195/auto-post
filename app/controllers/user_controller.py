@@ -9,6 +9,7 @@ from app.services.user_service import UserService
 from app.middlewares.auth_middleware import get_current_user, get_current_active_superuser
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.models.user import User
+from app.logging.decorators import with_log_context
 
 router = APIRouter()
 
@@ -23,20 +24,32 @@ class APIKeyRead(BaseModel):
     gemini_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-async def register_user(
-    data: UserCreate,
-    db: AsyncSession = Depends(get_db)
-):
-    return await UserService.register_user(db=db, data=data)
+# @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+# async def register_user(
+#     data: UserCreate,
+#     db: AsyncSession = Depends(get_db)
+# ):
+#     return await UserService.register_user(db=db, data=data)
 
 @router.get("/me", response_model=UserRead)
+@with_log_context(
+    event_action="user.me.get",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def get_current_user_info(
     current_user: User = Depends(get_current_user)
 ):
     return current_user
 
 @router.put("/me", response_model=UserRead)
+@with_log_context(
+    event_action="user.me.update",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def update_current_user(
     data: UserUpdate,
     db: AsyncSession = Depends(get_db),
@@ -50,10 +63,22 @@ async def update_current_user(
     return await UserService.update_user(db=db, user_id=current_user.id, data=data)
 
 @router.get("/me/system-prompt", response_model=SystemPromptUpdate)
+@with_log_context(
+    event_action="user.me.system_prompt.get",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def get_system_prompt(current_user: User = Depends(get_current_user)):
     return {"custom_system_prompt": current_user.custom_system_prompt}
 
 @router.put("/me/system-prompt", response_model=SystemPromptUpdate)
+@with_log_context(
+    event_action="user.me.system_prompt.update",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def update_system_prompt(
     data: SystemPromptUpdate,
     db: AsyncSession = Depends(get_db),
@@ -63,6 +88,12 @@ async def update_system_prompt(
     return {"custom_system_prompt": user.custom_system_prompt}
 
 @router.put("/me/api-key", response_model=APIKeyRead)
+@with_log_context(
+    event_action="user.me.api_key.update",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def update_api_key(
     data: APIKeyUpdate,
     db: AsyncSession = Depends(get_db),
@@ -72,6 +103,12 @@ async def update_api_key(
     return updated_keys
 
 @router.get("/me/api-key", response_model=APIKeyRead)
+@with_log_context(
+    event_action="user.me.api_key.get",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def get_api_key(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -79,6 +116,12 @@ async def get_api_key(
     return await UserService.get_api_keys(db, current_user.id)
 
 @router.delete("/me/api-key", response_model=APIKeyRead)
+@with_log_context(
+    event_action="user.me.api_key.delete",
+    event_category="user",
+    source_layer="controller",
+    source_controller="user_controller",
+)
 async def delete_api_key(
     data: APIKeyUpdate = Body(...),
     db: AsyncSession = Depends(get_db),

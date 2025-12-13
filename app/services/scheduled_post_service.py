@@ -1,7 +1,7 @@
 from fastapi import HTTPException, status, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from datetime import datetime
-from typing import List, Optional, Dict
+from datetime import datetime, timedelta
+from typing import List, Optional, Dict, Any
 from zoneinfo import ZoneInfo
 import json
 import traceback
@@ -25,6 +25,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.future import select
 from app.models.platform_post import PlatformPost
 from app.models.social_account import SocialAccount
+
+# ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
+def now_vn_naive():
+    return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
 
 class ScheduledPostService:
@@ -92,13 +96,19 @@ class ScheduledPostService:
     @staticmethod
     async def publish_post_immediately(db: AsyncSession, post_id: uuid.UUID, current_user_id: uuid.UUID):
         """
-        Ngay lập tức đăng một bài đăng đã sẵn sàng.
+        Ngay lập tức đăng một bài đăng đã sẵn sàng sử dụng Celery task.
         """
         try:
-            await PublishingService.publish_post(db, post_id, current_user_id)
+            # Sử dụng Celery task để đăng bài thay vì gọi trực tiếp
+            from app.tasks.content_publisher_tasks import publish_single_post
+            
+            # Gọi task Celery để xử lý bất đồng bộ
+            task_result = publish_single_post.delay(str(post_id), str(current_user_id))
+            
+            # Trả về task_id để có thể theo dõi trạng thái task nếu cần
+            return {"task_id": task_result.id, "status": "processing"}
         except Exception as e:
-            # Lỗi đã được xử lý và commit trong PublishingService,
-            # ở đây chỉ cần ném lại lỗi để controller xử lý response
+            # Xử lý lỗi khi gọi Celery task
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Không thể đăng bài ngay lập tức: {str(e)}"
@@ -183,8 +193,8 @@ class ScheduledPostService:
                 "file_type": file_type,
                 "url": uploaded_urls,
                 "size_bytes": new_files_total_size,
-                "uploaded_at": datetime.utcnow(),
-                "updated_at": datetime.utcnow(),
+                "uploaded_at": now_vn_naive(),
+                "updated_at": now_vn_naive(),
                 "prompt_for_content": prompt,
                 "brand_name": brand_name,
                 "posting_purpose": posting_purpose
@@ -295,10 +305,48 @@ class ScheduledPostService:
 
         response = []
         for post in posts:
-            media_assets = [MediaAssetResponse.from_orm(asset) for asset in post.media_assets]
+            # Handle media assets with proper validation
+            media_assets = []
+            for asset in post.media_assets:
+                try:
+                    # Handle case where url might be a dict instead of string/list
+                    asset_data = {
+                        "id": asset.id,
+                        "user_id": asset.user_id,
+                        "storage_path": asset.storage_path,
+                        "file_name": asset.file_name,
+                        "file_type": asset.file_type,
+                        "duration": asset.duration,
+                        "brand_name": asset.brand_name,
+                        "posting_purpose": asset.posting_purpose,
+                        "uploaded_at": asset.uploaded_at,
+                        "updated_at": asset.updated_at,
+                        "prompt_for_content": asset.prompt_for_content
+                    }
+                    
+                    # Handle url field - convert dict to None if it's not a string/list
+                    if asset.url is not None:
+                        if isinstance(asset.url, (str, list)):
+                            asset_data["url"] = asset.url
+                        else:
+                            # If url is a dict (like {'deleted': True}), set to None
+                            asset_data["url"] = None
+                    else:
+                        asset_data["url"] = None
+                    
+                    media_assets.append(MediaAssetResponse.model_validate(asset_data))
+                except Exception as e:
+                    print(f"Error validating media asset {asset.id}: {e}")
+                    continue
+            
+            # Handle youtube metadata with proper validation
             youtube_metadata = None
-            if post.platform == "youtube" and post.youtube_metadata:
-                youtube_metadata = YouTubeMetadataResponse.from_orm(post.youtube_metadata)
+            if post.youtube_metadata is not None:
+                try:
+                    youtube_metadata = YouTubeMetadataResponse.model_validate(post.youtube_metadata)
+                except Exception as e:
+                    print(f"Error validating youtube metadata for post {post.id}: {e}")
+                    youtube_metadata = None
             
             # # Lấy thông tin profile picture từ social account
             # profile_picture = None
