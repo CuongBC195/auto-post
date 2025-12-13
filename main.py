@@ -51,7 +51,9 @@ from app.controllers import (
     zalo_bot_config_controller,
     zalo_oa_controller,
     zalo_oa_webhook_controller,
+    zalo_oa_webhook_controller,
     messenger_webhook_controller,
+    ignored_conversation_controller,
     order_controller,
     order_chatcustom_controller,
     user_sync_url_controller,
@@ -61,6 +63,7 @@ from app.controllers import (
 )
 from app.controllers.device_storage_controller import router as storage_router
 from fastapi import APIRouter
+from app.models.ignored_conversation import IgnoredConversation  # noqa: F401
 
 
 app = FastAPI(
@@ -143,6 +146,7 @@ app.include_router(zalo_bot_config_controller.router, prefix="/api/v1/zalo", tag
 app.include_router(zalo_oa_controller.router, prefix="/api/v1/zalo-oa", tags=["Zalo OA"])
 app.include_router(zalo_oa_webhook_controller.router, prefix="/api/v1/zalo-oa", tags=["Zalo OA Webhook"])
 app.include_router(messenger_webhook_controller.router, prefix="/api/v1/messenger", tags=["Messenger Webhook"])
+app.include_router(ignored_conversation_controller.router, prefix="/api/v1", tags=["Ignored Conversations"])
 app.include_router(staffzalo_controller.router, prefix="/api/v1", tags=["Staff Zalo"])
 app.include_router(order_controller.router, prefix="/api/v1", tags=["Orders"])
 app.include_router(order_chatcustom_controller.router, prefix="/api/v1", tags=["Orders Custom"])

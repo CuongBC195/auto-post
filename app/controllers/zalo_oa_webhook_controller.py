@@ -22,6 +22,7 @@ from app.models.oa_account import OaAccount
 from app.models.oa_token import OaToken
 from app.models.oa_blocked_user import OaBlockedUser
 from app.repositories.user_api_key_repository import UserApiKeyRepository
+from app.repositories.ignored_conversation_repository import IgnoredConversationRepository  # [NEW]
 from app.services.zalo_oa_service import ZaloOAService
 from app.tasks.zalo_oa_tasks import generate_and_send_zalo_oa_reply
 from app.logging.decorators import with_log_context
@@ -315,6 +316,13 @@ async def zalo_oa_webhook(
             if not text or not isinstance(text, str) or not text.strip():
                 return {"ok": True}
 
+            # [NEW] Check if ignored
+            is_ignored = await IgnoredConversationRepository.is_ignored(
+                db, owner_user_id, "zalo_oa", str(oa_id), str(partner_id)
+            )
+            if is_ignored:
+                return {"ok": True, "ignored": True}
+
             # Check paused state
             if _is_paused(owner_user_id, oa_id, partner_id):
                 pu = _get_pause_until(owner_user_id, oa_id, partner_id)
@@ -376,6 +384,13 @@ async def zalo_oa_webhook(
             # If image URL not present, nothing to do
             if not img_url:
                 return {"ok": True}
+
+            # [NEW] Check if ignored
+            is_ignored = await IgnoredConversationRepository.is_ignored(
+                db, owner_user_id, "zalo_oa", str(oa_id), str(partner_id)
+            )
+            if is_ignored:
+                return {"ok": True, "ignored": True}
 
             # Check paused state
             if _is_paused(owner_user_id, oa_id, partner_id):

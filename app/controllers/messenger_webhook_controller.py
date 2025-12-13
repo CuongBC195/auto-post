@@ -25,6 +25,7 @@ from app.services.chatbot_service import ChatbotService
 from app.utils.crypto import token_encryption
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
 from app.repositories.user_bot_control_repository import UserBotControlRepository
+from app.repositories.ignored_conversation_repository import IgnoredConversationRepository  # [NEW]
 from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
 from app.middlewares.subscription_middleware import check_active_subscription
 from app.tasks.messenger_tasks import generate_and_send_messenger_reply, send_facebook_comment_reply
@@ -228,6 +229,15 @@ async def _generate_reply(
         # On error checking control, be safe and allow processing
         pass
     chatbot = await _choose_chatbot(db, user_id, page_id)
+
+    # [NEW] Check if conversation is ignored
+    is_ignored = await IgnoredConversationRepository.is_ignored(
+        db, user_id, "messenger", str(page_id), str(psid)
+    )
+    if is_ignored:
+        # Logging optional but helpful
+        # logger.info(f"Skipping auto-reply for ignored thread: {psid} (page {page_id})")
+        return None
 
     # Fetch user API key (prefer Gemini)
     # We only have a lightweight User; load full if needed
