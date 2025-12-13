@@ -51,7 +51,6 @@ from app.controllers import (
     zalo_bot_config_controller,
     zalo_oa_controller,
     zalo_oa_webhook_controller,
-    zalo_oa_webhook_controller,
     messenger_webhook_controller,
     ignored_conversation_controller,
     order_controller,

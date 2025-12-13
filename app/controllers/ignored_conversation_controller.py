@@ -27,7 +27,7 @@ class IgnoredConversationResponse(IgnoredConversationBase):
     user_id: uuid.UUID
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 @router.get("/ignored-conversations", response_model=List[IgnoredConversationResponse])
 @with_log_context(
