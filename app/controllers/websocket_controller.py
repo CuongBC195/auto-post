@@ -102,8 +102,13 @@ async def _resolve_user_id_from_ws(websocket: WebSocket) -> str:
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized WebSocket connection")
 
 
-@router.websocket("/ws")
+@router.websocket("/ws", name="Main WebSocket Channel")
 async def websocket_endpoint(websocket: WebSocket):
+    """
+    WebSocket endpoint chính kết nối thời gian thực.
+    - **URL**: `ws://<domain>/api/v1/ws`
+    - **Auth**: Query param `?token=<JWT>` hoặc Header `Authorization: Bearer <JWT>` hoặc `X-API-Key`.
+    """
     # Xác thực trước khi chấp nhận kết nối
     try:
         user_id = await _resolve_user_id_from_ws(websocket)
@@ -133,7 +138,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 # API nhận dữ liệu từ worker/service và broadcast đến client
-@router.post("/ws/push")
+@router.post("/ws/push", summary="Push message to user via WebSocket", description="Gửi tin nhắn realtime xuống cho user cụ thể đang online.")
 @with_log_context(
     event_action="websocket.push",
     event_category="websocket",
