@@ -1,44 +1,4 @@
 from __future__ import annotations
-
-import hmac
-import hashlib
-import json
-from typing import Optional
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-
-import logging
-from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Form
-from fastapi.responses import PlainTextResponse
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-import httpx
-
-from app.database.database import get_db
-from app.configs.settings import settings
-from app.models.social_account import SocialAccount
-from app.models.messenger_message import MessengerMessage
-from app.models.messenger_bot_config import MessengerBotConfig
-from app.models.messenger_conversation_state import MessengerConversationState
-from app.models.user import User
-from app.services.chatbot_service import ChatbotService
-from app.utils.crypto import token_encryption
-from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
-from app.repositories.user_bot_control_repository import UserBotControlRepository
-from app.repositories.ignored_conversation_repository import IgnoredConversationRepository  # [NEW]
-from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
-from app.middlewares.subscription_middleware import check_active_subscription
-from app.tasks.messenger_tasks import generate_and_send_messenger_reply, send_facebook_comment_reply
-from app.logging.decorators import with_log_context
-
-logger = logging.getLogger(__name__)
-router = APIRouter()
-
-FACEBOOK_API_BASE_URL = settings.FACEBOOK_API_BASE_URL
-VERIFY_TOKEN: Optional[str] = getattr(settings, "FACEBOOK_VERIFY_TOKEN", None)
-APP_SECRET: Optional[str] = getattr(settings, "FACEBOOK_APP_SECRET", None)
-
-
 def _now_vn_naive() -> datetime:
     return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
@@ -131,6 +91,74 @@ def _extract_psid_from_event(event) -> str | None:
         return event.get("sender", {}).get("id")
     except Exception:
         return None
+
+import hmac
+import hashlib
+import json
+from typing import Optional
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import logging
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Form, Query
+from fastapi.responses import PlainTextResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+import httpx
+
+from app.database.database import get_db
+from app.configs.settings import settings
+from app.models.social_account import SocialAccount
+from app.models.messenger_message import MessengerMessage
+from app.models.messenger_bot_config import MessengerBotConfig
+from app.models.messenger_conversation_state import MessengerConversationState
+from app.models.user import User
+from app.services.chatbot_service import ChatbotService
+from app.utils.crypto import token_encryption
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
+from app.repositories.user_bot_control_repository import UserBotControlRepository
+from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
+from app.middlewares.subscription_middleware import check_active_subscription
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+FACEBOOK_API_BASE_URL = settings.FACEBOOK_API_BASE_URL
+VERIFY_TOKEN: Optional[str] = getattr(settings, "FACEBOOK_VERIFY_TOKEN", None)
+APP_SECRET: Optional[str] = getattr(settings, "FACEBOOK_APP_SECRET", None)
+
+
+async def _push_message_to_websocket(user_id, page_id: str, sender_id: str, message_data: dict) -> None:
+    """
+    Push tin nhắn mới qua WebSocket để frontend nhận real-time.
+    Không block webhook nếu WebSocket fail.
+    """
+    try:
+        from app.controllers.websocket_controller import manager
+        
+        ws_message = {
+            "type": "new_message",
+            "event": "message_received",
+            "page_id": page_id,
+            "sender_id": sender_id,
+            "message": message_data,
+        }
+        
+        # Log chi tiết để debug
+        logger.info(
+            f"📨 Pushing message to WebSocket: user_id={user_id}, page_id={page_id}, sender_id={sender_id}, "
+            f"direction={message_data.get('direction')}, text={message_data.get('text', '')[:50]}..."
+        )
+        logger.debug(f"WebSocket message payload: {json.dumps(ws_message, ensure_ascii=False)}")
+        
+        await manager.broadcast_to_user(
+            str(user_id),
+            json.dumps(ws_message, ensure_ascii=False)
+        )
+        logger.info(f"✅ Successfully pushed message to WebSocket for user_id={user_id}")
+    except Exception as ws_error:
+        # Log lỗi nhưng không block webhook processing
+        logger.error(f"❌ Failed to push message via WebSocket: {ws_error}", exc_info=True)
 
 
 def _verify_signature(raw_body: bytes, signature_header: Optional[str]) -> bool:
@@ -305,12 +333,6 @@ async def _send_message_to_psid(page_access_token: str, psid: str, text: str) ->
 
 
 @router.get("/webhook")
-@with_log_context(
-    event_action="messenger.webhook.verify",
-    event_category="messenger_webhook",
-    source_layer="controller",
-    source_controller="messenger_webhook_controller",
-)
 async def verify_webhook(
     request: Request,
 ):
@@ -325,358 +347,303 @@ async def verify_webhook(
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verification failed")
 
 
-async def _process_feed_changes(db: AsyncSession, page_id: str | None, entry: dict) -> None:
-    # Handle feed comment changes (Page comments)
-    changes = entry.get("changes", [])
-    for change in changes:
-        try:
-            if change.get("field") != "feed":
-                continue
-            value = change.get("value") or {}
-            if (value.get("item") or "") != "comment":
-                continue
-            verb = value.get("verb") or ""
-            if verb not in ("add", "created"):
-                # Ignore edits/deletes
-                continue
+@router.post("/webhook")
+async def receive_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    raw = await request.body()
+    sig = request.headers.get("x-hub-signature-256")
+    logger.info(f"📥 Webhook received: signature={'present' if sig else 'missing'}")
+    if not _verify_signature(raw, sig):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
 
-            comment_id = value.get("comment_id") or value.get("id")
-            message = value.get("message") or ""
-            from_obj = value.get("from") or {}
-            author_id = str(from_obj.get("id") or "")
-            author_name = from_obj.get("name")
-            # ID của bài đăng gốc mà comment này thuộc về (nếu có)
-            post_id = value.get("post_id") or value.get("parent_id")
-
-            # Skip if comment is from the Page itself to avoid loops
-            if author_id and page_id and author_id == page_id:
-                continue
-
-            if not comment_id or not message:
-                continue
-
-            # Resolve account by Page ID from entry
-            user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
-            if not user_obj:
-                continue
-
-            dedupe_id = str(comment_id)
-            try:
-                logger.info(
-                    "[FB_COMMENT] enqueue reply task user_id=%s page_id=%s comment_id=%s dedupe_id=%s message=%s",
-                    getattr(user_obj, "id", None),
-                    page_id,
-                    comment_id,
-                    dedupe_id,
-                    (message[:200] if message else ""),
-                )
-                send_facebook_comment_reply.delay(
-                    str(user_obj.id),
-                    str(page_id or ""),
-                    str(comment_id),
-                    str(message),
-                    dedupe_id,
-                    str(author_name) if author_name is not None else None,
-                    str(post_id) if post_id is not None else None,
-                )
-                logger.info(
-                    "[FB_COMMENT] enqueue send_facebook_comment_reply OK for comment_id=%s",
-                    comment_id,
-                )
-            except Exception as e:
-                # best-effort, do not break webhook
-                try:
-                    logger.exception(
-                        "[FB_COMMENT] failed to enqueue send_facebook_comment_reply for comment_id=%s error=%s",
-                        comment_id,
-                        e,
-                    )
-                except Exception:
-                    pass
-        except Exception:
-            # Ignore single change failure
-            continue
-
-
-async def _process_single_messaging_event(db: AsyncSession, page_id: str | None, event: dict) -> None:
     try:
-        sender_id = event.get("sender", {}).get("id")
-        recipient_id = event.get("recipient", {}).get("id")
-        timestamp_ms = event.get("timestamp")
+        body = json.loads(raw.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
 
 
-        # Handle delivery/read receipts first (they do not include 'message')
-        delivery_obj = event.get("delivery")
-        if delivery_obj:
-            # Resolve account by Page ID from entry
-            user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
-            if user_obj:
-                mids = delivery_obj.get("mids") or []
-                if mids:
-                    from sqlalchemy import select as _select
-                    for d_mid in mids:
-                        existing = await db.execute(
-                            _select(MessengerMessage).where(
-                                MessengerMessage.message_mid == d_mid,
-                                MessengerMessage.direction == "out",
-                                MessengerMessage.user_id == user_obj.id,
+    if body.get("object") != "page":
+        # Not a page subscription
+        raise HTTPException(status_code=404, detail="Not a page subscription")
+
+    # Process entries
+    entries = body.get("entry", [])
+    for entry in entries:
+        page_id = str(entry.get("id")) if entry.get("id") else None
+        messaging_events = entry.get("messaging", [])
+        for event in messaging_events:
+            try:
+                sender_id = event.get("sender", {}).get("id")
+                recipient_id = event.get("recipient", {}).get("id")
+                timestamp_ms = event.get("timestamp")
+
+
+                # Handle delivery/read receipts first (they do not include 'message')
+                delivery_obj = event.get("delivery")
+                if delivery_obj:
+                    # Resolve account by Page ID from entry
+                    user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
+                    if user_obj:
+                        mids = delivery_obj.get("mids") or []
+                        if mids:
+                            from sqlalchemy import select as _select
+                            for d_mid in mids:
+                                existing = await db.execute(
+                                    _select(MessengerMessage).where(
+                                        MessengerMessage.message_mid == d_mid,
+                                        MessengerMessage.direction == "out",
+                                        MessengerMessage.user_id == user_obj.id,
+                                    )
+                                )
+                                mm = existing.scalars().first()
+                                if mm:
+                                    if mm.status != "read":  # keep 'read' as highest state
+                                        mm.status = "delivered"
+                                else:
+                                    # No echo/outbound persisted for this MID -> likely human-sent from page tools
+                                    psid = sender_id or _extract_psid_from_event(event)
+                                    if psid:
+                                        try:
+                                            ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id or "")
+                                            logger.info(
+                                                "Auto-pause decision: user_id=%s page_id=%s psid=%s ttl=%s reason=human_delivery",
+                                                user_obj.id,
+                                                page_id,
+                                                psid,
+                                                ttl,
+                                            )
+                                        except Exception:
+                                            ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id or "")
+                                        await _set_paused(db, user_obj.id, page_id or "", psid, ttl, reason="human_delivery")
+                            await db.commit()
+                    continue
+
+                read_obj = event.get("read")
+                if read_obj:
+                    # Resolve account by Page ID from entry
+                    user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
+                    if user_obj:
+                        watermark = read_obj.get("watermark")
+                        # For read: sender.id is PSID
+                        psid = sender_id or _extract_psid_from_event(event)
+                        if watermark and psid:
+                            from sqlalchemy import select as _select
+                            res = await db.execute(
+                                _select(MessengerMessage).where(
+                                    MessengerMessage.user_id == user_obj.id,
+                                    MessengerMessage.page_id == page_id,
+                                    MessengerMessage.direction == "out",
+                                    MessengerMessage.recipient_id == psid,
+                                    MessengerMessage.timestamp_ms <= watermark,
+                                )
                             )
-                        )
-                        mm = existing.scalars().first()
-                        if mm:
-                            if mm.status != "read":  # keep 'read' as highest state
-                                mm.status = "delivered"
+                            for mm in res.scalars().all():
+                                mm.status = "read"
+                            await db.commit()
+                    continue
+
+                # Process message events: handle echo first (logging + auto-pause), then inbound text
+                message_obj = event.get("message")
+                if not message_obj:
+                    continue
+                if message_obj.get("is_echo"):
+                    # Store echo as outgoing for record; if echo không phải của app => auto-pause TTL
+                    # Quan trọng: tra cứu theo PAGE_ID (entry.id), không dùng recipient_id (PSID)
+                    user_obj, page_token, acc = await _get_user_and_page_token_by_page_id(db, page_id or "")
+                    if user_obj:
+                        # Avoid duplicate by mid
+                        mid = message_obj.get("mid")
+                        if mid:
+                            from sqlalchemy import select as _select
+                            existing = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid))
+                            already = existing.scalars().first() is not None
                         else:
-                            # No echo/outbound persisted for this MID -> likely human-sent from page tools
-                            psid = sender_id or _extract_psid_from_event(event)
+                            already = False
+                        # Lưu echo out nếu chưa có
+                        if not already:
+                            msg = MessengerMessage(
+                                user_id=user_obj.id,
+                                page_id=page_id,  # always store Page ID here
+                                sender_id=sender_id,
+                                recipient_id=recipient_id or page_id,
+                                message_mid=mid,
+                                message_text=message_obj.get("text"),
+                                attachments=message_obj.get("attachments"),
+                                timestamp_ms=timestamp_ms,
+                                direction="out",
+                                status="replied",
+                            )
+                            db.add(msg)
+                            await db.commit()
+                            
+                            # Push tin nhắn outbound qua WebSocket để frontend cập nhật real-time
+                            psid_for_ws = _extract_psid_from_event(event) or recipient_id or ""
+                            if psid_for_ws:
+                                await _push_message_to_websocket(
+                                    user_obj.id,
+                                    page_id,
+                                    psid_for_ws,
+                                    {
+                                        "id": str(msg.id),
+                                        "mid": mid,
+                                        "text": message_obj.get("text"),
+                                        "direction": "out",
+                                        "timestamp_ms": timestamp_ms,
+                                        "attachments": message_obj.get("attachments"),
+                                        "status": "replied",
+                                    }
+                                )
+
+                        # Phát hiện echo từ người thật (không phải app hiện tại)
+                        app_id = message_obj.get("app_id")
+                        is_human_echo = (app_id is None) or (str(app_id) != str(settings.FACEBOOK_APP_ID))
+                        if is_human_echo:
+                            ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id)
+                            # PSID trong echo là recipient.id
+                            psid = _extract_psid_from_event(event) or recipient_id or ""
                             if psid:
                                 try:
-                                    ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id or "")
                                     logger.info(
-                                        "Auto-pause decision: user_id=%s page_id=%s psid=%s ttl=%s reason=human_delivery",
+                                        "Auto-pause decision: user_id=%s page_id=%s psid=%s ttl=%s reason=human_echo",
                                         user_obj.id,
                                         page_id,
                                         psid,
                                         ttl,
                                     )
                                 except Exception:
-                                    ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id or "")
-                                await _set_paused(db, user_obj.id, page_id or "", psid, ttl, reason="human_delivery")
-                    await db.commit()
-            return
+                                    pass
+                                await _set_paused(db, user_obj.id, page_id, psid, ttl, reason="human_echo")
+                    continue
 
-        read_obj = event.get("read")
-        if read_obj:
-            # Resolve account by Page ID from entry
-            user_obj, _, _ = await _get_user_and_page_token_by_page_id(db, page_id or "")
-            if user_obj:
-                watermark = read_obj.get("watermark")
-                # For read: sender.id is PSID
-                psid = sender_id or _extract_psid_from_event(event)
-                if watermark and psid:
-                    from sqlalchemy import select as _select
-                    res = await db.execute(
-                        _select(MessengerMessage).where(
-                            MessengerMessage.user_id == user_obj.id,
-                            MessengerMessage.page_id == page_id,
-                            MessengerMessage.direction == "out",
-                            MessengerMessage.recipient_id == psid,
-                            MessengerMessage.timestamp_ms <= watermark,
-                        )
-                    )
-                    for mm in res.scalars().all():
-                        mm.status = "read"
-                    await db.commit()
-            return
+                text = message_obj.get("text")
+                if not text:
+                    # Optionally ignore non-text attachments for now
+                    continue
 
-        # Process message events: handle echo first (logging + auto-pause), then inbound text
-        message_obj = event.get("message")
-        if not message_obj:
-            return
-        if message_obj.get("is_echo"):
-            # Store echo as outgoing for record; if echo không phải của app => auto-pause TTL
-            # Quan trọng: tra cứu theo PAGE_ID (entry.id), không dùng recipient_id (PSID)
-            user_obj, page_token, acc = await _get_user_and_page_token_by_page_id(db, page_id or "")
-            if user_obj:
-                # Avoid duplicate by mid
+                # Find user and page access token
+                user_obj, page_token, acc = await _get_user_and_page_token_by_page_id(db, recipient_id or page_id or "")
+                if not user_obj or not page_token:
+                    # Cannot process without mapping or token; skip persisting to avoid orphaned records
+                    continue
+
+                # Save inbound message
+                # Avoid duplicate inbound by mid
                 mid = message_obj.get("mid")
                 if mid:
                     from sqlalchemy import select as _select
-                    existing = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid))
-                    already = existing.scalars().first() is not None
-                else:
-                    already = False
-                # Lưu echo out nếu chưa có
-                if not already:
-                    msg = MessengerMessage(
-                        user_id=user_obj.id,
-                        page_id=page_id,  # always store Page ID here
-                        sender_id=sender_id,
-                        recipient_id=recipient_id or page_id,
-                        message_mid=mid,
-                        message_text=message_obj.get("text"),
-                        attachments=message_obj.get("attachments"),
-                        timestamp_ms=timestamp_ms,
-                        direction="out",
-                        status="replied",
-                    )
-                    db.add(msg)
-                    await db.commit()
+                    existing_in = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid))
+                    ex = existing_in.scalars().first()
+                    if ex:
+                        logger.debug(f"Duplicate message detected (mid={mid}), skipping")
+                        continue
 
-                # Phát hiện echo từ người thật (không phải app hiện tại)
-                app_id = message_obj.get("app_id")
-                is_human_echo = (app_id is None) or (str(app_id) != str(settings.FACEBOOK_APP_ID))
-                if is_human_echo:
-                    ttl = await _get_pause_ttl_minutes(db, user_obj.id, page_id)
-                    # PSID trong echo là recipient.id
-                    psid = _extract_psid_from_event(event) or recipient_id or ""
-                    if psid:
-                        try:
-                            logger.info(
-                                "Auto-pause decision: user_id=%s page_id=%s psid=%s ttl=%s reason=human_echo",
-                                user_obj.id,
-                                page_id,
-                                psid,
-                                ttl,
-                            )
-                        except Exception:
-                            pass
-                        await _set_paused(db, user_obj.id, page_id, psid, ttl, reason="human_echo")
-            return
-
-        text = message_obj.get("text")
-        if not text:
-            # Optionally ignore non-text attachments for now
-            return
-
-        # Find user and page access token
-        user_obj, page_token, acc = await _get_user_and_page_token_by_page_id(db, recipient_id or page_id or "")
-        if not user_obj or not page_token:
-            # Cannot process without mapping or token; skip persisting to avoid orphaned records
-            return
-
-        # Save inbound message
-        # Avoid duplicate inbound by mid
-        mid = message_obj.get("mid")
-        if mid:
-            from sqlalchemy import select as _select
-            existing_in = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid))
-            ex = existing_in.scalars().first()
-            if ex:
-                return
-
-        inbound = MessengerMessage(
-            user_id=user_obj.id,
-            page_id=recipient_id or page_id,
-            sender_id=sender_id,
-            recipient_id=recipient_id or page_id,
-            message_mid=mid,
-            message_text=text,
-            attachments=message_obj.get("attachments"),
-            timestamp_ms=timestamp_ms,
-            direction="in",
-            status="received",
-        )
-        db.add(inbound)
-        await db.commit()
-
-        # Check paused state before generating reply
-        page_for_conv = (recipient_id or page_id)
-        paused = await _is_paused(db, user_obj.id, page_for_conv, sender_id)
-        if paused:
-            try:
+                # Log khi nhận tin nhắn từ đối phương
                 logger.info(
-                    "Conversation paused: page_id=%s psid=%s - skip auto-reply",
-                    page_for_conv,
-                    sender_id,
+                    f"📩 INBOUND MESSAGE RECEIVED: page_id={recipient_id or page_id}, "
+                    f"sender_id={sender_id}, text={text[:100]}..., mid={mid}"
                 )
-            except Exception:
-                pass
-            # Đang tạm dừng: không trả lời
-            return
 
-        # Generate reply via chatbot
-        try:
-            generate_and_send_messenger_reply.delay(
-                str(user_obj.id),
-                str(page_for_conv),
-                str(sender_id),
-                str(text),
-                mid,
-            )
-        except Exception:
-            pass
-        # Send reply back to PSID
-        # Don't insert outbound here; rely on echo event to record official send
-    except Exception as e:
-        # Best-effort: do not block webhook on single event failure
-        try:
-            if "recipient_id" in locals() or "page_id" in locals():
-                # If we already have a record with the same mid, update it instead of inserting a duplicate
-                mid_existing = event.get("message", {}).get("mid") if event.get("message") else None
-                if mid_existing:
-                    from sqlalchemy import select as _select
-                    result = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid_existing))
-                    existing_msg = result.scalars().first()
-                    if existing_msg:
-                        existing_msg.status = "error"
-                        existing_msg.error = str(e)
-                        await db.commit()
-                        return
-
-                fail = MessengerMessage(
-                    user_id=user_obj.id if "user_obj" in locals() and user_obj else None,
+                inbound = MessengerMessage(
+                    user_id=user_obj.id,
                     page_id=recipient_id or page_id,
                     sender_id=sender_id,
                     recipient_id=recipient_id or page_id,
-                    message_mid=mid_existing,
-                    message_text=event.get("message", {}).get("text") if event.get("message") else None,
-                    attachments=event.get("message", {}).get("attachments") if event.get("message") else None,
-                    timestamp_ms=event.get("timestamp"),
+                    message_mid=mid,
+                    message_text=text,
+                    attachments=message_obj.get("attachments"),
+                    timestamp_ms=timestamp_ms,
                     direction="in",
-                    status="error",
-                    error=str(e),
+                    status="received",
                 )
-                db.add(fail)
+                db.add(inbound)
                 await db.commit()
-        except Exception:
-            pass
+                
+                logger.info(
+                    f"💾 Message saved to database: id={inbound.id}, user_id={user_obj.id}, "
+                    f"page_id={recipient_id or page_id}, sender_id={sender_id}"
+                )
 
+                # Push tin nhắn inbound qua WebSocket để frontend nhận real-time
+                page_for_conv = (recipient_id or page_id)
+                await _push_message_to_websocket(
+                    user_obj.id,
+                    page_for_conv,
+                    sender_id,
+                    {
+                        "id": str(inbound.id),
+                        "mid": mid,
+                        "text": text,
+                        "direction": "in",
+                        "timestamp_ms": timestamp_ms,
+                        "attachments": message_obj.get("attachments"),
+                        "status": "received",
+                    }
+                )
 
-async def _process_messaging_events(db: AsyncSession, page_id: str | None, entry: dict) -> None:
-    messaging_events = entry.get("messaging", [])
-    for event in messaging_events:
-        await _process_single_messaging_event(db, page_id, event)
+                # Check paused state before generating reply
+                page_for_conv = (recipient_id or page_id)
+                paused = await _is_paused(db, user_obj.id, page_for_conv, sender_id)
+                if paused:
+                    try:
+                        logger.info(
+                            "Conversation paused: page_id=%s psid=%s - skip auto-reply",
+                            page_for_conv,
+                            sender_id,
+                        )
+                    except Exception:
+                        pass
+                    # Đang tạm dừng: không trả lời
+                    continue
 
+                # Generate reply via chatbot
+                reply = await _generate_reply(db, user_obj.id, page_for_conv, sender_id, text)
 
-@router.post("/webhook")
-async def receive_webhook(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-):
-    """Facebook Messenger Webhook receiver.
-    
-    This endpoint receives webhook events from Facebook Messenger.
-    Must return 200 quickly to acknowledge receipt.
-    """
-    try:
-        raw = await request.body()
-    except Exception as e:
-        logger.error(f"Failed to read request body: {e}")
-        return {"status": "EVENT_RECEIVED"}
-    
-    sig = request.headers.get("x-hub-signature-256")
-    if not _verify_signature(raw, sig):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
+                if reply:
+                    # Send reply back to PSID
+                    await _send_message_to_psid(page_token, sender_id, reply)
+                    # Don't insert outbound here; rely on echo event to record official send
 
-    try:
-        body = json.loads(raw.decode("utf-8")) if raw else {}
-    except Exception as e:
-        logger.error(f"Failed to parse JSON body: {e}")
-        return {"status": "EVENT_RECEIVED"}
+            except Exception as e:
+                # Best-effort: do not block webhook on single event failure
+                try:
+                    if recipient_id or page_id:
+                        # If we already have a record with the same mid, update it instead of inserting a duplicate
+                        mid_existing = event.get("message", {}).get("mid") if event.get("message") else None
+                        if mid_existing:
+                            from sqlalchemy import select as _select
+                            result = await db.execute(_select(MessengerMessage).where(MessengerMessage.message_mid == mid_existing))
+                            existing_msg = result.scalars().first()
+                            if existing_msg:
+                                existing_msg.status = "error"
+                                existing_msg.error = str(e)
+                                await db.commit()
+                                continue
 
-    if body.get("object") != "page":
-        # Not a page subscription - still return 200 to avoid Facebook retries
-        return {"status": "EVENT_RECEIVED"}
-
-    # Process entries
-    entries = body.get("entry", [])
-    for entry in entries:
-        page_id = str(entry.get("id")) if entry.get("id") else None
-        await _process_feed_changes(db, page_id, entry)
-        await _process_messaging_events(db, page_id, entry)
+                        fail = MessengerMessage(
+                            user_id=user_obj.id if 'user_obj' in locals() and user_obj else None,
+                            page_id=recipient_id or page_id,
+                            sender_id=sender_id,
+                            recipient_id=recipient_id or page_id,
+                            message_mid=mid_existing,
+                            message_text=event.get("message", {}).get("text") if event.get("message") else None,
+                            attachments=event.get("message", {}).get("attachments") if event.get("message") else None,
+                            timestamp_ms=event.get("timestamp"),
+                            direction="in",
+                            status="error",
+                            error=str(e),
+                        )
+                        db.add(fail)
+                        await db.commit()
+                except Exception:
+                    pass
 
     return {"status": "EVENT_RECEIVED"}
 
 
 # ---------------- Bot config (toggle) endpoints ----------------
 @router.get("/bot-config/{page_id}")
-@with_log_context(
-    event_action="messenger.bot_config.get",
-    event_category="messenger_webhook",
-    source_layer="controller",
-    source_controller="messenger_webhook_controller",
-)
 async def get_bot_config(
     page_id: str,
     current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
@@ -700,12 +667,6 @@ async def get_bot_config(
 
 
 @router.put("/bot-config/{page_id}")
-@with_log_context(
-    event_action="messenger.bot_config.set",
-    event_category="messenger_webhook",
-    source_layer="controller",
-    source_controller="messenger_webhook_controller",
-)
 async def set_bot_config(
     page_id: str,
     payload: dict,
@@ -755,13 +716,213 @@ async def set_bot_config(
     }
 
 
+@router.get("/messages")
+async def get_messenger_messages(
+    page_id: str = Query(..., description="Facebook Page ID"),
+    psid: str = Query(..., description="PSID của người gửi (sender_id)"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    """
+    Lấy tin nhắn Messenger từ database (không phải Facebook Graph API).
+    Endpoint này cho phép frontend query tin nhắn đã được lưu trong database,
+    hỗ trợ real-time khi kết hợp với WebSocket.
+    """
+    # Verify page ownership
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    # Query messages from database
+    base_stmt = select(MessengerMessage).where(
+        MessengerMessage.user_id == current_user.id,
+        MessengerMessage.page_id == page_id,
+        MessengerMessage.sender_id == psid,
+    )
+    
+    # Count total
+    count_stmt = select(func.count()).select_from(MessengerMessage).where(
+        MessengerMessage.user_id == current_user.id,
+        MessengerMessage.page_id == page_id,
+        MessengerMessage.sender_id == psid,
+    )
+    total_result = await db.execute(count_stmt)
+    total = total_result.scalar_one()
+    
+    # Order and pagination
+    if order == "desc":
+        base_stmt = base_stmt.order_by(MessengerMessage.timestamp_ms.desc())
+    else:
+        base_stmt = base_stmt.order_by(MessengerMessage.timestamp_ms.asc())
+    
+    base_stmt = base_stmt.offset(offset).limit(limit)
+    result = await db.execute(base_stmt)
+    messages = result.scalars().all()
+    
+    return {
+        "data": [{
+            "id": str(m.id),
+            "message_mid": m.message_mid,
+            "text": m.message_text,
+            "direction": m.direction,
+            "timestamp_ms": m.timestamp_ms,
+            "status": m.status,
+            "attachments": m.attachments,
+            "created_at": m.created_at.isoformat() if m.created_at else None,
+        } for m in messages],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "page_id": page_id,
+        "psid": psid,
+    }
+
+
+@router.get("/messages/latest")
+async def get_latest_messages(
+    page_id: str = Query(..., description="Facebook Page ID"),
+    psid: str = Query(None, description="PSID của người gửi (sender_id), optional"),
+    limit: int = Query(10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    """
+    Lấy tin nhắn mới nhất từ database để kiểm tra xem có tin nhắn mới không.
+    Hữu ích để debug và verify webhook đang hoạt động.
+    """
+    # Verify page ownership
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    # Query latest messages
+    base_stmt = select(MessengerMessage).where(
+        MessengerMessage.user_id == current_user.id,
+        MessengerMessage.page_id == page_id,
+    )
+    
+    if psid:
+        base_stmt = base_stmt.where(MessengerMessage.sender_id == psid)
+    
+    base_stmt = base_stmt.order_by(MessengerMessage.timestamp_ms.desc()).limit(limit)
+    result = await db.execute(base_stmt)
+    messages = result.scalars().all()
+    
+    return {
+        "data": [{
+            "id": str(m.id),
+            "message_mid": m.message_mid,
+            "text": m.message_text,
+            "direction": m.direction,
+            "sender_id": m.sender_id,
+            "timestamp_ms": m.timestamp_ms,
+            "status": m.status,
+            "created_at": m.created_at.isoformat() if m.created_at else None,
+        } for m in messages],
+        "count": len(messages),
+        "page_id": page_id,
+        "psid": psid,
+    }
+
+
+@router.get("/webhook/debug")
+async def debug_webhook_status(
+    page_id: str = Query(..., description="Facebook Page ID"),
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+):
+    """
+    Debug endpoint để kiểm tra:
+    - Webhook có nhận được tin nhắn không
+    - Tin nhắn mới nhất là gì
+    - WebSocket có hoạt động không
+    """
+    # Verify page ownership
+    stmt = select(SocialAccount).where(
+        SocialAccount.user_id == current_user.id,
+        SocialAccount.platform == "facebook",
+        SocialAccount.account_id == page_id,
+        SocialAccount.is_active == True,
+    )
+    res = await db.execute(stmt)
+    acc: SocialAccount | None = res.scalars().first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Page hoặc Page không hoạt động")
+
+    # Get latest messages
+    latest_stmt = select(MessengerMessage).where(
+        MessengerMessage.user_id == current_user.id,
+        MessengerMessage.page_id == page_id,
+    ).order_by(MessengerMessage.timestamp_ms.desc()).limit(5)
+    
+    latest_result = await db.execute(latest_stmt)
+    latest_messages = latest_result.scalars().all()
+    
+    # Count messages by direction
+    count_in_stmt = select(func.count()).select_from(MessengerMessage).where(
+        MessengerMessage.user_id == current_user.id,
+        MessengerMessage.page_id == page_id,
+        MessengerMessage.direction == "in",
+    )
+    count_out_stmt = select(func.count()).select_from(MessengerMessage).where(
+        MessengerMessage.user_id == current_user.id,
+        MessengerMessage.page_id == page_id,
+        MessengerMessage.direction == "out",
+    )
+    
+    count_in = (await db.execute(count_in_stmt)).scalar_one()
+    count_out = (await db.execute(count_out_stmt)).scalar_one()
+    
+    # Check WebSocket connections
+    try:
+        from app.controllers.websocket_controller import manager
+        ws_connected = str(current_user.id) in manager._by_user
+        ws_connections = len(manager._by_user.get(str(current_user.id), set())) if ws_connected else 0
+    except Exception:
+        ws_connected = False
+        ws_connections = 0
+    
+    return {
+        "page_id": page_id,
+        "user_id": str(current_user.id),
+        "websocket": {
+            "connected": ws_connected,
+            "connections_count": ws_connections,
+        },
+        "messages": {
+            "total_inbound": count_in,
+            "total_outbound": count_out,
+            "latest": [{
+                "id": str(m.id),
+                "direction": m.direction,
+                "sender_id": m.sender_id,
+                "text": m.message_text[:50] if m.message_text else None,
+                "timestamp_ms": m.timestamp_ms,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            } for m in latest_messages],
+        },
+        "status": "ok" if latest_messages else "no_messages_yet",
+    }
+
+
 @router.post("/messages/send")
-@with_log_context(
-    event_action="messenger.messages.send",
-    event_category="messenger_webhook",
-    source_layer="controller",
-    source_controller="messenger_webhook_controller",
-)
 async def send_message_to_psid(
     payload: dict,
     db: AsyncSession = Depends(get_db),
@@ -840,12 +1001,6 @@ async def send_message_to_psid(
 
 
 @router.post("/messages/send-image")
-@with_log_context(
-    event_action="messenger.messages.send_image",
-    event_category="messenger_webhook",
-    source_layer="controller",
-    source_controller="messenger_webhook_controller",
-)
 async def send_image_message(
     page_id: str = Form(...),
     psid: str = Form(...),

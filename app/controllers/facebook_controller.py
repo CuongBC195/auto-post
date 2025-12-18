@@ -37,6 +37,35 @@ FACEBOOK_SCOPE = ",".join([
     "instagram_content_publish", "instagram_manage_insights","pages_messaging"
 ])
 
+async def _subscribe_page_to_webhook(page_id: str, page_access_token: str):
+    """
+    Hàm nội bộ: Gửi request lên Facebook để đăng ký Webhook cho Page
+    """
+    url = f"https://graph.facebook.com/v23.0/{page_id}/subscribed_apps"
+    
+    # Các quyền quan trọng cần subscribe để Chatbot hoạt động
+    subscribed_fields = [
+        "messages", 
+        "messaging_postbacks", 
+        "messaging_optins", 
+        "message_deliveries", 
+        "message_reads"
+    ]
+    
+    params = {
+        "access_token": page_access_token,
+        "subscribed_fields": ",".join(subscribed_fields)
+    }
+
+    async with httpx.AsyncClient() as client:
+        try:
+            response = await client.post(url, params=params)
+            if response.status_code == 200:
+                print(f"✅ Auto-subscribe thành công cho Page ID: {page_id}")
+            else:
+                print(f"⚠️ Lỗi subscribe Page {page_id}: {response.text}")
+        except Exception as e:
+            print(f"❌ Exception khi subscribe Page {page_id}: {str(e)}")
 
 # ==============================
 # 1. Khởi tạo liên kết Facebook
@@ -48,6 +77,7 @@ FACEBOOK_SCOPE = ",".join([
     source_layer="controller",
     source_controller="facebook_controller",
 )
+
 async def initiate_facebook_auth(current_user=Depends(check_active_subscription(required_max_social_accounts=1))):
     """
     Trả về URL để frontend redirect đến Facebook OAuth. Nhúng user_id vào state (base64).
@@ -120,6 +150,26 @@ async def facebook_callback(
         saved_accounts = await FacebookService.add_all_facebook_pages(
             db=db, user_id=user_id, data=token_request
         )
+        try:
+            accounts_url = "https://graph.facebook.com/v23.0/me/accounts"
+            acc_params = {"access_token": user_access_token, "limit": 100}
+            
+            async with httpx.AsyncClient() as client:
+                acc_res = await client.get(accounts_url, params=acc_params)
+                if acc_res.status_code == 200:
+                    pages_data = acc_res.json().get("data", [])
+                    
+                    # Chạy vòng lặp đăng ký cho từng Page
+                    # Có thể dùng asyncio.gather nếu muốn nhanh hơn, ở đây dùng for loop cho an toàn
+                    for page in pages_data:
+                        p_id = page.get("id")
+                        p_token = page.get("access_token")
+                        if p_id and p_token:
+                            await _subscribe_page_to_webhook(p_id, p_token)
+        except Exception as sub_ex:
+            # Không để lỗi subscribe làm crash luồng đăng nhập chính
+            print(f"⚠️ Cảnh báo: Lỗi trong quá trình auto-subscribe webhook: {sub_ex}")
+            traceback.print_exc()
         html_content = """
         <!DOCTYPE html>
         <html>
@@ -342,10 +392,11 @@ async def get_conversation_messages(
     conversation_id: str,
     page_id: str = Query(..., description="Facebook Page ID để lấy PAT"),
     limit: int = Query(20, ge=1, le=50),
+    after: str | None = Query(None, description="Cursor để tải tin nhắn cũ hơn (Lazy load)"), # 👈 Thêm tham số này
     db: AsyncSession = Depends(get_db),
     current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
 ):
-    # Tìm Page thuộc user và giải mã PAT
+    # 1. Logic lấy PAT (Giữ nguyên)
     stmt = select(SocialAccount).where(
         SocialAccount.user_id == current_user.id,
         SocialAccount.platform == "facebook",
@@ -353,7 +404,8 @@ async def get_conversation_messages(
         SocialAccount.is_active == True,
     )
     res = await db.execute(stmt)
-    acc: SocialAccount | None = res.scalars().first()
+    acc = res.scalars().first()
+    
     if not acc:
         raise HTTPException(404, detail="Không tìm thấy Page hoặc Page không hoạt động")
 
@@ -362,19 +414,33 @@ async def get_conversation_messages(
     except Exception:
         raise HTTPException(400, detail="Token Page không hợp lệ")
 
-    # Expand messages với các trường cần thiết, giới hạn 20 theo khuyến nghị
-    url = f"{settings.FACEBOOK_API_BASE_URL}/{conversation_id}"
-    fields = f"messages.limit({limit}){{id,created_time,from,to,message,attachments{{id,image_data,mime_type,name,size}}}}"
-    params = {"access_token": pat, "fields": fields}
+    # 2. Thay đổi URL để query trực tiếp vào Edge "messages"
+    # Thay vì query vào ID hội thoại rồi expand, ta query thẳng vào list messages
+    url = f"{settings.FACEBOOK_API_BASE_URL}/{conversation_id}/messages"
+    
+    # Các trường cần lấy
+    fields = "id,created_time,from,to,message,attachments{id,image_data,mime_type,name,size}"
+    
+    params = {
+        "access_token": pat,
+        "limit": limit,
+        "fields": fields
+    }
+
+    # 3. Inject cursor "after" nếu có
+    if after:
+        params["after"] = after
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         r = await client.get(url, params=params)
+        
         if r.status_code != 200:
             try:
                 err = r.json()
             except Exception:
                 err = {"error": {"message": r.text}}
             raise HTTPException(r.status_code, detail=err)
+            
         return r.json()
 
 
