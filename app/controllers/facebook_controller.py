@@ -8,6 +8,7 @@ import traceback
 import base64
 import json
 import secrets
+from fastapi.responses import HTMLResponse
 
 from app.database.database import get_db
 from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
@@ -119,11 +120,30 @@ async def facebook_callback(
         saved_accounts = await FacebookService.add_all_facebook_pages(
             db=db, user_id=user_id, data=token_request
         )
-        return [FacebookResponse.model_validate(acc) for acc in saved_accounts]
+        html_content = """
+        <!DOCTYPE html>
+        <html>
+            <head>
+                <title>Facebook Login Success</title>
+            </head>
+            <body>
+                <script>
+                    // Cách 1: Đóng cửa sổ ngay lập tức
+                    window.close();
+
+                    // Fallback: Nếu trình duyệt chặn window.close(), hiện thông báo
+                    if (!window.closed) {
+                        document.body.innerHTML = "<h3>Đăng nhập thành công! Bạn có thể đóng cửa sổ này.</h3>";
+                    }
+                </script>
+            </body>
+        </html>
+        """
+        return HTMLResponse(content=html_content, status_code=200)
 
     except httpx.HTTPStatusError as e:
         error_msg = e.response.json().get("error", {}).get("message", e.response.text)
-        raise HTTPException(e.response.status_code, detail=error_msg)
+        return HTMLResponse(content=f"<script>alert('Lỗi: {error_msg}'); window.close();</script>", status_code=400)
 
     except Exception as e:
         traceback.print_exc()
