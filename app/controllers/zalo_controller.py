@@ -12,6 +12,7 @@ from app.middlewares.api_key_middleware import validate_api_key, api_key_header
 from app.models.user import User
 from app.configs.settings import settings
 from app.logging.decorators import with_log_context
+from app.models.user_zalo_session import UserZaloSession
 
 router = APIRouter()
 
@@ -31,60 +32,117 @@ async def login_qr_stream(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Tạo QR code để đăng nhập Zalo và stream events.
-    
-    - **current_user**: Người dùng hiện tại được xác thực từ token
+    Tạo QR code và stream events. Chặn 1 Zalo Account login trên 2 Users.
     """
-    
     user = current_user
+    
+    # Biến lưu tạm tên Zalo khi quét mã (vì tên đến trước, UID đến sau)
+    temp_display_name = "Zalo User"
 
-    async def event_stream() -> AsyncGenerator[str, None]:
+    # --- HÀM VALIDATE LOGIC ---
+    async def validate_and_save_session(zalo_uid: str, display_name: str):
+        # 1. Kiểm tra UID này đã có trong hệ thống chưa
+        stmt = select(UserZaloSession).where(UserZaloSession.zalo_id == str(zalo_uid))
+        result = await db.execute(stmt)
+        existing_session = result.scalars().first()
+        
+        current_user_id = str(user.id)
+
+        if existing_session:
+            # Nếu Zalo UID đã tồn tại và KHÔNG PHẢI của user hiện tại
+            if existing_session.user_id != current_user_id:
+                return False, f"Tài khoản Zalo '{display_name}' đã được liên kết với user khác."
+            
+            # Nếu là chính chủ -> Update tên mới nhất
+            existing_session.display_name = display_name
+            await db.commit()
+            return True, None
+        
+        # 2. Nếu chưa tồn tại -> Xóa session cũ của user này (nếu có) để đảm bảo 1-1
+        # (User A đổi từ Zalo X sang Zalo Y -> Xóa X)
+        await db.execute(delete(UserZaloSession).where(UserZaloSession.user_id == current_user_id))
+        
+        # 3. Lưu session mới
+        new_session = UserZaloSession(
+            user_id=current_user_id,
+            zalo_id=str(zalo_uid),
+            display_name=display_name
+        )
+        db.add(new_session)
+        
         try:
-            # Gọi đến zaloapi service với user_id
-            async with httpx.AsyncClient(timeout=300.0) as client:
-                # Truyền user_id từ token vào query parameter (đúng endpoint: /api/auth/qr?key=)
-                params = {
-                    "key": str(user.id),  # Sử dụng user_id từ API Key làm session key
-                }
-                
-                url = f"{ZALO_API_BASE_URL}/api/auth/qr"
-                # Forward user's API key to zaloapi so it can be persisted with the session
-                x_api_key = await api_key_header(request)
-                headers = {"X-API-Key": x_api_key} if x_api_key else {}
-                async with client.stream("GET", url, params=params, headers=headers) as response:
-                    if response.status_code != 200:
-                        error_data = {
-                            "type": "error",
-                            "error": f"Lỗi kết nối đến zaloapi service: {response.status_code}"
-                        }
-                        yield f"data: {json.dumps(error_data)}\n\n"
-                        return
-                    
-                    async for chunk in response.aiter_text():
-                        if chunk.strip():
-                            # Forward the SSE data from zaloapi
-                            yield chunk
-                            
-        except httpx.TimeoutException:
-            error_data = {
-                "type": "error", 
-                "error": "Timeout khi kết nối đến zaloapi service"
-            }
-            yield f"data: {json.dumps(error_data)}\n\n"
-            
-        except httpx.ConnectError:
-            error_data = {
-                "type": "error",
-                "error": "Không thể kết nối đến zaloapi service. Vui lòng kiểm tra service có đang chạy không."
-            }
-            yield f"data: {json.dumps(error_data)}\n\n"
-            
+            await db.commit()
+            return True, None
         except Exception as e:
-            error_data = {
-                "type": "error",
-                "error": f"Lỗi không xác định: {str(e)}"
-            }
-            yield f"data: {json.dumps(error_data)}\n\n"
+            await db.rollback()
+            return False, f"Lỗi database: {str(e)}"
+
+    # --- STREAM GENERATOR ---
+    async def event_stream() -> AsyncGenerator[str, None]:
+        nonlocal temp_display_name # Sử dụng biến từ scope cha
+
+        async with httpx.AsyncClient(timeout=300.0) as client:
+            params = {"key": str(user.id)}
+            url = f"{ZALO_API_BASE_URL}/api/auth/qr"
+            x_api_key = await api_key_header(request)
+            headers = {"X-API-Key": x_api_key} if x_api_key else {}
+
+            async with client.stream("GET", url, params=params, headers=headers) as response:
+                if response.status_code != 200:
+                    err = {"type": "error", "error": f"Lỗi ZaloAPI: {response.status_code}"}
+                    yield f"data: {json.dumps(err)}\n\n"
+                    return
+
+                async for chunk in response.aiter_text():
+                    if chunk.strip() and "data:" in chunk:
+                        try:
+                            # Parse JSON từ SSE format
+                            raw_json = chunk.replace("data: ", "").strip()
+                            event_data = json.loads(raw_json)
+                            event_type = event_data.get("type")
+
+                            # CASE A: Sự kiện quét mã (Lấy tên hiển thị)
+                            if event_type == "QRCodeScanned":
+                                data_content = event_data.get("data", {})
+                                if "display_name" in data_content:
+                                    temp_display_name = data_content["display_name"]
+                            
+                            # CASE B: Sự kiện đăng nhập thành công (Lấy UID và Validate)
+                            elif event_type == "SessionSaved":
+                                zalo_uid = event_data.get("uid")
+                                if zalo_uid:
+                                    # GỌI HÀM CHECK DATABASE
+                                    is_valid, error_msg = await validate_and_save_session(zalo_uid, temp_display_name)
+                                    
+                                    if not is_valid:
+                                        # 1. Gửi lỗi về Client
+                                        err_response = {
+                                            "type": "error",
+                                            "error": error_msg,
+                                            "code": "DUPLICATE_ACCOUNT"
+                                        }
+                                        yield f"data: {json.dumps(err_response)}\n\n"
+                                        
+                                        # 2. Gọi API Logout ngay lập tức (Force Logout)
+                                        try:
+                                            # Dùng client riêng để không ảnh hưởng stream
+                                            async with httpx.AsyncClient() as logout_client:
+                                                await logout_client.post(
+                                                    f"{ZALO_API_BASE_URL}/api/auth/logout",
+                                                    json={"key": str(user.id)}
+                                                )
+                                        except:
+                                            pass
+                                        
+                                        return # Ngắt stream
+                                    
+                        except json.JSONDecodeError:
+                            pass
+                        except Exception as e:
+                            print(f"Error logic stream: {e}")
+
+                    # Forward chunk xuống client nếu mọi thứ OK
+                    yield chunk
 
     return StreamingResponse(
         event_stream(),
@@ -93,10 +151,8 @@ async def login_qr_stream(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Headers": "Cache-Control"
         }
     )
-
 @router.get("/status")
 @with_log_context(
     event_action="zalo.status.get",
@@ -516,6 +572,10 @@ async def logout_zalo(
     """
     try:
         user = current_user
+        # Xóa dòng map giữa user hiện tại và zalo account
+        stmt = delete(UserZaloSession).where(UserZaloSession.user_id == str(user.id))
+        await db.execute(stmt)
+        await db.commit()
         async with httpx.AsyncClient(timeout=10.0) as client:
             # Xóa session của user: gọi đúng endpoint zaloapi (POST /api/auth/logout)
             payload = {"key": str(user.id)}
