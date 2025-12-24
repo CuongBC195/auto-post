@@ -13,6 +13,7 @@ from app.models.user import User
 from app.configs.settings import settings
 from app.logging.decorators import with_log_context
 from app.models.user_zalo_session import UserZaloSession
+from sqlalchemy import select, delete
 
 router = APIRouter()
 
