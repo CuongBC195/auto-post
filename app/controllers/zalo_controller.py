@@ -42,31 +42,43 @@ async def login_qr_stream(
 
     # --- HÀM VALIDATE LOGIC ---
     async def validate_and_save_session(zalo_uid: str, display_name: str):
-        # 1. Kiểm tra UID này đã có trong hệ thống chưa
-        stmt = select(UserZaloSession).where(UserZaloSession.zalo_id == str(zalo_uid))
-        result = await db.execute(stmt)
-        existing_session = result.scalars().first()
-        
+        zalo_uid_str = str(zalo_uid)
         current_user_id = str(user.id)
 
-        if existing_session:
-            # Nếu Zalo UID đã tồn tại và KHÔNG PHẢI của user hiện tại
-            if existing_session.user_id != current_user_id:
-                return False, f"Tài khoản Zalo '{display_name}' đã được liên kết với user khác."
-            
-            # Nếu là chính chủ -> Update tên mới nhất
-            existing_session.display_name = display_name
-            await db.commit()
-            return True, None
-        
-        # 2. Nếu chưa tồn tại -> Xóa session cũ của user này (nếu có) để đảm bảo 1-1
-        # (User A đổi từ Zalo X sang Zalo Y -> Xóa X)
-        await db.execute(delete(UserZaloSession).where(UserZaloSession.user_id == current_user_id))
-        
-        # 3. Lưu session mới
+        # 1. TÌM TẤT CẢ PHIÊN LIÊN QUAN (Để thực hiện "đá")
+        # Tìm xem Zalo này có ai đang dùng không HOẶC User này có Zalo nào đang active không
+        stmt = select(UserZaloSession).where(
+            (UserZaloSession.zalo_id == zalo_uid_str) | 
+            (UserZaloSession.user_id == current_user_id)
+        )
+        result = await db.execute(stmt)
+        sessions_to_kick = result.scalars().all()
+
+        if sessions_to_kick:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                for sess in sessions_to_kick:
+                    try:
+                        # Gọi API Logout sang zaloapi service để đóng browser instance cũ
+                        # Key chính là user_id mà service node đang quản lý
+                        await client.post(
+                            f"{ZALO_API_BASE_URL}/api/auth/logout",
+                            json={"key": sess.user_id}
+                        )
+                    except Exception as e:
+                        print(f"Force logout failed for key {sess.user_id}: {e}")
+
+            # Xóa sạch bản ghi cũ trong DB
+            await db.execute(
+                delete(UserZaloSession).where(
+                    (UserZaloSession.zalo_id == zalo_uid_str) | 
+                    (UserZaloSession.user_id == current_user_id)
+                )
+            )
+
+        # 2. LƯU PHIÊN ĐĂNG NHẬP MỚI NHẤT
         new_session = UserZaloSession(
             user_id=current_user_id,
-            zalo_id=str(zalo_uid),
+            zalo_id=zalo_uid_str,
             display_name=display_name
         )
         db.add(new_session)
