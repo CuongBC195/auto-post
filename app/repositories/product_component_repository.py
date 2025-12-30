@@ -461,6 +461,20 @@ class ProductComponentRepository:
         return [trademark for trademark in trademarks if trademark]
 
     @staticmethod
+    async def get_distinct_trademarks_by_category(db: AsyncSession, user_id: uuid.UUID, cate: str) -> List[str]:
+        """Lấy danh sách thương hiệu không trùng lặp của người dùng theo danh mục cụ thể."""
+        query = select(ProductComponent.trademark).where(
+            ProductComponent.user_id == user_id,
+            ProductComponent.category == cate,
+            ProductComponent.trademark.isnot(None),
+            ProductComponent.trademark != '',
+            ProductComponent.trashed_at.is_(None)
+        ).distinct()
+
+        result = await db.execute(query)
+        trademarks = result.scalars().all()
+        return [trademark for trademark in trademarks if trademark]
+    @staticmethod
     async def get_distinct_properties(db: AsyncSession, user_id: uuid.UUID) -> List[str]:
         """Lấy danh sách thuộc tính không trùng lặp của người dùng."""
         query = select(ProductComponent.properties).where(

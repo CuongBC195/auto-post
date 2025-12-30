@@ -179,11 +179,13 @@ async def import_product_components(
     source_controller="product_component_controller",
 )
 async def get_filter_options(
+    cate: Optional[str] = Query(None, description="Lọc theo Category"),
+    trademark: Optional[str] = Query(None, description="Lọc theo Trademark"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """Lấy các tùy chọn bộ lọc cho thành phần sản phẩm."""
-    return await ProductComponentService.get_filter_options(db=db, user_id=current_user.id)
+    return await ProductComponentService.get_filter_options(db=db, user_id=current_user.id, cate=cate, trademark=trademark)
 
 @router.delete("/bulk", status_code=status.HTTP_200_OK)
 @with_log_context(

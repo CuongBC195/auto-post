@@ -239,13 +239,16 @@ class ProductComponentService:
         return new_code
 
     @staticmethod
-    async def get_filter_options(db: AsyncSession, user_id: uuid.UUID) -> dict:
+    async def get_filter_options(db: AsyncSession, user_id: uuid.UUID, cate: Optional[str] = None, trademark: Optional[str] = None) -> dict:
         """Lấy các tùy chọn bộ lọc cho thành phần sản phẩm."""
         # Lấy danh sách danh mục không trùng lặp
         categories = await ProductComponentRepository.get_distinct_categories(db, user_id)
         
         # Lấy danh sách thương hiệu không trùng lặp
-        trademarks = await ProductComponentRepository.get_distinct_trademarks(db, user_id)
+        if cate:
+            trademarks = await ProductComponentRepository.get_distinct_trademarks_by_category(db, user_id, cate)
+        else :
+            trademarks = await ProductComponentRepository.get_distinct_trademarks(db, user_id)
         
         # Lấy danh sách thuộc tính và giá trị
         properties_data = await ProductComponentRepository.get_distinct_properties(db, user_id)
