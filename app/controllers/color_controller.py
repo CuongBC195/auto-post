@@ -33,18 +33,13 @@ async def create_color(
     """
     Tạo màu sắc mới.
     """
-    try:
         # Sử dụng current_user để phân quyền admin
-        color = await ColorService.create_color(db, data, current_user)
-        return ResponseModel.success(
-            data=color,
-            message="Tạo màu sắc thành công"
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+    color = await ColorService.create_color(db, data, current_user)
+    return ResponseModel.success(
+        data=color,
+        message="Tạo màu sắc thành công"
+    )
+   
 
 
 @router.get("/{color_id}", response_model=ResponseModel[ColorRead])
