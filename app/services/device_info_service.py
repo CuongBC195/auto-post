@@ -340,7 +340,7 @@ class DeviceInfoService:
         Xóa một tùy chọn dung lượng khỏi thiết bị.
         """
         user_id = None if current_user.is_admin else current_user.id
-        
+        print(f"User ID for permission check: {user_id}")
         from app.repositories.device_storage_repository import DeviceStorageRepository
         
         # Service đã kiểm tra quyền sở hữu ở đây
@@ -351,7 +351,9 @@ class DeviceInfoService:
         if not current_user.is_admin:
             from app.repositories.device_info_repository import DeviceInfoRepository
             device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
+            print(f"Device Info for permission check: {device_info}")
             if not device_info or getattr(device_info, 'user_id', None) != current_user.id:
+                print("okay")
                 return False
         
         # SỬA LỖI TẠI ĐÂY:
@@ -406,7 +408,7 @@ class DeviceInfoService:
         return device_storage
 
     @staticmethod
-    async def get_all_device_storages(db: AsyncSession, search: Optional[str], page: int, limit: int):
+    async def get_all_device_storages(db: AsyncSession, search: Optional[str], page: int, limit: int, current_user: Optional[User] = None):
         """
         Lấy tất cả cặp thiết bị-dung lượng, có phân trang và tìm kiếm.
         """
@@ -417,6 +419,11 @@ class DeviceInfoService:
 
         query = select(DeviceStorage, DeviceInfo).join(DeviceInfo, DeviceStorage.device_info_id == DeviceInfo.id)
         count_query = select(func.count()).select_from(DeviceStorage).join(DeviceInfo, DeviceStorage.device_info_id == DeviceInfo.id)
+        
+        if current_user and not current_user.is_admin:
+            user_filter = DeviceInfo.user_id == current_user.id
+            query = query.where(user_filter)
+            count_query = count_query.where(user_filter)
 
         if search:
             search_filter = or_(DeviceInfo.model.ilike(f"%{search}%"))
