@@ -33,7 +33,7 @@ async def get_all_device_storages(
     Lấy danh sách tất cả cặp thiết bị-dung lượng, có phân trang và tìm kiếm.
     """
     try:
-        result, total = await DeviceInfoService.get_all_device_storages(db, search, page, limit)
+        result, total = await DeviceInfoService.get_all_device_storages(db, search, page, limit, current_user)
         return ResponseModel.success(
             data=result,
             message="Lấy danh sách thiết bị-dung lượng thành công",

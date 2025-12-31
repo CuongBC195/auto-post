@@ -64,9 +64,10 @@ class DeviceInfoRepository:
         Returns:
             Đối tượng DeviceInfo hoặc None nếu không tìm thấy
         """
+        print(f"Getting device info by ID: {device_info_id} for user_id: {user_id}")
         query = select(DeviceInfo)
         if user_id is not None:
-            query = query.where(DeviceInfo.id == device_info_id, or_(DeviceInfo.user_id == user_id, DeviceInfo.user_id.is_(None)))
+            query = query.where(DeviceInfo.id == device_info_id, DeviceInfo.user_id == user_id)
         else:
             query = query.where(DeviceInfo.id == device_info_id)
         
