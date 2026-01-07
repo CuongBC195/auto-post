@@ -1,4 +1,6 @@
 from __future__ import annotations
+from app.repositories.ignored_conversation_repository import IgnoredConversationRepository
+
 def _now_vn_naive() -> datetime:
     return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
