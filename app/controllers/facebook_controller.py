@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from app.database.database import get_db
 from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
 from app.services.facebook_acc_service import FacebookService
-from app.middlewares.subscription_middleware import check_active_chatbot_subscription, check_active_subscription
+from app.middlewares.subscription_middleware import check_active_chatbot_subscription, check_active_subscription, check_any_active_subscription
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
 from app.tasks.messenger_tasks import send_facebook_comment_reply
@@ -78,7 +78,7 @@ async def _subscribe_page_to_webhook(page_id: str, page_access_token: str):
     source_controller="facebook_controller",
 )
 
-async def initiate_facebook_auth(current_user=Depends(check_active_subscription(required_max_social_accounts=1))):
+async def initiate_facebook_auth(current_user=Depends(check_any_active_subscription(required_max_social_accounts=1))):
     """
     Trả về URL để frontend redirect đến Facebook OAuth. Nhúng user_id vào state (base64).
     """
@@ -212,7 +212,7 @@ async def facebook_callback(
 )
 async def get_social_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
+    current_user=Depends(check_any_active_subscription(required_max_social_accounts=1))
 ):
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
     return [FacebookResponse(**acc) for acc in accounts]
