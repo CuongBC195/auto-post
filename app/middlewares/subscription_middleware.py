@@ -8,18 +8,48 @@ from app.models.user import User
 from app.models.user_subscription import UserSubscription
 from app.middlewares.auth_middleware import get_current_user
 from app.repositories.subscription_repository import SubscriptionRepository
-
+from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository as UserChatbotSubscriptionRepository
 # ✅ Hàm chuẩn hóa thời gian giờ Việt không timezone
 def now_vn_naive():
     return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
 
-
-def check_active_subscription(
+def check_active_chatbot_subscription(
     required_max_videos_per_day: int = 0,
     required_max_scheduled_days: int = 0,
     required_max_stored_videos: int = 0,
     required_storage_limit_gb: int = 0,
-    required_max_social_accounts: int = 0
+    required_max_social_accounts: int = 0):
+    """
+    Dependency để kiểm tra xem người dùng có gói đăng ký đang hoạt động và đủ quyền lợi cho chatbot không.
+    """
+    async def dependency(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+        if current_user.is_superuser:
+            return current_user
+
+        user_subscription = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, current_user.id)
+        if not user_subscription or not user_subscription.is_active or (user_subscription.end_date and user_subscription.end_date.replace(tzinfo=None) < now_vn_naive()):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn cần có gói đăng ký đang hoạt động để sử dụng tính năng này."
+            )
+
+        subscription_plan = user_subscription.plan
+
+        if not subscription_plan:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Lỗi hệ thống: Không tìm thấy thông tin gói đăng ký."
+            )
+       
+        return current_user
+    return dependency
+
+def check_active_subscription(
+        required_max_videos_per_day: int = 0,
+        required_max_scheduled_days: int = 0,
+        required_max_stored_videos: int = 0,
+        required_storage_limit_gb: int = 0,
+        required_max_social_accounts: int = 0
 ):
     """
     Dependency để kiểm tra xem người dùng có gói đăng ký đang hoạt động và đủ quyền lợi không.
@@ -29,7 +59,6 @@ def check_active_subscription(
             return current_user
 
         user_subscription = await SubscriptionRepository.get_by_user_id(db, current_user.id)
-
         if not user_subscription or not user_subscription.is_active or (user_subscription.end_date and user_subscription.end_date.replace(tzinfo=None) < now_vn_naive()):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

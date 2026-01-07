@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from app.database.database import get_db
 from app.dto.facebook_dto import FacebookTokenRequest, FacebookResponse
 from app.services.facebook_acc_service import FacebookService
-from app.middlewares.subscription_middleware import check_active_subscription
+from app.middlewares.subscription_middleware import check_active_chatbot_subscription, check_active_subscription
 from app.models.social_account import SocialAccount
 from app.utils.crypto import token_encryption
 from app.tasks.messenger_tasks import send_facebook_comment_reply
@@ -227,7 +227,7 @@ async def get_social_accounts(
 )
 async def get_facebook_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1))
 ):
     accounts = await FacebookService.get_user_social_accounts(db, current_user.id)
     facebook_accounts = [acc for acc in accounts if acc["platform"] == "facebook"]
@@ -279,7 +279,7 @@ async def list_page_conversations(
     before: str | None = Query(None),
     after: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # Tìm Page thuộc user và giải mã Page Access Token
     stmt = select(SocialAccount).where(
@@ -334,7 +334,7 @@ async def list_page_conversations(
 async def reply_to_facebook_comment(
     payload: dict = Body(...),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     page_id = (payload or {}).get("page_id")
     comment_id = (payload or {}).get("comment_id")
@@ -394,7 +394,7 @@ async def get_conversation_messages(
     limit: int = Query(20, ge=1, le=50),
     after: str | None = Query(None, description="Cursor để tải tin nhắn cũ hơn (Lazy load)"), # 👈 Thêm tham số này
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # 1. Logic lấy PAT (Giữ nguyên)
     stmt = select(SocialAccount).where(
@@ -454,7 +454,7 @@ async def get_conversation_messages(
 async def get_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1))
 ):
     account_data = await FacebookService.get_social_account(db, account_id, current_user.id)
     if not account_data:
@@ -482,7 +482,7 @@ async def get_social_account(
 async def delete_social_account(
     account_id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1))
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1))
 ):
     deleted = await FacebookService.delete_social_account(db, account_id, current_user.id)
     if not deleted:

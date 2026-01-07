@@ -118,7 +118,7 @@ from app.utils.crypto import token_encryption
 from app.repositories.user_chatbot_subscription_repository import UserChatbotSubscriptionRepository
 from app.repositories.user_bot_control_repository import UserBotControlRepository
 from app.models.chatbot_plan import ChatbotPlan  # for typing/loading services
-from app.middlewares.subscription_middleware import check_active_subscription
+from app.middlewares.subscription_middleware import check_active_chatbot_subscription
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -646,7 +646,7 @@ async def receive_webhook(
 @router.get("/bot-config/{page_id}")
 async def get_bot_config(
     page_id: str,
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(MessengerBotConfig).where(
@@ -670,7 +670,7 @@ async def get_bot_config(
 async def set_bot_config(
     page_id: str,
     payload: dict,
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
 ):
     mobile_enabled = payload.get("mobile_enabled")
@@ -724,7 +724,7 @@ async def get_messenger_messages(
     offset: int = Query(0, ge=0),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     """
     Lấy tin nhắn Messenger từ database (không phải Facebook Graph API).
@@ -794,7 +794,7 @@ async def get_latest_messages(
     psid: str = Query(None, description="PSID của người gửi (sender_id), optional"),
     limit: int = Query(10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     """
     Lấy tin nhắn mới nhất từ database để kiểm tra xem có tin nhắn mới không.
@@ -846,7 +846,7 @@ async def get_latest_messages(
 async def debug_webhook_status(
     page_id: str = Query(..., description="Facebook Page ID"),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     """
     Debug endpoint để kiểm tra:
@@ -926,7 +926,7 @@ async def debug_webhook_status(
 async def send_message_to_psid(
     payload: dict,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     page_id = (payload or {}).get("page_id")
     psid = (payload or {}).get("psid")
@@ -1007,7 +1007,7 @@ async def send_image_message(
     file: UploadFile = File(...),
     is_reusable: bool = Form(True),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(check_active_subscription(required_max_social_accounts=1)),
+    current_user=Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     stmt = select(SocialAccount).where(
         SocialAccount.user_id == current_user.id,
