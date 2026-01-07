@@ -103,3 +103,49 @@ def check_active_subscription(
         return current_user
     return dependency
 
+    
+
+def check_any_active_subscription(
+    required_max_social_accounts: int = 0
+):
+    """
+    Dependency kiểm tra HOẶC:
+    1. Có gói Subscription (Video) hợp lệ và đủ điều kiện social accounts.
+    HOẶC
+    2. Có gói Chatbot Subscription hợp lệ.
+    """
+    async def dependency(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+        if current_user.is_superuser:
+            return current_user
+
+        has_valid_video_sub = False
+        user_sub = await SubscriptionRepository.get_by_user_id(db, current_user.id)
+        
+        if user_sub and user_sub.is_active and user_sub.subscription_plan:
+            is_expired = user_sub.end_date and user_sub.end_date.replace(tzinfo=None) < now_vn_naive()
+            if not is_expired:
+                # Logic check quyền lợi (max_social_accounts)
+                plan = user_sub.subscription_plan
+                if required_max_social_accounts == 0 or plan.max_social_accounts >= required_max_social_accounts:
+                    has_valid_video_sub = True
+
+        if has_valid_video_sub:
+            return current_user
+
+        has_valid_chatbot_sub = False
+        chat_sub = await UserChatbotSubscriptionRepository.get_active_subscription_by_user(db, current_user.id)
+
+        if chat_sub and chat_sub.is_active and chat_sub.plan:
+            is_expired = chat_sub.end_date and chat_sub.end_date.replace(tzinfo=None) < now_vn_naive()
+            if not is_expired:
+                has_valid_chatbot_sub = True
+
+        if has_valid_chatbot_sub:
+            return current_user
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Bạn cần đăng ký gói cước Đăng bài (tối thiểu {required_max_social_accounts} tài khoản) hoặc gói Chatbot để sử dụng tính năng này."
+        )
+
+    return dependency
