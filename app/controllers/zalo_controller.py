@@ -207,13 +207,6 @@ async def login_qr_stream(
             "Access-Control-Allow-Origin": "*",
         }
     )
-@router.get("/status")
-@with_log_context(
-    event_action="zalo.status.get",
-    event_category="zalo",
-    source_layer="controller",
-    source_controller="zalo_controller",
-)
 
 @router.get("/status")
 @with_log_context(
@@ -677,13 +670,6 @@ async def get_zalo_messages(
             detail=f"Lỗi khi lấy tin nhắn: {str(e)}"
         )
 
-@router.delete("/logout")
-@with_log_context(
-    event_action="zalo.logout",
-    event_category="zalo",
-    source_layer="controller",
-    source_controller="zalo_controller",
-)
 @router.delete("/logout")
 @with_log_context(
     event_action="zalo.logout",
