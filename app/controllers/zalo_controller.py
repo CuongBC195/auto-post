@@ -105,15 +105,6 @@ async def login_qr_stream(
             if old_session:
                 # Nếu không phải là cái chúng ta đang tạo (đề phòng trùng hợp)
                 if old_session.id != current_session_id:
-                    # Gọi API Logout session cũ bên Node để dọn dẹp (Optional)
-                    try:
-                        async with httpx.AsyncClient(timeout=5.0) as client:
-                            await client.post(
-                                f"{ZALO_API_BASE_URL}/api/auth/logout",
-                                json={"key": str(old_session.id)}
-                            )
-                    except: pass
-
                     # XÓA BẢN GHI CŨ -> User cũ sẽ bị đá
                     await db.delete(old_session)
                     # Flush để DB nhận biết dòng cũ đã mất, nhường chỗ cho Unique Constraint
