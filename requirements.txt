@@ -44,3 +44,4 @@ google-auth-oauthlib
 fastapi-mail
 Optional
 google.generativeai 
+aiohttp>=3.9.0

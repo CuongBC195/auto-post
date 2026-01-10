@@ -35,6 +35,45 @@ def parse_battery_condition(condition: str) -> float:
             return 0.0
     return 0.0
 
+def parse_release_date(date_str: Optional[str]) -> Optional[str]:
+    """
+    Chuyển đổi chuỗi ngày tháng sang format ISO 8601 (YYYY-MM-DD) cho Elasticsearch.
+    Hỗ trợ: MM/YYYY, DD/MM/YYYY, YYYY.
+    """
+    if not date_str:
+        return None
+    
+    date_str = str(date_str).strip()
+    
+    # Nếu đã có định dạng ISO (chứa -), trả về nguyên vẹn
+    if "-" in date_str:
+        return date_str
+
+    try:
+        parts = date_str.split('/')
+        if len(parts) == 2:  # MM/YYYY
+            month = int(parts[0])
+            year = int(parts[1])
+            if 1 <= month <= 12:
+                # Mặc định ngày 01
+                return f"{year:04d}-{month:02d}-01"
+        elif len(parts) == 3:  # DD/MM/YYYY
+            day = int(parts[0])
+            month = int(parts[1])
+            year = int(parts[2])
+            if 1 <= month <= 12 and 1 <= day <= 31:
+                return f"{year:04d}-{month:02d}-{day:02d}"
+        
+        # YYYY
+        if len(date_str) == 4 and date_str.isdigit():
+            return f"{date_str}-01-01"
+            
+    except Exception:
+        pass
+        
+    # Nếu không parse được thì trả về None để tránh lỗi indexing
+    return None
+
 async def get_product_data(db: AsyncSession, user_device: UserDevice) -> Dict[str, Any]:
     """
     Chuyển đổi đối tượng UserDevice thành dictionary cho Chatbot API.
@@ -58,7 +97,7 @@ async def get_product_data(db: AsyncSession, user_device: UserDevice) -> Dict[st
         "gia_buon": None,  # Không có trong UserDevice
         "ton_kho": user_device.inventory,
         "ghi_chu": user_device.notes,
-        "ra_mat": device_info.release_date if device_info else None,
+        "ra_mat": parse_release_date(device_info.release_date) if device_info else None,
         "man_hinh": device_info.screen if device_info else None,
         "chip_ram": device_info.chip_ram if device_info else None,
         "camera": device_info.camera if device_info else None,
@@ -198,8 +237,23 @@ class ChatbotService:
                 return
 
             try:
-                await ElasticsearchService.bulk_upsert_products(customer_id, payload, api_key=current_user.gemini_api_key)
-                logger.info(f"Đồng bộ bulk {len(payload)} sản phẩm vào Elasticsearch thành công cho user {customer_id}.")
+                result = await ElasticsearchService.bulk_upsert_products(
+                    customer_id,
+                    payload,
+                    api_key=current_user.gemini_api_key,
+                )
+                success = result.get("success", 0) if isinstance(result, dict) else None
+                failed = result.get("failed", 0) if isinstance(result, dict) else None
+
+                if success is not None:
+                    logger.info(
+                        f"Đồng bộ bulk sản phẩm vào Elasticsearch cho user {customer_id}: "
+                        f"requested={len(payload)}, success={success}, failed={failed}."
+                    )
+                else:
+                    logger.info(
+                        f"Đồng bộ bulk {len(payload)} sản phẩm vào Elasticsearch cho user {customer_id} (kết quả không có chi tiết success/failed)."
+                    )
             except Exception as e:
                 logger.error(f"Lỗi khi đồng bộ bulk sản phẩm vào Elasticsearch: {e}")
 

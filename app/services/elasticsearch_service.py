@@ -60,12 +60,26 @@ def _get_genai_client(api_key: Optional[str] = None) -> genai.Client:
     """Get or create the Google GenAI client for embeddings.
     
     Args:
-        api_key: User's Gemini API key (already decrypted). If None, uses global settings.
+        api_key: User's Gemini API key. Có thể là:
+            - Plaintext (đã decrypt)
+            - Chuỗi đã mã hoá bằng TokenEncryption
+            - None (sẽ fallback sang settings.GEMINI_API_KEY)
     """
     global _genai_clients
 
-    # Use provided user's API key if available, otherwise fall back to global settings
-    effective_key = (api_key or "").strip() or settings.GEMINI_API_KEY or ""
+    raw_key = (api_key or "").strip()
+    decrypted_key: Optional[str] = None
+
+    if raw_key:
+        try:
+            # Thử giải mã nếu đây là key đã được encrypt trong DB
+            decrypted_key = token_encryption.decrypt(raw_key)
+        except Exception:
+            # Nếu không decrypt được (không phải token mã hoá) thì giữ nguyên raw_key
+            decrypted_key = None
+
+    # Ưu tiên dùng key đã decrypt, nếu không có thì dùng raw_key, cuối cùng fallback ENV
+    effective_key = (decrypted_key or raw_key or (settings.GEMINI_API_KEY or "")).strip()
     
     if effective_key in _genai_clients:
         return _genai_clients[effective_key]
@@ -288,6 +302,11 @@ class ElasticsearchService:
                 new_name = product_data.get(name_field)
                 if new_name:
                     try:
+                        log_debug({
+                            "message": "Embedding product name",
+                            "doc_id": str(doc_id),
+                            "name": str(new_name),
+                        })
                         embedding = await _embed_name_with_google(str(new_name), api_key)
                         if embedding:
                             product_data[f"{name_field}_embedding"] = embedding
@@ -305,9 +324,42 @@ class ElasticsearchService:
             return {"success": 0, "failed": 0}
         
         try:
-            success, failed = await async_bulk(es, actions, raise_on_error=False, refresh=True)
-            log_info({"message": "Bulk upserted products to Elasticsearch", "success": success, "failed": len(failed) if failed else 0})
-            return {"success": success, "failed": len(failed) if failed else 0}
+            success, errors = await async_bulk(es, actions, raise_on_error=False, refresh=True)
+
+            failed_count = len(errors) if errors else 0
+            log_info({
+                "message": "Bulk upserted products to Elasticsearch",
+                "success": success,
+                "failed": failed_count,
+            })
+
+            if errors:
+                sample_errors = []
+                for err in errors[:5]:
+                    try:
+                        item = (
+                            err.get("index")
+                            or err.get("create")
+                            or err.get("update")
+                            or err.get("delete")
+                            or {}
+                        )
+                        sample_errors.append({
+                            "status": item.get("status"),
+                            "error": item.get("error"),
+                            "_id": item.get("_id"),
+                            "_index": item.get("_index"),
+                        })
+                    except Exception:
+                        continue
+
+                log_warning({
+                    "message": "Bulk upsert products had failures",
+                    "failed": failed_count,
+                    "sample_errors": sample_errors,
+                })
+
+            return {"success": success, "failed": failed_count}
         except Exception as e:
             log_error({"message": "Error bulk upserting products", "error": str(e)})
             raise

@@ -598,13 +598,12 @@ class ExcelService:
 
         if processed_devices:
             try:
-                enriched_excel_content = await ExcelService._generate_chatbot_sync_excel(processed_devices)
                 user = await UserRepository.get_by_id(db, user_id)
                 if user:
-                    background_tasks.add_task(ChatbotService.bulk_sync_products_from_file, enriched_excel_content, user)
+                    background_tasks.add_task(ChatbotService.add_all_products, processed_devices, user)
             except Exception as sync_error:
                 error += 1
-                errors.append(f"Lỗi khi tạo file Excel hoặc đồng bộ hàng loạt: {str(sync_error)}")
+                errors.append(f"Lỗi khi đồng bộ hàng loạt sản phẩm vào Elasticsearch: {str(sync_error)}")
                 logging.error(traceback.format_exc())
 
         return ImportResult(
@@ -1439,6 +1438,7 @@ class ExcelService:
         total = len(df)
         success = error = updated_count = created_count = 0
         errors = []
+        processed_brands: List[Brand] = []
 
         service_cache: Dict[str, ServiceModel] = {}
 
@@ -1526,7 +1526,9 @@ class ExcelService:
                     
                     if update_fields:
                         update_data = BrandUpdate(**update_fields)
-                        await BrandRepository.update(db, brand_to_update.id, update_data)
+                        updated_brand = await BrandRepository.update(db, brand_to_update.id, update_data)
+                        if updated_brand:
+                            processed_brands.append(updated_brand)
                     
                     updated_count += 1
                     success += 1
@@ -1580,7 +1582,9 @@ class ExcelService:
                             
                             if update_fields:
                                 update_data = BrandUpdate(**update_fields)
-                                await BrandRepository.update(db, duplicate_brand.id, update_data)
+                                updated_brand = await BrandRepository.update(db, duplicate_brand.id, update_data)
+                                if updated_brand:
+                                    processed_brands.append(updated_brand)
                             
                             updated_count += 1
                             success += 1
@@ -1607,6 +1611,7 @@ class ExcelService:
                     brand_model = Brand(**brand_data.dict(exclude_unset=True))
                     brand_model.service_code = service_code
                     new_brand = await BrandRepository.create(db, brand_model, user_id)
+                    processed_brands.append(new_brand)
                     created_count += 1
                     success += 1
             except Exception as e:
@@ -1614,12 +1619,12 @@ class ExcelService:
                 errors.append(f"Dòng {index + 2}: {str(e)}")
                 logging.error(traceback.format_exc())
 
-        # Đồng bộ toàn bộ file với ChatbotMobileStore sau khi import thành công
-        if success > 0:
+        # Đồng bộ tất cả dịch vụ (brands) vào Elasticsearch sau khi import thành công
+        if processed_brands:
             try:
-                background_tasks.add_task(ChatbotService.bulk_sync_services_from_file, file_content, current_user)
+                background_tasks.add_task(ChatbotService.add_all_services, processed_brands, current_user)
             except Exception as e:
-                logger.error(f"Lỗi khi đồng bộ với ChatbotMobileStore: {e}")
+                logger.error(f"Lỗi khi đồng bộ dịch vụ vào Elasticsearch: {e}")
 
         return ImportResult(
             total=total,

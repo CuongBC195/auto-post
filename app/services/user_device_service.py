@@ -419,14 +419,16 @@ class UserDeviceService:
         deleted_devices = await UserDeviceRepository.get_deleted_today_by_user_id(db, user_id)
         
         restored_count = 0
+        restored_devices: List[UserDevice] = []
         for device in deleted_devices:
             success = await SoftDeleteMixin.restore(db, UserDevice, device.id)
             if success:
                 restored_count += 1
+                restored_devices.append(device)
         
-        if restored_count > 0:
+        if restored_devices:
             # Thêm lại tất cả sản phẩm đã khôi phục vào chatbot trong background
-            background_tasks.add_task(ChatbotService.add_all_products, current_user)
+            background_tasks.add_task(ChatbotService.add_all_products, restored_devices, current_user)
         
         return {
             "restored_count": restored_count,
