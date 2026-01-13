@@ -240,7 +240,6 @@ class DeviceInfoService:
         """
         # Nếu là admin thì user_id = None, ngược lại thì user_id = current_user.id
         user_id = None if current_user.is_admin else current_user.id
-        
         # Kiểm tra thiết bị tồn tại
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:
@@ -278,6 +277,11 @@ class DeviceInfoService:
         # Tìm liên kết đúng màu
         for device_color in device_colors:
             if device_color.color_id == color_id:
+                if device_color.user_id != user_id and user_id != None:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN, 
+                        detail=f"Bạn không có quyền xóa liên kết này!"
+                    )
                 await DeviceColorRepository.delete(db, device_color.id, user_id)
                 return True
         return False
@@ -320,9 +324,10 @@ class DeviceInfoService:
         existing = await DeviceStorageRepository.get_by_device_info_id_and_capacity(db, device_info_id, capacity)
         if existing:
             return existing
+        print("ok")
         
         from app.dto.device_storage_dto import DeviceStorageCreate
-        data = DeviceStorageCreate(device_info_id=device_info_id, capacity=capacity)
+        data = DeviceStorageCreate(device_info_id=device_info_id, capacity=capacity, user_id=current_user.id)
         
         # SỬA LỖI TẠI ĐÂY: Thêm 'user_id' vào lệnh gọi Repository
         # Lỗi "takes 2 positional arguments but 3 were given"
@@ -356,9 +361,6 @@ class DeviceInfoService:
                 print("okay")
                 return False
         
-        # SỬA LỖI TẠI ĐÂY:
-        # Xóa `user_id` khỏi lệnh gọi Repository.delete
-        # Dòng cũ (lỗi): await DeviceStorageRepository.delete(db, device_storage_id, user_id)
         await DeviceStorageRepository.delete(db, device_storage_id) # Dòng đã sửa
         
         return True
@@ -379,6 +381,7 @@ class DeviceInfoService:
         # Nếu là admin thì user_id = None, ngược lại thì user_id = current_user.id
         user_id = None if current_user.is_admin else current_user.id
         # Kiểm tra thiết bị tồn tại
+        print("test", user_id, device_info_id)
         device_info = await DeviceInfoRepository.get_by_id(db, device_info_id, user_id)
         if not device_info:
             raise NotFoundException(f"Không tìm thấy thiết bị với ID: {device_info_id}")

@@ -12,7 +12,7 @@ class DeviceStorageBase(BaseModel):
 class DeviceStorageCreate(DeviceStorageBase):
     """Model cho việc tạo mới DeviceStorage."""
     device_info_id: UUID4 = Field(..., description="ID của thiết bị")
-
+    user_id: Optional[UUID4] = Field(None, description="ID của người tạo (nếu có)")
 
 class DeviceStorageUpdate(BaseModel):
     """Model cho việc cập nhật DeviceStorage."""

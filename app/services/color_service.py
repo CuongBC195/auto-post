@@ -98,7 +98,13 @@ class ColorService:
         color = await ColorRepository.get_by_id(db, color_id, user_id)
         if not color:
             raise NotFoundException("Không tìm thấy màu sắc")
-        
+        if user_id != None:
+            if color.user_id == None:
+             raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn không có quyền cập nhật màu sắc này."
+            )
+
         # Kiểm tra xem tên màu mới đã tồn tại chưa (nếu có thay đổi tên)
         if data.name is not None and data.name != color.name:
             existing_color = await ColorRepository.get_by_name(db, data.name, user_id)

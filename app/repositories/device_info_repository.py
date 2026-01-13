@@ -67,7 +67,7 @@ class DeviceInfoRepository:
         print(f"Getting device info by ID: {device_info_id} for user_id: {user_id}")
         query = select(DeviceInfo)
         if user_id is not None:
-            query = query.where(DeviceInfo.id == device_info_id, DeviceInfo.user_id == user_id)
+            query = query.where(DeviceInfo.id == device_info_id,((DeviceInfo.user_id == user_id) | (DeviceInfo.user_id == None)))
         else:
             query = query.where(DeviceInfo.id == device_info_id)
         
