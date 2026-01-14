@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database.database import get_db
 from app.middlewares.auth_middleware import get_current_user
+from app.middlewares.subscription_middleware import check_active_chatbot_subscription
 from app.models.user import User
 from app.models.oauth_state import OauthState
 from app.models.oa_account import OaAccount
@@ -65,7 +66,7 @@ async def _ensure_access_token_valid(db: AsyncSession, account_id):
 async def zalo_oa_login(
     request: Request,
     return_url: bool = Query(False, description="Nếu true, trả về JSON auth_url thay vì redirect"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
 ):
     if not settings.ZALO_OA_APP_ID or not settings.ZALO_OA_SECRET_KEY:
@@ -201,7 +202,7 @@ async def zalo_oa_callback(
 @router.get("/accounts")
 async def list_oa_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     res = await db.execute(
         select(OaAccount).where(OaAccount.owner_user_id == current_user.id).order_by(desc(OaAccount.connected_at))
@@ -225,7 +226,7 @@ async def list_oa_accounts(
 async def delete_oa_account(
     account_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # Validate UUID and ownership
     try:
@@ -250,7 +251,7 @@ async def delete_oa_account(
 async def refresh_oa_token(
     account_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # find account belongs to current user
     res = await db.execute(select(OaAccount).where((OaAccount.id == uuid.UUID(account_id)) & (OaAccount.owner_user_id == current_user.id)))
@@ -296,7 +297,7 @@ async def refresh_oa_token(
 async def get_oa_me(
     account_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # Simple helper to call /me using latest access_token
     res = await db.execute(select(OaAccount).where((OaAccount.id == uuid.UUID(account_id)) & (OaAccount.owner_user_id == current_user.id)))
@@ -315,7 +316,7 @@ async def oa_list_recent_chat(
     offset: int = Query(0, ge=0),
     count: int = Query(5, ge=1, le=10),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     """
     Gọi OpenAPI Zalo OA để lấy danh sách tin nhắn gần nhất (tối đa 10) giữa OA và người dùng.
@@ -343,7 +344,7 @@ async def oa_get_conversation(
     offset: int = Query(0, ge=0),
     count: int = Query(5, ge=1, le=10),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     """
     Gọi OpenAPI Zalo OA để lấy tin nhắn trong một hội thoại với user cụ thể (tối đa 10 tin/req).
@@ -371,7 +372,7 @@ async def list_conversations(
     offset: int = Query(0, ge=0),
     search: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # Ensure ownership
     res = await db.execute(select(OaAccount).where((OaAccount.id == uuid.UUID(account_id)) & (OaAccount.owner_user_id == current_user.id)))
@@ -419,7 +420,7 @@ async def list_messages(
     offset: int = Query(0, ge=0),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     # Ensure ownership
     res = await db.execute(select(OaAccount).where((OaAccount.id == uuid.UUID(account_id)) & (OaAccount.owner_user_id == current_user.id)))

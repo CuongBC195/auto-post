@@ -14,7 +14,7 @@ from app.configs.settings import settings
 from app.logging.decorators import with_log_context
 from app.models.user_zalo_session import UserZaloSession
 from sqlalchemy import select, delete
-
+from app.middlewares.subscription_middleware import check_active_chatbot_subscription
 router = APIRouter()
 
 # URL của zaloapi service
@@ -29,7 +29,7 @@ ZALO_API_BASE_URL = settings.ZALO_API_BASE_URL  # Base URL cho zaloapi service
 )
 async def login_qr_stream(
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -106,7 +106,7 @@ async def login_qr_stream(
     source_controller="zalo_controller",
 )
 async def get_zalo_status(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -147,7 +147,7 @@ async def get_zalo_status(
     source_controller="zalo_controller",
 )
 async def list_zalo_sessions(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -190,7 +190,7 @@ async def send_zalo_image_file(
     message: str | None = Form(None),
     account_id: str | None = Form(None),
     image: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -257,7 +257,7 @@ async def send_zalo_image_file(
 )
 async def send_zalo_message(
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -325,7 +325,7 @@ async def send_zalo_message(
 )
 async def send_zalo_image(
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -394,7 +394,7 @@ async def send_zalo_image(
     source_controller="zalo_controller",
 )
 async def get_zalo_conversations(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
     account_id: str | None = None,
 ):
@@ -557,7 +557,7 @@ async def logout_zalo(
     source_controller="zalo_controller",
 )
 async def get_conversations(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
     account_id: str | None = None,
 ):
@@ -605,7 +605,7 @@ async def get_messages(
     limit: int = 50,
     order: str = "asc",
     account_id: str | None = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -719,7 +719,7 @@ async def set_chatbot_priority(
     source_controller="zalo_controller",
 )
 async def get_chatbot_priority(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     db: AsyncSession = Depends(get_db),
     account_id: str | None = None,
 ):
@@ -764,7 +764,7 @@ async def get_chatbot_priority(
 @router.get("/bot-configs/me")
 async def get_my_bot_config(
     request: Request,
-    current_user: User = Depends(get_current_user), # Dùng get_current_user thay vì validate_api_key
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)), # Dùng get_current_user thay vì validate_api_key
     account_id: Optional[str] = None,
 ):
     """
@@ -810,7 +810,7 @@ async def get_my_bot_config(
 async def upsert_my_bot_config(
     request: Request,
     payload: dict, # Nhận payload thô
-    current_user: User = Depends(get_current_user), # Dùng get_current_user
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)), # Dùng get_current_user
 ):
     """
     Tạo hoặc cập nhật bot config cho user hiện tại (session_key = user.id)
@@ -866,7 +866,7 @@ async def upsert_my_bot_config(
 @router.get("/bot-configs/me")
 async def get_my_bot_config(
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
     account_id: Optional[str] = None, # Lỗi NameError xảy ra vì 'Optional' bị thiếu
 ):
     """
@@ -911,7 +911,7 @@ async def get_my_bot_config(
 async def upsert_my_bot_config(
     request: Request,
     payload: dict, 
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(check_active_chatbot_subscription(required_max_social_accounts=1)),
 ):
     """
     Tạo hoặc cập nhật bot config cho user hiện tại (session_key = user.id)
